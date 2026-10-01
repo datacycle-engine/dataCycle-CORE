@@ -173,6 +173,33 @@ module DataCycleCore
           assert_equal 1, json_data['@graph'].size
           assert json_data['@graph'][0]['success']
         end
+
+        test 'POST /api/v4/external_links/ is denied for a user without the data_link create ability' do
+          forbidden_user = User.where(email: 'external-links-forbidden@test.com').first_or_initialize
+          forbidden_user.update!(
+            given_name: 'No', family_name: 'Create',
+            password: SecureRandom.hex,
+            confirmed_at: 1.day.ago,
+            role: DataCycleCore::Role.find_by(name: 'external_user'),
+            access_token: SecureRandom.hex
+          )
+
+          assert_no_difference -> { DataCycleCore::DataLink.count } do
+            post api_v4_data_links_path, params: {
+              '@graph': [
+                {
+                  receiver: { email: 'receiver1@test.com' },
+                  item: { '@id': @content.id, '@type': 'Thing' },
+                  permission: 'read'
+                }
+              ]
+            }, headers: {
+              Authorization: "Bearer #{forbidden_user.access_token}"
+            }
+          end
+
+          assert_response :unauthorized
+        end
       end
     end
   end

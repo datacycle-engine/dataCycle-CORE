@@ -24,13 +24,13 @@ module DataCycleCore
         sign_in(User.find_by(email: 'tester@datacycle.at'))
       end
 
-      def browse_embedded(definition = @parent.schema.dig('properties', 'embedded_creative_work'), content_id: nil, excluded: [])
+      def browse_embedded(definition = @parent.schema.dig('properties', 'embedded_creative_work'), content_id: nil, excluded: [], key: 'embedded_creative_work')
         post object_browser_show_path, xhr: true, as: :json, params: {
           content_id:,
           excluded:,
           definition:,
           editable: true,
-          key: 'thing[datahash][embedded_creative_work]',
+          key: "thing[datahash][#{key}]",
           locale: 'de',
           objects: [],
           options: { readonly: false },
@@ -49,8 +49,20 @@ module DataCycleCore
         assert_not_includes @response.body, 'other template block'
       end
 
-      test 'object browser leaves out what the edited content already embeds' do
+      # what the edited attribute holds arrives as `excluded` (EmbeddedObject writes the form's ids to
+      # data-excluded), so a block removed in the form can be linked again before the save; what the
+      # content embeds under its other attributes is read from the record
+      test 'object browser leaves out what the form holds and what other attributes embed' do
+        block = @parent.embedded_creative_work.detect { |e| e.name == 'flagged block' }
+        browse_embedded(content_id: @parent.id, excluded: [block.id])
+
+        assert_not_includes @response.body, 'flagged block'
+
         browse_embedded(content_id: @parent.id)
+
+        assert_includes @response.body, 'flagged block'
+
+        browse_embedded(content_id: @parent.id, key: 'another_embedded')
 
         assert_not_includes @response.body, 'flagged block'
 
@@ -58,12 +70,6 @@ module DataCycleCore
         browse_embedded(content_id: other.id)
 
         assert_includes @response.body, 'flagged block'
-
-        # what the form holds unsaved arrives as `excluded` (EmbeddedObject writes it to data-excluded)
-        block = @parent.embedded_creative_work.detect { |e| e.name == 'flagged block' }
-        browse_embedded(content_id: other.id, excluded: [block.id])
-
-        assert_not_includes @response.body, 'flagged block'
       end
 
       test 'object browser keeps the template restriction for embedded definitions' do
@@ -108,6 +114,118 @@ module DataCycleCore
 
         assert_select ".content-object-item[data-id='#{block.id}'] .reusable-embedded-badge", text: '2'
         assert_select ".content-object-item[data-id='#{block.id}'] .unlink-embedded", 1
+      end
+
+      # the link row is written by the save, the button to undo the link must not wait for it
+      test 'a block linked into a form counts that form as a parent before the save' do
+        block = @parent.embedded_creative_work.detect { |e| e.name == 'flagged block' }
+        second = DataCycleCore::TestPreparations.create_content(template_name: 'Embedded-Entity-Reusable', data_hash: { 'name' => 'second parent' })
+
+        post render_embedded_object_thing_path(second), xhr: true, as: :json, params: {
+          content_id: second.id,
+          content_type: second.class.table_name,
+          definition: second.schema.dig('properties', 'embedded_creative_work'),
+          key: 'thing[datahash][embedded_creative_work]',
+          locale: 'de',
+          index: 0,
+          object_ids: [block.id],
+          options: { readonly: false }
+        }, headers: { referer: edit_thing_path(second) }
+
+        assert_response :success
+        html = Nokogiri::HTML.fragment(response.parsed_body['html'])
+
+        assert_equal '2', html.css('.reusable-embedded-badge').first.text
+        assert_equal 1, html.css('.unlink-embedded').size
+        assert_equal [@parent.id], block.content_a.pluck(:id)
+      end
+
+      # a page with one block that embeds nested_count blocks, the last of them flagged
+      def create_nested_parent(nested_count: 1)
+        nested = Array.new(nested_count) { |i| { 'name' => "nested #{i + 1}", 'reusable' => i == nested_count - 1 } }
+
+        DataCycleCore::TestPreparations.create_content(
+          template_name: 'Embedded-Entity-Reusable',
+          data_hash: {
+            'name' => 'nested parent',
+            'embedded_creative_work' => [{ 'template_name' => 'Embedded-Creative-Work-Reusable', 'name' => 'outer block', 'nested_creative_work' => nested }]
+          }
+        )
+      end
+
+      NESTED_KEY = 'thing[datahash][embedded_creative_work][0][datahash][nested_creative_work]'
+
+      # the page is never the direct parent of a nested block, so it must not be counted as one to be
+      test 'a nested flagged block counts its embedding block, not the page' do
+        nested_parent = create_nested_parent
+        outer = nested_parent.embedded_creative_work.first
+        nested = outer.nested_creative_work.first
+
+        # a saved block's properties are loaded the way the browser loads them
+        get edit_thing_path(nested_parent)
+
+        assert_response :success
+        properties = css_select(".content-object-item[data-id='#{outer.id}'] .embedded-properties").first
+
+        post remote_render_path, xhr: true, as: :json, params: {
+          partial: properties['data-remote-path'],
+          options: JSON.parse(properties['data-remote-options'])
+        }, headers: { referer: edit_thing_path(nested_parent) }
+
+        assert_response :success
+        html = Nokogiri::HTML.fragment(response.body)
+
+        assert_equal '1', html.css(".content-object-item[data-id='#{nested.id}'] .reusable-embedded-badge").first.text
+        assert_empty html.css(".content-object-item[data-id='#{nested.id}'] .unlink-embedded")
+        # the nested editor tells its items and its browser who their parent is
+        assert_equal outer.id, html.css('.embedded-object').first['data-parent-id']
+        assert_equal outer.id, html.css('.reusable-embedded-browser').first['data-content-id']
+      end
+
+      test 'a nested block rendered on request counts the parent the request names' do
+        nested_parent = create_nested_parent
+        outer = nested_parent.embedded_creative_work.first
+        nested = outer.nested_creative_work.first
+
+        post render_embedded_object_thing_path(nested_parent), xhr: true, as: :json, params: {
+          content_id: nested_parent.id,
+          parent_id: outer.id,
+          definition: outer.schema.dig('properties', 'nested_creative_work'),
+          key: NESTED_KEY,
+          locale: 'de',
+          index: 1,
+          object_ids: [nested.id],
+          options: { readonly: false }
+        }, headers: { referer: edit_thing_path(nested_parent) }
+
+        assert_response :success
+        html = Nokogiri::HTML.fragment(response.parsed_body['html'])
+
+        assert_equal '1', html.css('.reusable-embedded-badge').first.text
+        assert_empty html.css('.unlink-embedded')
+      end
+
+      test 'a nested block loaded on the second page counts its embedding block' do
+        nested_parent = create_nested_parent(nested_count: DataCycleCore.linked_objects_page_size + 1)
+        outer = nested_parent.embedded_creative_work.first
+        nested = outer.nested_creative_work.detect(&:reusable?)
+
+        post load_more_linked_objects_thing_path(outer), xhr: true, as: :json, params: {
+          content_id: nested_parent.id,
+          key: 'nested_creative_work',
+          complete_key: NESTED_KEY,
+          definition: outer.schema.dig('properties', 'nested_creative_work'),
+          load_more_action: 'embedded_object',
+          locale: 'de',
+          editable: true,
+          options: { readonly: false }
+        }, headers: { referer: edit_thing_path(nested_parent) }
+
+        assert_response :success
+        html = Nokogiri::HTML.fragment(response.parsed_body['html'])
+
+        assert_equal '1', html.css(".content-object-item[data-id='#{nested.id}'] .reusable-embedded-badge").first.text
+        assert_empty html.css(".content-object-item[data-id='#{nested.id}'] .unlink-embedded")
       end
 
       test 'a copy of a flagged block is rendered without the flag' do

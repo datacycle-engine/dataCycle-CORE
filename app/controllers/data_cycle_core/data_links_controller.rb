@@ -3,14 +3,13 @@
 module DataCycleCore
   class DataLinksController < ApplicationController
     load_and_authorize_resource except: [:show, :get_text_file, :download, :render_update_form, :unlock] # from cancancan (authorize)
-    after_action :update_receiver_locale, only: [:create, :update]
 
     def show
       @data_link = DataCycleCore::DataLink.find_by(id: params[:id])
 
       raise CanCan::AccessDenied unless @data_link.try(:is_valid?)
 
-      sign_in(@data_link.receiver, store: !@data_link.downloadable?) if !signed_in? && @data_link.receiver&.can?(:auto_login, @data_link)
+      sign_in(@data_link.receiver, store: !@data_link.downloadable?) if !signed_in? && @data_link.logs_in_receiver?
       @data_link.update_column(:seen_at, Time.zone.now)
 
       if @data_link.writable? && @data_link.item.is_a?(DataCycleCore::Thing)
@@ -42,9 +41,12 @@ module DataCycleCore
       @data_link = DataCycleCore::DataLink.new(data_link_params)
       @data_link.creator = current_user
 
+      redirect_back_or_to(root_path, alert: (I18n.t 'controllers.error.no_permission', locale: helpers.active_ui_locale)) && return unless permission_allowed?
+
       @receiver.save! if @receiver.new_record?
       @data_link.receiver = @receiver
       @data_link.save!
+      update_receiver_locale
 
       DataLinkMailer.mail_link(@data_link, data_link_url(@data_link, url_split_params)).deliver_later if send_email_params[:send] == '1'
 
@@ -56,7 +58,11 @@ module DataCycleCore
 
       params[:data_link][:asset_id] = nil if data_link_params[:asset_id].blank?
 
-      @data_link.update(data_link_params)
+      @data_link.assign_attributes(data_link_params)
+
+      redirect_back_or_to(root_path, alert: (I18n.t 'controllers.error.no_permission', locale: helpers.active_ui_locale)) && return unless permission_allowed?
+
+      update_receiver_locale if @data_link.save
 
       DataLinkMailer.mail_link(@data_link, data_link_url(@data_link, url_split_params)).deliver_later if send_email_params[:send] == '1'
 
@@ -109,6 +115,10 @@ module DataCycleCore
 
     private
 
+    def permission_allowed?
+      DataCycleCore::DataLink.allowed_permissions(@data_link.item, current_user).include?(@data_link.permissions)
+    end
+
     def update_receiver_locale
       return unless @data_link&.locale.present? && @data_link&.receiver&.is_role?('guest')
 
@@ -117,7 +127,7 @@ module DataCycleCore
 
     def data_link_params
       params
-        .expect(data_link: [:id, :item_id, :item_type, :creator_id, :permissions, :comment, :valid_from, :valid_until, :asset_id, :locale])
+        .expect(data_link: [:id, :item_id, :item_type, :permissions, :comment, :valid_from, :valid_until, :asset_id, :locale])
         .tap do |p|
           p[:valid_until] = p[:valid_until]&.to_datetime&.end_of_day.to_s
         end

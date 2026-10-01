@@ -14,7 +14,7 @@ Doorkeeper.configure do
   end
 
   authorize_resource_owner_for_client do |client, resource_owner|
-    next true unless client.name == 'Grafana'
+    next true unless client.uid == ENV['GRAFANA_OAUTH_CLIENT_ID']
 
     resource_owner.can?(:show, :grafana_dashboards)
   end
@@ -28,7 +28,14 @@ Doorkeeper.configure do
   grant_flows ['authorization_code', 'implicit_oidc']
 
   skip_authorization do |_resource_owner, client|
-    client.name == 'Grafana'
+    client.uid.in?(DataCycleCore.oauth_trusted_client_ids)
+  end
+
+  # a loopback callback (http://localhost:3000/callback) never leaves the device, so RFC 8252 8.3 accepts it without TLS
+  force_ssl_in_redirect_uri do |uri|
+    next false if Rails.env.development?
+
+    uri.host != 'localhost' && !Doorkeeper::OAuth::Helpers::URIChecker.loopback_uri?(uri)
   end
 end
 

@@ -122,7 +122,7 @@ module DataCycleCore
 
       def self.api_plain_meta(contents: nil, collection: nil, permitted_params: {}, count: nil, pages: nil)
         response_data = { total: contents&.total_count || count }
-        response_data[:pages] = contents&.total_pages || pages unless permitted_params.dig(:page, :limit)&.to_i&.positive?
+        response_data[:pages] = contents&.total_pages || pages unless limit_paging?(permitted_params)
 
         if collection.present?
           response_data[:collection] = {
@@ -156,6 +156,12 @@ module DataCycleCore
         links[:prev] = api_page_link(page_number: contents.prev_page, page_size: contents.limit_value, **args) if contents.prev_page
         links[:next] = api_page_link(page_number: contents.next_page, page_size: contents.limit_value, **args) if contents.next_page
         links
+      end
+
+      # page[limit] makes ApiBaseController#apply_paging page by item offset instead of page
+      # number, so the response has no page count and no page links.
+      def self.limit_paging?(permitted_params)
+        permitted_params&.dig(:page, :limit).to_i.positive?
       end
 
       def self.section_visible?(section_params, section)

@@ -37,20 +37,20 @@ module DataCycleCore
     end
 
     # Recomputes opted-in computed properties (compute.recompute_on_classification_change) for the
-    # given contents, skipping the templates whose opted-in properties are bound to trees the
-    # changed alias (arguments[1]) does not sit in.
+    # given contents, skipping the templates whose opted-in properties are bound to trees other than
+    # the changed one (changed_tree_label).
     #
-    # Which contents those are is the caller's choice, and the two kinds of change disagree. A mapping
+    # Which contents those are is the caller's choice, and the kinds of change disagree. A mapping
     # delta passes the contents directly assigned the changed classification rather than the alias's
     # linked_contents: that is correct on removal (a content whose stored icon sits on an ancestor of
     # the removed leaf is still in this set and re-reads its full classifications) and far cheaper (no
     # transitive fan-out). A rename passes linked_contents, because a compute storing the concept's
-    # name goes stale on everything hanging below it.
+    # name goes stale on everything hanging below it. A hidden_mappings flip passes the contents
+    # reaching the flagged scheme (ConceptScheme#refresh_hidden_mappings).
     def update_things_computed_properties(things_ids)
       return if things_ids.blank?
 
-      tree_label = changed_alias&.concept_scheme&.name
-      computed_properties = DataCycleCore::ThingTemplate.classification_change_computed_properties_for(tree_label)
+      computed_properties = DataCycleCore::ThingTemplate.classification_change_computed_properties_for(changed_tree_label)
       return if computed_properties.blank?
 
       queue = DataCycleCore::WorkerPool.new
@@ -78,6 +78,16 @@ module DataCycleCore
       return @changed_alias if defined? @changed_alias
 
       @changed_alias = DataCycleCore::Concept.find_by(id: arguments[1])
+    end
+
+    # The changed alias's tree, or the scheme itself where ConceptScheme#refresh_hidden_mappings enqueued
+    # the job, with "<scheme id>:<batch index>" as arguments[1].
+    #
+    # @return [String, nil] the name of the tree the change happened in
+    def changed_tree_label
+      return changed_alias&.concept_scheme&.name unless arguments[0] == DataCycleCore::ConceptScheme.name
+
+      DataCycleCore::ConceptScheme.find_by(id: arguments[1].to_s.split(':').first)&.name
     end
   end
 end

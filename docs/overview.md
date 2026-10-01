@@ -7,6 +7,7 @@
     - [Datenschnittstelle für Inhalte (Ad-Hoc-Datenendpunkte)](/docs/api/contents)
         - [Datenschnittstelle für Höhenprofile](/docs/api/contents/elevation_profile)
         - [Datenschnittstelle für Zeitserien](/docs/api/contents/timeseries)
+        - [Datenschnittstelle für Statistiken](/docs/api/contents/statistics)
         - [Datenschnittstelle für Autovervollständigung](/docs/api/contents/suggest)
         - [Herunterladen von Inhalten (z.B. GPX)](/docs/api/contents/download)
         - [Datenschnittstelle für externe Verknüpfungen](/docs/api/contents/external_connections)

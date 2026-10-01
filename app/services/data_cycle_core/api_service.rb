@@ -2,6 +2,9 @@
 
 module DataCycleCore
   module ApiService
+    include FilterApplication
+    include AttributeMapping
+
     API_SCHEDULE_ATTRIBUTES = [:eventSchedule, :openingHoursSpecification, :'dc:diningHoursSpecification', :schedule, :hoursAvailable, :validitySchedule].freeze
     API_DATE_RANGE_ATTRIBUTES = [:'dct:modified', :'dct:created', :'dc:touched'].freeze
     API_SKIP_ATTRIBUTE_VALIDATION = [:graph, :linked, :attribute].freeze
@@ -16,19 +19,20 @@ module DataCycleCore
     }.freeze
 
     def list_api_deleted_request(contents)
+      contents.async_total_count unless @permitted_params.dig(:section, :meta)&.to_i&.zero?
+
       json_context = api_plain_context(@language)
       json_contents = contents.map do |item|
         Rails.cache.fetch(api_v4_cache_key(item, @language, @include_parameters, @fields_parameters, @api_subversion), expires_in: 1.year + Random.rand(7.days)) do
           item.to_api_deleted_list
         end
       end
-      json_links = api_plain_links(contents)
       list_hash = {
         '@context' => json_context,
-        '@graph' => json_contents,
-        'links' => json_links
+        '@graph' => json_contents
       }
-      list_hash['meta'] = api_plain_meta(contents.total_count, contents.total_pages) unless @permitted_params.dig(:section, :meta)&.to_i&.zero?
+      list_hash['links'] = api_plain_links(contents) unless DataCycleCore::ApiRenderer::ThingRendererV4.limit_paging?(@permitted_params)
+      list_hash['meta'] = api_plain_meta(contents) unless @permitted_params.dig(:section, :meta)&.to_i&.zero?
       list_hash
     end
 
@@ -65,358 +69,6 @@ module DataCycleCore
       DataCycleCore::Thing::Translation
         .where(slug: content_id)
         .pick(:thing_id)
-    end
-
-    def apply_filters(query, filters, key_path = [:filter])
-      return query if filters.blank?
-
-      filters.each do |filter_k, filter_v|
-        if filter_k == 'union'
-          query = apply_union_filters(query, filter_v)
-        else
-          filter_v = filter_v.to_h.deep_symbolize_keys if filter_v.respond_to?(:to_h)
-          next if filter_v.blank?
-
-          filter_method_name = "apply_#{filter_k.to_s.underscore_blanks}_filters"
-          # TODO: add API error
-          next unless respond_to?(filter_method_name)
-
-          query = query_filter_method(filter_method_name, query, filter_v, key_path + [filter_k])
-        end
-      end
-
-      query
-    end
-
-    def apply_classifications_filters(query, filters)
-      filters.each do |operator, filter|
-        filter_prefix = operator == :notIn ? 'not_' : ''
-        filter&.each do |k, v|
-          param_to_classifications(v).each do |classifications|
-            query = query.send(:"#{filter_prefix}concept_ids_#{k.to_s.underscore}", classifications)
-          end
-        end
-      end
-      query
-    end
-
-    def apply_creator_filters(query, filters)
-      query_method = 'creator'
-      filters.each do |operator, values|
-        query_method = "not_#{query_method}" if operator == :notIn
-        next unless query.respond_to?(query_method)
-
-        values.each do |v|
-          query = query.send(query_method, v.split(','))
-        end
-      end
-      query
-    end
-
-    alias apply_dc_classification_filters apply_classifications_filters
-
-    # Filters contents by the external system they were imported from (their primary source, +things.external_source_id+).
-    # Accepts external system identifiers or UUIDs (plus the literal 'nil' to match contents without a primary source).
-    def apply_external_system_filters(query, filters)
-      filters.each do |operator, values|
-        query_method = operator == :notIn ? 'not_external_source' : 'external_source'
-        next unless query.respond_to?(query_method)
-
-        ids = resolve_external_system_ids(Array.wrap(values).flat_map { |v| v.to_s.split(',') }.map(&:strip).compact_blank)
-        next if ids.blank?
-
-        query = query.send(query_method, ids)
-      end
-      query
-    end
-
-    # Resolves a mix of external system identifiers and UUIDs to external system UUIDs,
-    # preserving the literal 'nil' (used to match contents without a primary source).
-    def resolve_external_system_ids(values)
-      identifiers, ids = values.partition { |v| v != 'nil' && !v.uuid? }
-      ids += DataCycleCore::ExternalSystem.where(identifier: identifiers).pluck(:id) if identifiers.present?
-      ids
-    end
-
-    # Restricts the result set by duplicate candidates, so a duplicate review queue can be built
-    # without a preconfigured endpoint. Delegates to the existing filter methods
-    # (Filter::Common::DuplicateCandidate): +exists+ to #duplicate_candidates, score range and
-    # method to #duplicate_candidate_filter.
-    # The values are read through the very schema the request was validated against, instead of being
-    # coerced a second time by hand: the filter methods compare +exists+ against the string 'true'
-    # (+withGeometry+ does the same), so every notation the contract accepts as a boolean has to arrive
-    # as one - +no+ and +n+ validate as false for Dry and would otherwise be applied as true, answering
-    # a valid request with exactly the opposite set. Score bounds come out as floats in the same step.
-    # @param filters [Hash] :exists, :minScore, :maxScore, :method
-    def apply_duplicate_candidates_filters(query, filters)
-      filters = DataCycleCore::MasterData::Contracts::BaseContract::DUPLICATE_CANDIDATE_FILTER.call(filters).to_h
-
-      query = query.duplicate_candidates(filters[:exists].to_s) if filters.key?(:exists) && query.respond_to?(:duplicate_candidates)
-
-      candidate_filter = {
-        'min' => filters[:minScore],
-        'max' => filters[:maxScore],
-        'method' => filters[:method]
-      }.compact_blank
-
-      return query if candidate_filter.blank? || !query.respond_to?(:duplicate_candidate_filter)
-
-      query.duplicate_candidate_filter(candidate_filter)
-    end
-
-    def apply_geo_filters(query, filters)
-      filters.each do |operator, filter|
-        if operator == :withGeometry
-          filter_prefix = filter.to_s == 'true' ? '' : 'not_'
-          query_method = filter_prefix + operator.to_s.underscore
-          query = query.send(query_method)
-        else
-          filter_prefix = operator == :notIn ? 'not_' : ''
-          filter&.each do |k, v|
-            query_method = filter_prefix + query_method_mapping(k)
-            next unless query.respond_to?(query_method)
-
-            if k == :box
-              query = query.send(query_method, *v)
-            else
-              if k == :perimeter && v.size == 3
-                v = {
-                  'lon' => v[0],
-                  'lat' => v[1],
-                  'distance' => v[2]
-                }
-              end
-              query = query.send(query_method, v)
-            end
-          end
-        end
-      end
-      query
-    end
-
-    def apply_schedule_filters(query, filters)
-      return query.schedule_search(filters.dig(:all, :in), [], include_all: true) if filters.key?(:all)
-
-      query.in_schedule(filters&.dig(:in), 'absolute')
-    end
-
-    def apply_attribute_filters(query, filters, key_path = [:filter])
-      filters.each do |attribute_key, operator|
-        attribute_path = attribute_path_mapping(attribute_key)
-        legacy_attribute_path = property_name_mapping(attribute_key)
-
-        if attribute_path.nil? && legacy_attribute_path.nil?
-          raise DataCycleCore::Error::Api::BadRequestError.new({
-            parameter_path: parameter_path(key_path + [attribute_key]),
-            type: 'invalid_parameter',
-            detail: 'attribute is unknown'
-          }), 'API Bad Request Error'
-        end
-
-        operator.each do |k, v|
-          query_method = query_method_mapping(attribute_key, v)
-          query_method = "not_#{query_method}" if k == :notIn
-          next unless query.respond_to?(query_method)
-
-          v = transform_values_for_query(v, attribute_key)
-
-          query = if query.method(query_method)&.parameters&.size == 3
-                    if attribute_path != 'absolute' && advanced_attribute_key_by_path(attribute_key).present?
-                      query.send(query_method, v, advanced_attribute_type_by_path(attribute_key), attribute_path)
-                    else
-                      query.send(query_method, v, attribute_path, legacy_attribute_path)
-                    end
-                  else
-                    query.send(query_method, v, attribute_path)
-                  end
-        end
-      end
-
-      query
-    end
-
-    def apply_linked_filters(query, linked_filter, key_path = [:filter])
-      linked_filter.each do |linked_name, attribute_filter|
-        linked_query = DataCycleCore::StoredFilter.new(include_embedded: true).apply_nested
-
-        linked_query = apply_filters(linked_query, attribute_filter)
-        next if linked_query.blank?
-
-        query = query.relation_filter(
-          linked_query,
-          get_attribute_name_by_api_name(linked_name, key_path, RELATION_FILTER_TYPES)
-        )
-      end
-
-      query
-    end
-
-    def apply_graph_filters(query, graph_filters, key_path = [:filter])
-      graph_filters.each do |graph_name, attribute_filter|
-        graph_query = DataCycleCore::StoredFilter.new(include_embedded: true).apply_nested
-
-        graph_query = apply_filters(graph_query, attribute_filter)
-        next if graph_query.blank?
-
-        query = query.graph_filter(
-          graph_query,
-          get_attribute_name_by_api_name(graph_name, key_path, RELATION_FILTER_TYPES),
-          'is_linked_to'
-        )
-      end
-
-      query
-    end
-
-    def apply_union_filters(query, filters, key_path = [:filter])
-      all_filters = []
-      filters.each.with_index do |filter, index|
-        union_query = DataCycleCore::StoredFilter.new(include_embedded: true).apply_nested
-
-        filter.each do |filter_k, filter_v|
-          filter_v = filter_v&.try(:to_h)&.deep_symbolize_keys
-          next if filter_v.blank?
-
-          filter_method_name = "apply_#{filter_k.to_s.underscore_blanks}_filters"
-          next unless respond_to?(filter_method_name)
-
-          union_query = query_filter_method(filter_method_name, union_query, filter_v, key_path + [index, filter_k])
-        end
-
-        all_filters += [union_query]
-      end
-
-      query.union_filter(all_filters)
-    end
-
-    def apply_content_id_filters(query, filters)
-      apply_union_filter_methods(query, filters, 'content_ids')
-    end
-
-    def apply_filter_id_filters(query, filters)
-      apply_union_filter_methods(query, filters, 'filter_ids')
-    end
-
-    def apply_watch_list_id_filters(query, filters)
-      apply_union_filter_methods(query, filters, 'watch_list_ids')
-    end
-
-    def apply_endpoint_id_filters(query, filters)
-      apply_union_filter_methods(query, filters, 'union_filter_ids')
-    end
-
-    def apply_classification_tree_id_filters(query, filters)
-      apply_union_filter_methods(query, filters, 'concept_scheme_ids')
-    end
-
-    def apply_search_filters(query, filters)
-      query.fulltext_search(filters)
-    end
-
-    alias apply_q_filters apply_search_filters
-
-    def apply_union_filter_methods(query, filters, query_method)
-      filters.each do |operator, values|
-        query_method = "not_#{query_method}" if operator == :notIn
-        next unless query.respond_to?(query_method)
-
-        values.each do |v|
-          query = query.send(query_method, v.split(','))
-        end
-      end
-      query
-    end
-
-    def transform_values_for_query(value, key)
-      return { 'from' => value[:min], 'until' => value[:max] } if advanced_attribute_type_by_path(key) == 'date'
-      return { 'text' => value.values.first } if advanced_attribute_type_by_path(key) == 'string' && value&.values&.first.present?
-
-      value
-    end
-
-    def query_method_mapping(key, value = nil)
-      return 'date_range' if API_DATE_RANGE_ATTRIBUTES.include?(key)
-      return 'in_schedule' if API_SCHEDULE_ATTRIBUTES.include?(key)
-      return 'within_box' if key == :box
-      return 'geo_radius' if key == :perimeter
-      return 'geo_within_classification' if key == :shapes
-      return 'within_shape' if key == :geoShape
-      return 'equals_advanced_slug' if key == :slug
-      return 'equals_advanced_attributes' if ['numeric', 'boolean'].include?(advanced_attribute_type_by_path(key))
-      return "#{value.keys.first}_advanced_attributes" if advanced_attribute_key_by_path(key).present?
-
-      key.to_s
-    end
-
-    def api_to_property_name(api_name)
-      api_name.to_s.delete_prefix('dc:').delete_prefix('dcls:').underscore_blanks
-    end
-
-    def api_advanced_attribute_mapping(api_name)
-      q1 = DataCycleCore::ContentProperties.where(api_name:, advanced_search: true).distinct
-      q2 = DataCycleCore::ContentProperties
-        .where(property_name: api_to_property_name(api_name), advanced_search: true).distinct # in case linked filters are used with actual property names (location vs content_locatin)
-
-      q1.pluck(:property_name).presence || q2.pluck(:property_name)
-    end
-
-    def api_attribute_mapping(api_name, property_type)
-      q1 = DataCycleCore::ContentProperties.where(api_name:, property_type:).distinct
-      q2 = DataCycleCore::ContentProperties
-        .where(property_name: api_to_property_name(api_name), property_type:).distinct # in case linked filters are used with actual property names (location vs content_locatin)
-
-      q1.pluck(:property_name).presence || q2.pluck(:property_name)
-    end
-
-    def api_advanced_attribute_type(api_name)
-      q1 = DataCycleCore::ContentProperties
-        .where(api_name:, advanced_search: true).distinct
-      q2 = DataCycleCore::ContentProperties
-        .where(property_name: api_to_property_name(api_name), advanced_search: true)
-        .distinct
-
-      q1.pluck(:property_type).presence || q2.pluck(:property_type)
-    end
-
-    def property_name_mapping(p_name)
-      property_name = api_to_property_name(p_name)
-      DataCycleCore::ContentProperties.exists?(property_name:) ? property_name : nil
-    end
-
-    def advanced_attribute_type_by_path(path)
-      key = advanced_attribute_key_by_path(path)
-      return if key.blank?
-
-      DataCycleCore::ApiService.additional_advanced_attributes[key]&.dig('type') ||
-        api_advanced_attribute_type(key)&.first
-    end
-
-    def attribute_path_mapping(attribute_key)
-      if attribute_key == :'dct:modified'
-        'updated_at'
-      elsif attribute_key == :'dc:touched'
-        'cache_valid_since'
-      elsif attribute_key == :'dct:created'
-        'created_at'
-      elsif attribute_key.in?(API_SCHEDULE_ATTRIBUTES)
-        'absolute'
-      else
-        advanced_attribute_key_by_path(attribute_key)
-      end
-    end
-
-    def advanced_attribute_key_by_path(path)
-      key = path.to_s.underscore
-
-      return key if DataCycleCore::ApiService.additional_advanced_attributes[key].present?
-
-      DataCycleCore::ApiService.additional_advanced_attributes.each do |k, v|
-        return k if v.is_a?(Hash) && v['path'].to_s == path.to_s
-      end
-
-      return if path.to_s.include?('_')
-
-      api_advanced_attribute_mapping(path).first
     end
 
     # Nothing constrains the shape of a request parameter, so a client can send filter[attribute]=x
@@ -487,17 +139,6 @@ module DataCycleCore
       return [] if validation_params&.dig(:filter).blank?
 
       validate_api_filters(validation_params.delete(:filter))
-    end
-
-    def get_attribute_name_by_api_name(api_name, key_path, property_type)
-      attribute_names = api_attribute_mapping(api_name, property_type)
-      return attribute_names if attribute_names.present?
-
-      raise DataCycleCore::Error::Api::BadRequestError.new({
-        parameter_path: parameter_path(key_path + [api_name]),
-        type: 'invalid_parameter',
-        detail: 'attribute is unknown'
-      }), 'API Bad Request Error'
     end
 
     # only used for classifications + deleted things endpoint
@@ -583,16 +224,6 @@ module DataCycleCore
 
     private
 
-    def query_filter_method(filter_method_name, query, value, key_path)
-      return unless respond_to?(filter_method_name)
-
-      if method(filter_method_name).parameters.size == 3
-        send(filter_method_name, query, value, key_path)
-      else
-        send(filter_method_name, query, value)
-      end
-    end
-
     def parameter_path(key_path)
       key_path.drop(1).inject(key_path.first.to_s) { |a, b| a << "[#{b}]" }
     end
@@ -645,14 +276,6 @@ module DataCycleCore
       return value if value.is_a?(::Date)
 
       DataCycleCore::MasterData::DataConverter.string_to_datetime(value)
-    end
-
-    # @todo: error handling
-    # https://jsonapi.org/format/#errors
-    def param_to_classifications(classification_string)
-      classification_string.map { |classifications|
-        classifications.split(',').map(&:strip).compact_blank
-      }.reject(&:empty?)
     end
   end
 end

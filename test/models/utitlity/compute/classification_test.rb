@@ -101,6 +101,15 @@ module DataCycleCore
           assert_equal([], value)
         end
 
+        test 'copy_from_path_for_tree_label returns the ids when every concept is in the tree' do
+          value = subject.copy_from_path_for_tree_label(
+            computed_parameters: { 'a' => @tag_ids },
+            computed_definition: { 'tree_label' => 'Tags', 'compute' => { 'parameters' => ['a'] } }
+          )
+
+          assert_equal(@tag_ids.sort, value.sort)
+        end
+
         test 'by_concept_scheme_and_mapping maps source concepts onto the target scheme' do
           value = subject.by_concept_scheme_and_mapping(
             computed_parameters: { 'status' => @tag_ids },

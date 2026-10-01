@@ -1,0 +1,27 @@
+---
+- :data:
+    :name: Website
+    :type: object
+    :schema_ancestors:
+      - CreativeWork
+      - Website
+    :content_type: entity
+    :properties:
+      :id:
+        :label: id
+        :type: key
+      :name:
+        :label: Titel
+        :type: string
+        :storage_location: translated_value
+      :main_menu:
+        :label: Hauptmenü
+        :type: embedded
+        :template_name: SiteNavigationElement
+      :footer_menu:
+        :label: Fußzeilenmenü
+        :type: embedded
+        :template_name: SiteNavigationElement
+      :meta_data:
+        :type: mixin
+        :name: meta_data

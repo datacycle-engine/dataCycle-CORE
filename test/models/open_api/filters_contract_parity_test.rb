@@ -9,7 +9,7 @@ module DataCycleCore
     #   * the OpenAPI documentation — OpenApi::Schemas::Filters#filter (components/schemas)
     #   * the request validation    — MasterData::Contracts::BaseContract::FILTER
     #
-    # Both are written by hand and mirror ApiService#apply_filters; nothing
+    # Both are written by hand and mirror ApiService::FilterApplication#apply_filters; nothing
     # generates one from the other. So a top-level filter key added to one file
     # and forgotten in the other drifts silently. This test fails the build the
     # moment the two key sets diverge in an UNEXPECTED way, forcing the author to

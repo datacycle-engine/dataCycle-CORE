@@ -32,6 +32,16 @@ en:
       duplicate_candidates_min_score: "Minimum score of a candidate."
       duplicate_candidates_max_score: "Maximum score of a candidate."
       duplicate_candidates_method: "Detection method, e.g. `manual` or `only_title`."
+      identifier: |
+        One entry of the content's `identifier`: its primary source or an external system sync.
+
+        All given conditions apply to the same entry. Example: `identifier[value][in][equals]=4711&identifier[propertyID][in][equals]=outdooractive`.
+
+        An aggregate lists the entries of its members, but a match on one of them finds the member, not the aggregate.
+      identifier_value: "`value` of the entry: the key within the external system."
+      identifier_property_id: "`propertyID` of the entry: the identifier of the external system."
+      identifier_match: "`equals` = exact, `like` = contains (case-insensitive); one comma-separated string = OR."
+      identifier_primary: "`true` = primary source only, `false` = external system syncs only."
       graph: |
         Nested filter applied to a related attribute.
 
@@ -165,7 +175,15 @@ en:
         uuids_query: "The same list as one comma-separated value."
         uuids_path: "Comma-separated list of content UUIDs."
         deleted_summary: "List deleted contents"
-        deleted_response: "A JSON-LD list of deleted contents."
+        deleted_response: "A JSON-LD list of deleted contents ({ @id, dct:deleted }), most recently deleted first."
+        deleted_filter: |
+          Deletion-time filter, the only filter this endpoint evaluates.
+
+          Example: `filter[attribute][dct:deleted][in][min]=2026-09-01`.
+        deleted_bound: |
+          Date or date-time.
+
+          Compared by calendar day: the time of day is ignored, so the bound includes its whole day.
         universal_summary: "Resolve any resource by UUID (redirect)"
         universal_id: "UUID of any resource to resolve."
         universal_response: "Redirect to the resolved resource."
@@ -239,11 +257,11 @@ en:
         facets_for_classification_response: "Facet counts for the given classification."
         statistics_summary: "Aggregated statistics for an attribute"
         statistics_format_summary: "Statistics for an attribute (explicit format segment)"
-        statistics_attribute: "API name of the attribute to aggregate."
+        statistics_attribute: "API name of the attribute to aggregate: `dct:created`, `dct:modified`, or a schedule attribute such as `eventSchedule`. A schedule attribute counts each content once per calendar day it has an occurrence on (`x` is an ISO date); it requires `groupBy` (`day` or coarser) and a `time` range of at most 2 years."
         statistics_response: "Aggregated statistics for the attribute."
         statistics_response_json_csv: "Aggregated statistics (JSON or CSV)."
         statistics_group_by: "Time-bucket size for the aggregation."
-        statistics_time: "Time-range filter on the aggregated attribute, e.g. `time[in][min]=2026-01-01&time[in][max]=2026-12-31`."
+        statistics_time: "Time-range filter on the aggregated attribute, e.g. `time[in][min]=2026-01-01&time[in][max]=2026-12-31`. Required for schedule attributes."
         timeseries_summary: "Time series of a content (endpoint scope)"
         timeseries_format_summary: "Time series of a content (endpoint scope, explicit format segment)"
         timeseries_name: "Name of the attribute holding the time series."

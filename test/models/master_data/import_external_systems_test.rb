@@ -340,6 +340,47 @@ describe DataCycleCore::MasterData::ImportExternalSystems do
         assert_not(data.dig('config', 'import_config').key?('images'))
       end
     end
+
+    it 'prefers a project config over a gem config with the same identifier, whichever setting lists them' do
+      project_tmp = Rails.root.join('tmp')
+      gem_tmp = DataCycleCore::Engine.root.join('tmp')
+      FileUtils.mkdir_p([project_tmp, gem_tmp])
+
+      Dir.mktmpdir('external_systems', project_tmp) do |project_dir|
+        Dir.mktmpdir('external_systems', gem_tmp) do |gem_dir|
+          step = {
+            'config' => {
+              'download_config' => {
+                'images' => { 'source_type' => 'images', 'download_strategy' => 'DataCycleCore::Generic::Common::DownloadFunctions' }
+              }
+            }
+          }
+
+          { project_dir => 'PROJECT_HOST', gem_dir => 'GEM_HOST' }.each do |dir, host|
+            system = { 'name' => 'Shared-System', 'identifier' => 'shared-system', 'credentials' => { 'host' => host } }
+            File.write(File.join(dir, 'shared_system.yml'), system.merge(step).to_yaml)
+          end
+
+          project_path = Pathname.new(project_dir)
+          gem_path = Pathname.new(gem_dir)
+
+          # the project in external_sources_path, and a project listing its own path ahead of a gem's
+          [[[project_path], [gem_path]], [[], [project_path, gem_path]]].each do |sources, systems|
+            loaded = []
+            errors = nil
+
+            DataCycleCore.stub(:external_sources_path, sources) do
+              DataCycleCore.stub(:external_systems_path, systems) do
+                errors = subject.load_all { |data| loaded << data }
+              end
+            end
+
+            assert_predicate(errors, :blank?)
+            assert_equal(['PROJECT_HOST'], loaded.map { |d| d.dig('credentials', 'host') })
+          end
+        end
+      end
+    end
   end
 
   describe 'extends mechanism for external_systems' do
@@ -651,16 +692,14 @@ describe DataCycleCore::MasterData::ImportExternalSystems do
       end
     end
 
-    # A project overriding an abstract system from a gem shares its identifier and extends it,
-    # while its file is globbed *before* the base (project config paths come first). The base
-    # then has to be requeued ahead of the override, otherwise processing never terminates.
-    it 'merges systems with same identifier when the override is loaded before the base' do
+    # An override extends the system loaded before it, so one globbed ahead of its base has nothing
+    # to extend.
+    it 'reports an override loaded before the system it extends' do
       Dir.mktmpdir do |dir|
         base = <<~YAML
           ---
           name: Same-System
           identifier: same-system
-          abstract: true
           config:
             download_config:
               images:
@@ -685,15 +724,50 @@ describe DataCycleCore::MasterData::ImportExternalSystems do
         File.write(File.join(dir, 'z_base.yml'), base)
 
         loaded = []
-        errors = subject.load_all(paths: Pathname.new(dir)) { |data| loaded << data }
+        errors = nil
 
-        assert_predicate(errors, :blank?)
-        assert_equal(1, loaded.length)
-        data = loaded.first
+        Timeout.timeout(20) do
+          errors = subject.load_all(paths: Pathname.new(dir)) { |data| loaded << data }
+        end
 
-        assert_equal('images', data.dig('config', 'download_config', 'images', 'source_type'))
-        assert_equal('places', data.dig('config', 'download_config', 'places', 'source_type'))
-        assert_not(data.key?('extends'))
+        assert_equal(1, errors.length)
+        assert_includes(errors.first, 'needs a same-system config loaded before it')
+        assert_equal(['same-system'], loaded.map { |d| d['identifier'] })
+        assert_not(loaded.first.dig('config', 'download_config').key?('places'))
+      end
+    end
+
+    it 'keeps load order among systems sharing an identifier while the first one waits for its base' do
+      step = {
+        'config' => {
+          'download_config' => {
+            'images' => { 'source_type' => 'images', 'download_strategy' => 'DataCycleCore::Generic::Common::DownloadFunctions' }
+          }
+        }
+      }
+
+      Dir.mktmpdir do |gem_dir|
+        # file names chosen so Dir.glob yields the gem's system ahead of the base it waits for
+        {
+          'a_shared.yml' => { 'name' => 'Shared', 'identifier' => 'shared', 'extends' => 'shared-base', 'credentials' => { 'host' => 'GEM_HOST' } },
+          'b_shared_base.yml' => { 'name' => 'Shared-Base', 'identifier' => 'shared-base', 'abstract' => true }.merge(step)
+        }.each { |file_name, system| File.write(File.join(gem_dir, file_name), system.to_yaml) }
+
+        project_system = { 'name' => 'Shared', 'identifier' => 'shared', 'credentials' => { 'host' => 'PROJECT_HOST' } }
+
+        # the project replacing the gem's system, and extending it
+        [project_system.merge(step), project_system.merge('extends' => 'shared')].each do |system|
+          Dir.mktmpdir do |project_dir|
+            File.write(File.join(project_dir, 'shared.yml'), system.to_yaml)
+
+            loaded = []
+            errors = subject.load_all(paths: [Pathname.new(gem_dir), Pathname.new(project_dir)]) { |data| loaded << data }
+
+            assert_predicate(errors, :blank?)
+            assert_equal(['PROJECT_HOST'], loaded.map { |d| d.dig('credentials', 'host') })
+            assert_equal('images', loaded.first.dig('config', 'download_config', 'images', 'source_type'))
+          end
+        end
       end
     end
 
@@ -728,10 +802,9 @@ describe DataCycleCore::MasterData::ImportExternalSystems do
       end
     end
 
-    # Requeuing an override moves its base to the *back* of the queue, so the systems waiting
-    # on that base are deferred again before it is reached. Detecting the stall must not
-    # mistake those extra deferrals for an unresolvable extends.
-    it 'resolves systems waiting on a base that an override requeued' do
+    # A system waiting in a cycle takes the systems sharing its identifier to the back with it, so
+    # they are never shifted themselves - the stall is only detected if they count as deferred.
+    it 'reports circular extends although a system with the same identifier follows' do
       Dir.mktmpdir do |dir|
         step = {
           'config' => {
@@ -741,12 +814,43 @@ describe DataCycleCore::MasterData::ImportExternalSystems do
           }
         }
 
-        # file names chosen so Dir.glob yields the base last, after the override that requeues it
+        # file names chosen so Dir.glob yields the plain system last, behind the cycle
+        {
+          'a_cycle.yml' => { 'name' => 'Cycle', 'identifier' => 'cycle', 'extends' => 'cycle-base' },
+          'b_cycle_base.yml' => { 'name' => 'Cycle-Base', 'identifier' => 'cycle-base', 'extends' => 'cycle' },
+          'c_cycle.yml' => { 'name' => 'Cycle', 'identifier' => 'cycle' }
+        }.each { |file_name, system| File.write(File.join(dir, file_name), system.merge(step).to_yaml) }
+
+        loaded = []
+        errors = nil
+
+        Timeout.timeout(20) do
+          errors = subject.load_all(paths: Pathname.new(dir)) { |data| loaded << data }
+        end
+
+        assert_equal(2, errors.length)
+        assert_equal(['cycle'], loaded.map { |d| d['identifier'] })
+      end
+    end
+
+    # A base waiting for its own base is requeued behind the systems waiting on it, so they are
+    # deferred again before it is processed.
+    it 'resolves systems waiting on a base that waits for its own base' do
+      Dir.mktmpdir do |dir|
+        step = {
+          'config' => {
+            'download_config' => {
+              'images' => { 'source_type' => 'images', 'download_strategy' => 'DataCycleCore::Generic::Common::DownloadFunctions' }
+            }
+          }
+        }
+
+        # file names chosen so Dir.glob yields the waiting systems first and the root last
         {
           '1_first.yml' => { 'name' => 'First', 'identifier' => 'first', 'extends' => 'base' },
           '2_second.yml' => { 'name' => 'Second', 'identifier' => 'second', 'extends' => 'base' },
-          '3_override.yml' => { 'name' => 'Base', 'identifier' => 'base', 'extends' => 'base' },
-          '4_base.yml' => { 'name' => 'Base', 'identifier' => 'base', 'abstract' => true }
+          '3_base.yml' => { 'name' => 'Base', 'identifier' => 'base', 'extends' => 'root' },
+          '4_root.yml' => { 'name' => 'Root', 'identifier' => 'root', 'abstract' => true }
         }.each { |file_name, system| File.write(File.join(dir, file_name), system.merge(step).to_yaml) }
 
         loaded = []

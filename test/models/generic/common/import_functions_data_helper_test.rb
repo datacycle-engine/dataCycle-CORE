@@ -110,6 +110,21 @@ module DataCycleCore
       assert_equal ['keep-id'], data_hash['external_system_data'].pluck('identifier')
     end
 
+    test 'transform_external_system_data! transforms no identifier when import is disabled and nothing is foreign' do
+      merged = {
+        'external_system_identifier_transformation' => {
+          'module' => 'DataCycleCore::DcImportDataHelperTransform',
+          'method' => 'suffixed'
+        }
+      }
+      utility = DcImportDataHelperDummyUtilityObject.new(merged, dummy_source(identifier: 'keep-id', name: 'Keep'))
+      data_hash = { 'external_system_data' => [{ 'identifier' => 'keep-id' }] }
+
+      SUBJECT.send(:transform_external_system_data!, {}, data_hash, utility)
+
+      assert_equal ['keep-id'], data_hash['external_system_data'].pluck('identifier')
+    end
+
     test 'pre_process_data applies whitelist, blacklist and processors' do
       config = {
         before: {

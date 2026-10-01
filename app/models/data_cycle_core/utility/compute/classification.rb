@@ -92,8 +92,7 @@ module DataCycleCore
 
             uc = DataCycleCore::Concept.where(id: values).preload(:concept_scheme, mapped_inverse_concepts: :concept_scheme).to_a
             uc += uc.flat_map(&:mapped_inverse_concepts)
-            uc.select! { |c| c.concept_scheme.name == computed_definition['tree_label'] }.map!(&:id)
-            uc
+            uc.select { |c| c.concept_scheme.name == computed_definition['tree_label'] }.map(&:id)
           end
 
           # Computes an "effective" classification: the manual override when it is set, otherwise the

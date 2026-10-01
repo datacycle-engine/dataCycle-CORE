@@ -1286,14 +1286,16 @@ en:
     content_read: Read content
     content_write: Edit content
     watch_list:
-      default: the content collection
+      nominativ: the content collection
+      akkusativ: the content collection
     thing:
       nominativ: the content
       akkusativ: the content
     stored_filter:
-      default: the stored search
+      nominativ: the stored search
+      akkusativ: the stored search
     send_subject: Shared link to a content
-    update_subject: Shared content collection has been updated
+    copy_subject: 'Copy: Shared link to a content'
     notice: Note
     from: "%{from}"
 
@@ -2380,12 +2382,7 @@ en:
         style=\"color:#333333;text-decoration:underline;text-underline:underlin\
         e; font-weight: bold;font-style: italic\">%{title}</span></a>\" with
         you.<br><br>%{n_type} is now available for download.</span>"
-      updated_watchlist_html: "<span style=\"font-size:12pt; font-family: 'Lato',
-        'Lucida Grande', 'Segoe', Arial, sans-serif;color:#333333\">%{a_type}
-        \"<a href=\"%{url}\" target=\"_blank\"><span
-        style=\"color:#333333;text-decoration:underline;text-underline:underlin\
-        e; font-weight: bold;font-style: italic\">%{title}</span></a>\" has been
-        updated. Content has been added or removed.</span>"
+      copy_link_html: "<span style=\"font-size:12pt; font-family: 'Lato', 'Lucida Grande', 'Segoe', Arial, sans-serif;color:#333333\"><strong>%{user}</strong> shared %{a_type} \"%{title}\" with <strong>%{receiver}</strong>. Only %{receiver} receives the link to the content.</span>"
       create_link: create new link
     static:
       imprint: Imprint

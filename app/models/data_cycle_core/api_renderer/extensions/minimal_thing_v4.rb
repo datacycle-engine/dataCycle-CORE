@@ -26,8 +26,7 @@ module DataCycleCore
           api_plain_context! if section_visible?(:@context)
           api_minimal_graph! if section_visible?(:@graph)
           api_plain_meta_sql! if section_visible?(:meta)
-          api_plain_links_sql! if section_visible?(:links) &&
-                                  !@params[:permitted_params]&.dig(:page, :limit)&.to_i&.positive?
+          api_plain_links_sql! if section_visible?(:links) && !self.class.limit_paging?(@params[:permitted_params])
 
           ActiveRecord::Base.transaction do
             ActiveRecord::Base.connection_pool.with_connection do |c|
@@ -146,7 +145,7 @@ module DataCycleCore
           total_count = total_count_sql
           sql = []
           sql << "'total', #{total_count}"
-          sql << "'pages', CEIL(#{total_count}::float / #{thing_query.limit_value})" unless @params.dig(:permitted_params, :page, :limit)&.to_i&.positive?
+          sql << "'pages', CEIL(#{total_count}::float / #{thing_query.limit_value})" unless self.class.limit_paging?(@params[:permitted_params])
 
           collection = @params[:watch_list] || @params[:stored_filter]
           if collection.present?

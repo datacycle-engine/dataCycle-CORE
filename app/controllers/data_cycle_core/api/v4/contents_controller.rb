@@ -228,6 +228,7 @@ module DataCycleCore
           end
 
           deleted_contents = deleted_contents.reorder(nil).order(deleted_at: :desc)
+          @pagination_url = method(:api_v4_contents_deleted_url)
 
           render plain: list_api_deleted_request(apply_paging(deleted_contents)).to_json, content_type: 'application/json'
         end

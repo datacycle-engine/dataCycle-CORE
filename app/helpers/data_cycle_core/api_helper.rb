@@ -254,12 +254,11 @@ module DataCycleCore
       key
     end
 
-    def api_plain_meta(count, pages)
+    def api_plain_meta(contents = nil)
       DataCycleCore::ApiRenderer::ThingRendererV4.api_plain_meta(
+        contents: contents || @contents,
         collection: @watch_list || @stored_filter,
-        permitted_params: @permitted_params,
-        count:,
-        pages:
+        permitted_params: @permitted_params
       )
     end
 

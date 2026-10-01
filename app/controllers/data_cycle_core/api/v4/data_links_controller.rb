@@ -29,6 +29,8 @@ module DataCycleCore
         end
 
         def create
+          authorize! :create, DataCycleCore::DataLink
+
           dl_params = data_link_params
           responses = []
           errors = []

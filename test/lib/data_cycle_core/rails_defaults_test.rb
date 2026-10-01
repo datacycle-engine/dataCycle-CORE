@@ -3,7 +3,7 @@
 require 'test_helper'
 
 module DataCycleCore
-  # Framework defaults lib/data_cycle_core.rb deviates from, pinned so a `load_defaults` bump
+  # Framework defaults lib/data_cycle_core/engine.rb deviates from, pinned so a `load_defaults` bump
   # cannot flip them back silently.
   class RailsDefaultsTest < DataCycleCore::TestCases::ActiveSupportTestCase
     test 'yjit stays enabled outside production' do

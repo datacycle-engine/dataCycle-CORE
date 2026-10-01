@@ -242,10 +242,17 @@ module DataCycleCore
       end
     end
 
+    # The lookup table schema_as_json resolves embedded references through, not a listing: unscoped,
+    # because schema_as_json is reached from a relation through Relation#scoping (Api::Config::
+    # SchemaController#index renders `ThingTemplate.all`), and `self.class.all` would resolve that
+    # relation's own scope. Through a narrowing scope such as .without_embedded every embedded
+    # reference would then resolve to nil and be reported as missing.
+    #
+    # @return [Hash{String => DataCycleCore::ThingTemplate}] every template, by name
     def all_templates
       return @all_templates if defined? @all_templates
 
-      @all_templates = self.class.all.index_by(&:template_name)
+      @all_templates = self.class.unscoped.all.index_by(&:template_name)
       thing_counts = DataCycleCore::Thing.where(template_name: @all_templates.keys)
         .group(:template_name).count.to_h
 
@@ -257,6 +264,17 @@ module DataCycleCore
       @all_templates
     end
 
+    # The template's schema with every embedded reference expanded in place.
+    #
+    # A reference is reported as { 'name' => et, 'missing' => true } rather than followed when it
+    # names a template that has no thing_templates row - a data definition removed while a template
+    # row it embeds stays behind, or a cleanup that dropped one. Api::Config::SchemaController#index
+    # renders every template in one response, so without that the one dangling reference used to
+    # answer the whole endpoint with a NoMethodError on nil.
+    #
+    # @param visited [Set<String>] the templates already expanded on this path; a reference back into
+    #   it is reported as { 'name' => et, 'recursive' => true } instead of recursing forever
+    # @return [Hash] the schema, with 'api_name' and 'embedded_schema' filled in
     def schema_as_json(visited = Set.new)
       visited += [template_name]
       content = schema_sorted
@@ -269,6 +287,8 @@ module DataCycleCore
         content['properties'][property_name]['embedded_schema'] = Array.wrap(content.dig('properties', property_name, 'template_name')).map do |et|
           if visited.include?(et)
             { 'name' => et, 'recursive' => true }
+          elsif all_templates[et].nil?
+            { 'name' => et, 'missing' => true }
           else
             all_templates[et].schema_as_json(visited)
           end

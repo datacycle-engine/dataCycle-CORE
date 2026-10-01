@@ -14,6 +14,7 @@ en:
       object_browser: Objectbrowser
       asset: Asset
       tile_buttons: Buttons in tiles
+      push_api: Push API
     download_scopes:
       content: Contents
       archive: Archive

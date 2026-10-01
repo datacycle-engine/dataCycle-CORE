@@ -74,11 +74,12 @@ module DataCycleCore
           # Components::Parameters (the query-parameter side of the same setting) instead
           # of a second copy here: enum, default and the meta-only cost note were written
           # out twice, and a change to one side would have documented two different
-          # contracts for one setting. The keys mirror the v4 controller, like the page
-          # defaults above.
-          def filter_body_section
+          # contracts for one setting. The keys default to the v4 controller's, like the page
+          # defaults above; an endpoint honouring fewer passes its own
+          # (Paths::Contents#deleted_request_body).
+          def filter_body_section(keys = DataCycleCore::Api::V4::ApiBaseController::DEFAULT_SECTION_SETTINGS.keys)
             params = DataCycleCore::OpenApi::Components::Parameters
-            properties = DataCycleCore::Api::V4::ApiBaseController::DEFAULT_SECTION_SETTINGS.keys.to_h do |key|
+            properties = keys.to_h do |key|
               [key.to_s, params.section_flag_schema.merge('description' => params.section_flag_description(key.to_s))]
             end
 

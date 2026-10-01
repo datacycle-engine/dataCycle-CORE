@@ -1,0 +1,19 @@
+---
+- :data:
+    :name: Webpage
+    :type: object
+    :schema_ancestors:
+      - CreativeWork
+      - Webpage
+    :content_type: entity
+    :properties:
+      :id:
+        :label: id
+        :type: key
+      :name:
+        :label: Titel
+        :type: string
+        :storage_location: translated_value
+      :meta_data:
+        :type: mixin
+        :name: meta_data

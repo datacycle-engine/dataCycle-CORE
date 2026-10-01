@@ -136,6 +136,38 @@ module DataCycleCore
             }
           end
 
+          # identifier: { value, propertyID, primary }, mirroring BaseContract::IDENTIFIER_FILTER,
+          # which knows no `notIn`.
+          def identifier_filter
+            {
+              'type' => 'object',
+              'description' => t('filter.identifier'),
+              'properties' => {
+                'value' => identifier_condition(t('filter.identifier_value')),
+                'propertyID' => identifier_condition(t('filter.identifier_property_id')),
+                'primary' => { 'type' => 'boolean', 'description' => t('filter.identifier_primary') }
+              }
+            }
+          end
+
+          # { in: { equals, like } } — one field of an identifier entry.
+          def identifier_condition(description)
+            {
+              'type' => 'object',
+              'description' => description,
+              'properties' => {
+                'in' => {
+                  'type' => 'object',
+                  'description' => t('filter.identifier_match'),
+                  'properties' => {
+                    'equals' => { 'oneOf' => [{ 'type' => 'string' }, { 'type' => 'integer' }] },
+                    'like' => { 'type' => 'string' }
+                  }
+                }
+              }
+            }
+          end
+
           # An object whose values are nested filters (graph / linked).
           def nested_filter_map(description)
             {

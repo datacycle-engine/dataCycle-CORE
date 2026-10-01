@@ -902,6 +902,44 @@ module DataCycleCore
       tmp_file&.close!
     end
 
+    # 127.0.0.1 is refused by the SSRF guard before any request goes out, raising the same
+    # RemoteFileDownloadError a failed download does, minus the network and the 3 x 5s of retries.
+    test 'rejects an image whose remote_file_url cannot be downloaded via data_cycle_api_v4 webhook' do
+      result = nil
+
+      assert_no_difference -> { DataCycleCore::Thing.count } do
+        result = api_strategy.create({
+          '@type' => 'Bild',
+          '@id' => SecureRandom.uuid,
+          'name' => 'Test ImageObject',
+          'asset' => { 'remote_file_url' => 'http://127.0.0.1/image.jpeg' }
+        }, @external_system, @current_user)
+      end
+
+      assert_not result[:success]
+      assert_equal [{ message: 'blocked address for host 127.0.0.1: 127.0.0.1', path: [] }], result[:error]
+    end
+
+    test 'drops a linked image whose remote_file_url cannot be downloaded via data_cycle_api_v4 webhook' do
+      result = api_strategy.create({
+        '@type' => 'Event',
+        '@id' => SecureRandom.uuid,
+        'name' => 'Test Event',
+        'image' => [
+          {
+            '@type' => 'Bild',
+            '@id' => SecureRandom.uuid,
+            'name' => 'Test ImageObject',
+            'asset' => { 'remote_file_url' => 'http://127.0.0.1/image.jpeg' }
+          }
+        ]
+      }, @external_system, @current_user)
+
+      assert_equal 'partial', result[:success]
+      assert_empty DataCycleCore::Thing.find(result.dig(:meta, :thing_id)).image
+      assert_includes result[:warnings], { message: 'blocked address for host 127.0.0.1: 127.0.0.1', path: ['image', 0] }
+    end
+
     # test 'create thing via data_cycle_api_v4 webhook with image and asset (base64_file_blob)' do
     #   image_id = SecureRandom.uuid
     #   image_name = 'Test ImageObject'

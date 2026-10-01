@@ -29,7 +29,8 @@ module DataCycleCore
 
       html = attribute_edit_label_tag(**args, key:, content:, definition:, options:, i18n_count: 2)
       html << render('data_cycle_core/contents/viewers/shared/accordion_toggle_buttons', button_type: 'children')
-      html << tag.div(new_embedded_button(key:, content:, definition:, options:), class: 'new-embedded-button-wrapper') if editable
+      # the browser excludes what its content embeds: for a nested attribute that is the embedding block
+      html << tag.div(new_embedded_button(key:, content: contextual_content(args.merge(content:)), definition:, options:), class: 'new-embedded-button-wrapper') if editable
 
       tag.div(html, class: 'embedded-editor-header dc-sticky-bar')
     end
@@ -59,14 +60,18 @@ module DataCycleCore
     # Gated on the parent count as much as on the flag: a block that lost its flag stays shared and
     # still needs the unlink button. A copy (duplicated_content) is about to become a new record.
     #
+    # @param content [DataCycleCore::Thing, nil] the content the block is placed in: the embedding
+    #   block for a nested one, the page otherwise. A block linked into the form has it as a parent
+    #   from the save on, so it counts before the row exists and the unlink button is there right away
     # @return [ReusableUsage, nil] nil when there is nothing to show
-    def reusable_embedded_usage(object, duplicated_content: false)
+    def reusable_embedded_usage(object, content:, duplicated_content: false)
       return if duplicated_content || object.new_record?
 
       parents = object.try(:reusable_parents)
       return if parents.nil?
 
       parent_count = parents.count
+      parent_count += 1 unless content.nil? || parents.exists?(id: content.id)
       return if parent_count < 2 && !object.reusable?
 
       titles = parents.includes(:translations).limit(BADGE_TITLE_LIMIT).select { |parent| can?(:show, parent) }.map(&:title)

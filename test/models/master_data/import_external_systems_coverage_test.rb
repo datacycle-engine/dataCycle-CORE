@@ -56,12 +56,6 @@ module DataCycleCore
       assert_equal 2, result.size
     end
 
-    test 'other_overrides_pending_in_queue? matches an override with a blank identifier' do
-      queue = [{ data: { 'extends' => 'base', 'identifier' => nil } }]
-
-      assert subject.other_overrides_pending_in_queue?('base', queue)
-    end
-
     # --- load_all / validate_all / import_all -----------------------------------------
 
     test 'validate_all reports no external systems for an empty path' do

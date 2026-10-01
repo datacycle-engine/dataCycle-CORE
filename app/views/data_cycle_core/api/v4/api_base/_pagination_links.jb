@@ -9,7 +9,7 @@ unless @permitted_params.dig(:section, :meta)&.to_i&.zero?
   )
 end
 
-unless @permitted_params.dig(:section, :links)&.to_i&.zero? || @permitted_params.dig(:page, :limit)&.to_i&.positive?
+unless @permitted_params.dig(:section, :links)&.to_i&.zero? || DataCycleCore::ApiRenderer::ThingRendererV4.limit_paging?(@permitted_params)
   json['links'] = DataCycleCore::ApiRenderer::ThingRendererV4.api_plain_links(
     contents: objects,
     pagination_url: @pagination_url,

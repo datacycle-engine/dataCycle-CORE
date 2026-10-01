@@ -48,7 +48,7 @@ module DataCycleCore
           # so the locale rule is stated once, here.
           #
           # `content.name` resolves in the current locale and nothing else: Mobility runs without
-          # its fallbacks plugin (config/initializers/mobility.rb) and lib/data_cycle_core.rb sets
+          # its fallbacks plugin (config/initializers/mobility.rb) and lib/data_cycle_core/engine.rb sets
           # `config.i18n.fallbacks = false`. Mobility does not restrict the other side of the
           # comparison for us. Its query plugin - `Thing.default_scope { i18n }` - rewrites a
           # predicate only where the predicate names a translated attribute, `slug` or `content`:

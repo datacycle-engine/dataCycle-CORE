@@ -125,6 +125,24 @@ namespace :dc do
       puts AmazingPrint::Colors.red('!!! WARNING: these still name a dropped classification filter or model !!!')
       stale.each { |path| puts "  #{path.relative_path_from(Rails.root)}" }
     end
+
+    desc 'drop the POSTGRES_VERSION pin, so .gitlab-ci.yml follows the shared default major'
+    task drop_postgres_version_pin: :environment do
+      # [#51592] A POSTGRES_VERSION in .gitlab-ci.yml would hold the project on its major after
+      # datacycle-gitlab's shared default moved on. A project that has to stay back sets it as a
+      # CI/CD variable in the project's GitLab settings instead. A `value:`/`description:` hash
+      # stays, since dropping its key line alone would leave the lines under it as invalid YAML.
+      file_path = Rails.root.join('.gitlab-ci.yml')
+      next unless File.exist?(file_path)
+
+      text = File.read(file_path)
+      new_text = text.gsub(/^[ \t]*POSTGRES_VERSION:[ \t]*[^\s#].*(?:\r?\n|\z)/, '')
+      next if text == new_text
+
+      print 'removing the POSTGRES_VERSION pin from .gitlab-ci.yml ... '
+      File.write(file_path, new_text)
+      puts AmazingPrint::Colors.green('✔')
+    end
   end
 
   desc 'run all available upgrades'
@@ -144,5 +162,7 @@ namespace :dc do
     Rake::Task['dc:upgrade:fix_super_admin_role'].reenable
     Rake::Task['dc:upgrade:rename_classification_filters_to_concept_filters'].invoke
     Rake::Task['dc:upgrade:rename_classification_filters_to_concept_filters'].reenable
+    Rake::Task['dc:upgrade:drop_postgres_version_pin'].invoke
+    Rake::Task['dc:upgrade:drop_postgres_version_pin'].reenable
   end
 end

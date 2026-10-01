@@ -144,7 +144,8 @@ module DataCycleCore
 
       redirect_back_or_to(root_path, alert: I18n.t('common.download.confirmation.terms_not_checked', locale: helpers.active_ui_locale)) && return if DataCycleCore::Feature::Download.confirmation_required? && data_link_params[:terms_of_use].to_s != '1'
 
-      sign_in(@data_link.receiver, store: false)
+      sign_in(@data_link.receiver, store: false) if @data_link.logs_in_receiver?
+      authenticate_user!
 
       download_data_link_item(@data_link.item)
     end

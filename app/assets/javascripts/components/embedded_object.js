@@ -40,6 +40,7 @@ class EmbeddedObject {
 		this.url = this.$element.data("url");
 		this.sortable;
 		this.content_id = this.$element.data("content-id");
+		this.parentId = this.$element.data("parent-id");
 		this.content_type = this.$element.data("content-type");
 		this.templateName = this.$element.data("template-name");
 		this.template = this.$element.data("template");
@@ -229,6 +230,7 @@ class EmbeddedObject {
 				options: this.options,
 				content_id: this.content_id,
 				content_type: this.content_type,
+				parent_id: this.parentId,
 				content_template_name: this.templateName,
 				content_template: this.template,
 				...body,

@@ -26,6 +26,20 @@ namespace :dc do
           )
         end
       end
+
+      desc 'create or update the KI-Plattform OAuth client application'
+      task upsert_ki_plattform: :environment do
+        abort('Missing "KI_PLATTFORM_OAUTH_CLIENT_ID"!') if ENV['KI_PLATTFORM_OAUTH_CLIENT_ID'].blank?
+        abort('Missing "KI_PLATTFORM_OAUTH_CLIENT_SECRET"!') if ENV['KI_PLATTFORM_OAUTH_CLIENT_SECRET'].blank?
+
+        # redirect_uri and scopes mirror CustomerInstance in data-cycle-ki-plattform
+        Doorkeeper::Application.find_or_initialize_by(uid: ENV['KI_PLATTFORM_OAUTH_CLIENT_ID']).update!(
+          name: 'KI-Plattform',
+          redirect_uri: 'https://ai-platform.datacycle.cloud/sso/callback',
+          scopes: 'openid email profile roles groups',
+          secret: ENV['KI_PLATTFORM_OAUTH_CLIENT_SECRET']
+        )
+      end
     end
   end
 end

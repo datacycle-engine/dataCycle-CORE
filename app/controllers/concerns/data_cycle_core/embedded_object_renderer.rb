@@ -10,6 +10,8 @@ module DataCycleCore
     def render_embedded_object
       @content = DataCycleCore::Thing.find_by(id: render_embedded_object_params[:id]) ||
                  content_by_id_or_template
+      # the content the items are placed in: the embedding block for a nested attribute, the page otherwise
+      @parent = DataCycleCore::Thing.find_by(id: render_embedded_object_params[:parent_id]) if render_embedded_object_params[:parent_id].present?
       @key = render_embedded_object_params[:key]
       @definition = render_embedded_object_params[:definition]
       @index = render_embedded_object_params[:index]
@@ -75,7 +77,7 @@ module DataCycleCore
     end
 
     def render_embedded_object_params
-      params.permit(:id, :locale, :attribute_locale, :key, :index, :duplicated_content, :hide_embedded, :translate, :embedded_template, object_ids: [], definition: {}, options: {}, copy_data: {})
+      params.permit(:id, :parent_id, :locale, :attribute_locale, :key, :index, :duplicated_content, :hide_embedded, :translate, :embedded_template, object_ids: [], definition: {}, options: {}, copy_data: {})
     end
   end
 end

@@ -32,6 +32,16 @@ de:
       duplicate_candidates_min_score: "Mindest-Score eines Kandidaten."
       duplicate_candidates_max_score: "Höchst-Score eines Kandidaten."
       duplicate_candidates_method: "Erkennungsmethode, z.B. `manual` oder `only_title`."
+      identifier: |
+        Ein Eintrag im `identifier` des Inhalts: seine Primärquelle oder ein Sync mit einem externen System.
+
+        Alle angegebenen Bedingungen gelten für denselben Eintrag. Beispiel: `identifier[value][in][equals]=4711&identifier[propertyID][in][equals]=outdooractive`.
+
+        Ein Aggregat listet die Einträge seiner Mitglieder, ein Treffer auf einen davon findet aber das Mitglied, nicht das Aggregat.
+      identifier_value: "`value` des Eintrags: der Key im externen System."
+      identifier_property_id: "`propertyID` des Eintrags: der Identifier des externen Systems."
+      identifier_match: "`equals` = exakt, `like` = enthält (ohne Groß-/Kleinschreibung); ein komma-getrennter String = ODER."
+      identifier_primary: "`true` = nur die Primärquelle, `false` = nur Syncs mit externen Systemen."
       graph: |
         Verschachtelter Filter über ein verknüpftes Attribut.
 
@@ -165,7 +175,15 @@ de:
         uuids_query: "Dieselbe Liste als ein kommagetrennter Wert."
         uuids_path: "Kommagetrennte Liste von Inhalts-UUIDs."
         deleted_summary: "Gelöschte Inhalte auflisten"
-        deleted_response: "Eine JSON-LD-Liste gelöschter Inhalte."
+        deleted_response: "Eine JSON-LD-Liste gelöschter Inhalte ({ @id, dct:deleted }), zuletzt gelöschte zuerst."
+        deleted_filter: |
+          Filter nach Löschzeitpunkt, der einzige Filter, den dieser Endpunkt auswertet.
+
+          Beispiel: `filter[attribute][dct:deleted][in][min]=2026-09-01`.
+        deleted_bound: |
+          Datum oder Datum-Uhrzeit.
+
+          Verglichen wird nach Kalendertag: Die Uhrzeit wird ignoriert, die Grenze schließt ihren ganzen Tag ein.
         universal_summary: "Beliebige Ressource per UUID auflösen (Redirect)"
         universal_id: "UUID einer beliebigen aufzulösenden Ressource."
         universal_response: "Weiterleitung zur aufgelösten Ressource."
@@ -241,11 +259,11 @@ de:
         facets_for_classification_response: "Facetten-Trefferzahlen für die angegebene Klassifizierung."
         statistics_summary: "Aggregierte Statistik über ein Attribut"
         statistics_format_summary: "Statistik über ein Attribut (explizites Format-Segment)"
-        statistics_attribute: "API-Name des zu aggregierenden Attributs."
+        statistics_attribute: "API-Name des zu aggregierenden Attributs: `dct:created`, `dct:modified` oder ein Schedule-Attribut wie `eventSchedule`. Ein Schedule-Attribut zählt jeden Inhalt pro Kalendertag mit Termin einmal (`x` ist ein ISO-Datum); es erfordert `groupBy` (`day` oder gröber) und einen `time`-Zeitraum von höchstens 2 Jahren."
         statistics_response: "Aggregierte Statistik für das Attribut."
         statistics_response_json_csv: "Aggregierte Statistik (JSON oder CSV)."
         statistics_group_by: "Zeit-Bucket-Größe für die Aggregation."
-        statistics_time: "Zeitraum-Filter auf das aggregierte Attribut, z. B. `time[in][min]=2026-01-01&time[in][max]=2026-12-31`."
+        statistics_time: "Zeitraum-Filter auf das aggregierte Attribut, z. B. `time[in][min]=2026-01-01&time[in][max]=2026-12-31`. Für Schedule-Attribute verpflichtend."
         timeseries_summary: "Zeitserie eines Inhalts (im Endpunkt-Scope)"
         timeseries_format_summary: "Zeitserie eines Inhalts (Endpunkt-Scope, explizites Format-Segment)"
         timeseries_name: "Name des Attributs, das die Zeitserie enthält."

@@ -18,6 +18,7 @@ module DataCycleCore
         stored_filter = @definition[:stored_filter]
         # an embedded attribute browses flagged embedded, which Filter::Search excludes otherwise
         reusable_embedded = @definition[:type] == 'embedded' && DataCycleCore::Feature::ReusableEmbedded.enabled?
+        attribute_key = attribute_key_params[:key]&.attribute_name_from_key
         @language = Array(@definition[:linked_language] == 'same' ? permitted_params.fetch(:locale) { current_user.default_locale } : 'all')
 
         filter = DataCycleCore::StoredFilter.new(include_embedded: reusable_embedded)
@@ -25,7 +26,7 @@ module DataCycleCore
           .apply_user_filter(current_user, {
             scope: 'object_browser',
             content: @content,
-            attribute_key: attribute_key_params[:key]&.attribute_name_from_key,
+            attribute_key:,
             template_name: stored_filter.blank? ? template_names : nil
           })
         filter.language = @language
@@ -34,7 +35,7 @@ module DataCycleCore
         filter.apply_sorting_from_parameters(filters: filters, sort_params: Array.wrap(permitted_params.dig(:filter, :s, :v)))
 
         query = filter.apply
-        query = DataCycleCore::Feature::ReusableEmbedded.reusable_only(query, @content) if reusable_embedded
+        query = DataCycleCore::Feature::ReusableEmbedded.reusable_only(query, @content, attribute_key) if reusable_embedded
         query = query.where(template_name: template_names) if template_names.present? && stored_filter.blank?
         query = query.where.not(things: { id: @content.id }) unless @content.nil?
         query = query.where.not(things: { id: permitted_params[:excluded] }) if permitted_params[:excluded].present?

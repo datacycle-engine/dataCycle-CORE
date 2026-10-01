@@ -149,12 +149,65 @@ module DataCycleCore
           { 'type' => 'array', 'items' => { 'type' => 'string', 'format' => 'uuid' } }
         end
 
-        # GET/POST /things/deleted — list deleted contents (filterable).
+        # GET/POST /things/deleted — list deleted contents. ContentsController#deleted evaluates
+        # only the dct:deleted filter, paging and section[meta]; everything else passes validation
+        # and is ignored, so the full content query would advertise filters that do nothing.
         def deleted
           responses = { '200' => Common.envelope_response(t('paths.contents.deleted_response')) }.merge(Common.error_responses)
+          get_post('getDeletedThings', t('paths.contents.deleted_summary'), deleted_parameters, responses, body: deleted_request_body)
+        end
+
+        # Filter first and the rest in canonical order, as in Common.list_parameters.
+        def deleted_parameters
+          [deleted_filter_query] + ['pageSize', 'pageNumber', 'pageOffset', 'pageLimit', 'sectionMeta', 'token'].map { |n| Common.parameter_ref(n) }
+        end
+
+        # `filter` query parameter for /things/deleted, in the bracket notation of the content filter.
+        def deleted_filter_query
           {
-            'get' => Common.operation(operation_id: 'getDeletedThings', summary: t('paths.contents.deleted_summary'), tags: TAGS, parameters: Common.list_parameters, responses:),
-            'post' => Common.operation(operation_id: 'getDeletedThingsViaPost', summary: "#{t('paths.contents.deleted_summary')}#{t('paths.common.via_post_suffix')}", tags: TAGS, parameters: Common.list_parameters(with_filter: false), responses:, request_body: Common.filter_request_body)
+            'name' => 'filter',
+            'in' => 'query',
+            'required' => false,
+            'style' => 'deepObject',
+            'explode' => true,
+            'description' => t('paths.contents.deleted_filter'),
+            'schema' => deleted_filter_schema
+          }
+        end
+
+        # POST body for /things/deleted: the GET query parameters as one JSON object.
+        def deleted_request_body
+          filters = DataCycleCore::OpenApi::Schemas::Filters
+          schema = {
+            'type' => 'object',
+            'properties' => {
+              'filter' => deleted_filter_schema.merge('description' => t('paths.contents.deleted_filter')),
+              'page' => filters.filter_body_page,
+              'section' => filters.filter_body_section([:meta]),
+              'token' => { 'type' => 'string', 'description' => t('parameters.token') }
+            }
+          }
+          Common.json_request_body(schema, required: false)
+        end
+
+        # ApiService#apply_timestamp_query_string compares the bounds by calendar day, which the
+        # bound description has to tell a client that syncs deletions by timestamp.
+        def deleted_filter_schema
+          bound = {
+            'type' => 'object',
+            'properties' => {
+              'min' => { 'type' => 'string', 'description' => t('paths.contents.deleted_bound') },
+              'max' => { 'type' => 'string', 'description' => t('paths.contents.deleted_bound') }
+            }
+          }
+          {
+            'type' => 'object',
+            'properties' => {
+              'attribute' => {
+                'type' => 'object',
+                'properties' => { 'dct:deleted' => DataCycleCore::OpenApi::Schemas::Filters.in_not_in(bound) }
+              }
+            }
           }
         end
 

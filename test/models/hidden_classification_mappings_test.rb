@@ -78,6 +78,20 @@ module DataCycleCore
         assert_equal ["#{label.id}:0"], enqueued.map(&:first).uniq
       end
 
+      # [#50677] the recompute is gated by the tree, as for a mapping change: no flagged compute is bound
+      # to this one
+      test 'flagging a tree no flagged compute is bound to enqueues no recompute' do
+        label = DataCycleCore::ConceptScheme.find(@target_tree.id)
+
+        enqueued = []
+        DataCycleCore::CacheInvalidationDestroyJob.stub(:perform_later, ->(_class_name, _reference, method_name, _thing_ids) { enqueued << method_name }) do
+          label.send(:refresh_hidden_mappings)
+        end
+
+        assert_includes enqueued, 'update_things_search'
+        assert_not_includes enqueued, 'update_things_computed_properties'
+      end
+
       # #50677: refresh_hidden_mappings webhooks a superset of `things`, so the things-webhook callback
       # has to step aside when the same update flips the flag — otherwise renaming a tree and ticking
       # the checkbox in one save delivers every directly classified content twice. Asserted on freshly

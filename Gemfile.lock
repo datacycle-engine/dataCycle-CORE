@@ -1,7 +1,7 @@
 PATH
   remote: .
   specs:
-    data_cycle_core (26.09.05)
+    data_cycle_core (26.10.01)
       activerecord-postgis-adapter (>= 11.1)
       acts_as_paranoid
       acts_as_tree

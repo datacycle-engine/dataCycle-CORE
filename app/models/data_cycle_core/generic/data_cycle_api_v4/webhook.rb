@@ -188,7 +188,7 @@ module DataCycleCore
 
           begin
             datahash = transformations(template, p_mapping, external_system, current_user, @main_thing_id, path).call(base_data)
-          rescue ActiveRecord::RecordInvalid => e
+          rescue ActiveRecord::RecordInvalid, DataCycleCore::Error::Asset::RemoteFileDownloadError => e
             message = e.try(:record)&.full_errors(:de) || e.message
 
             if path.blank?

@@ -161,6 +161,22 @@ module DataCycleCore
           optional(:method).filled(:string)
         end
 
+        IDENTIFIER_CONDITION = Dry::Schema.Params do
+          optional(:in).hash do
+            optional(:equals).filled { str? | int? }
+            optional(:like).filled(:string)
+          end
+        end
+
+        # Filters contents by one entry of their rendered +identifier+, see Filter::Common::External#identifier.
+        # There is no +notIn+: negating one field of a single entry reads as "an id other than X" as
+        # well as "no id X".
+        IDENTIFIER_FILTER = Dry::Schema.Params do
+          optional(:value).hash(IDENTIFIER_CONDITION)
+          optional(:propertyID).hash(IDENTIFIER_CONDITION)
+          optional(:primary).filled(:bool)
+        end
+
         FULLTEXT_SEARCH_FILTER = Dry::Schema.Params do
           optional(:value).filled(:string)
           optional(:fields).filled(:api_fulltext_fields_string?)
@@ -192,6 +208,7 @@ module DataCycleCore
             optional(:notIn).filled(:array).each(:uuid_or_list_of_uuid?)
           end
           optional(:externalSystem).hash(IN_ARRAY_FILTER)
+          optional(:identifier).hash(IDENTIFIER_FILTER)
           optional(:duplicateCandidates).hash(DUPLICATE_CANDIDATE_FILTER)
           optional(:'dct:deleted').hash(ATTRIBUTE_FILTER)
           optional(:slug).hash(ATTRIBUTE_FILTER)

@@ -29,8 +29,10 @@ dash_board_actions:
   parameters:
     - - :dash_board
 
+# no :manage - it would include auto_login, so opening a data link sent to a super_admin would
+# sign whoever holds the link in as that super_admin (#52010)
 data_link_actions:
-  actions: manage
+  actions: [read, create, update, destroy, create_editable_links]
   segment: SubjectByConditions
   parameters: DataCycleCore::DataLink
 

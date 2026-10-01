@@ -254,10 +254,12 @@ module DataCycleCore
         # Returns a Time instance or nil for invalid payloads.
         #
         # Ruby is the source of truth for relative dates; the database-side `relative_date(jsonb)`
-        # function (kept only for Grafana) mirrors it for all real inputs. Malformed units are the one
-        # exception where we do NOT match it: the SQL `ELSE` falls back to days, whereas here an
-        # unrecognised unit yields nil. The `case` (not `distance.send(value['unit'])`) keeps user
-        # input from invoking arbitrary Integer methods (e.g. 'abs').
+        # function (kept only for Grafana) mirrors it for all real inputs in a session that runs in
+        # Time.zone. PostgreSQL adds days to years in the session TimeZone, so a session left at UTC
+        # lands an hour off across a DST switch. Malformed units are the one input exception where
+        # we do NOT match it: the SQL `ELSE` falls back to days, whereas here an unrecognised unit
+        # yields nil. The `case` (not `distance.send(value['unit'])`) keeps user input from invoking
+        # arbitrary Integer methods (e.g. 'abs').
         def relative_to_absolute_date(value)
           return if value.blank?
 

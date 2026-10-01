@@ -114,15 +114,24 @@ module DataCycleCore
       # spent its batches on, so keeping them here would put six figures of re-indexing and webhook
       # deliveries behind a single job that restarts from zero - redoing nothing of the committed CCC work
       # but all of its own - on any failure.
+      #
+      # [#50677] The flag also changes what a compute reading mappings through ConceptLink.visible derives
+      # (PrimaryIconExtension, pia's tour tags), and no content write follows it, so the computes flagged
+      # with recompute_on_classification_change and bound to this scheme are recomputed over the same
+      # batches.
       def enqueue_hidden_mappings_side_effects(affected_things)
+        recompute = DataCycleCore::ThingTemplate.classification_change_computed_properties_for(name).present?
+
         affected_things.in_batches(of: CCC_REFRESH_BATCH_SIZE).each_with_index do |batch, index|
           thing_ids = batch.ids
 
           # the batch index belongs in arguments[1]: CacheInvalidationDestroyJob dedups on
           # (queue, delayed_reference_id, delayed_reference_type) = (arguments[1], "class#method"), so a
-          # bare id would make each batch delete the ones enqueued before it. Neither method reads it.
+          # bare id would make each batch delete the ones enqueued before it. Only
+          # update_things_computed_properties reads it, for the scheme id.
           DataCycleCore::CacheInvalidationDestroyJob.perform_later(self.class.name, "#{id}:#{index}", 'update_things_search', thing_ids)
           DataCycleCore::CacheInvalidationDestroyJob.perform_later(self.class.name, "#{id}:#{index}", 'execute_things_webhooks_destroy', thing_ids) if trigger_webhooks?
+          DataCycleCore::CacheInvalidationDestroyJob.perform_later(self.class.name, "#{id}:#{index}", 'update_things_computed_properties', thing_ids) if recompute
         end
       end
 

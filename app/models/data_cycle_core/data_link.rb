@@ -43,6 +43,12 @@ module DataCycleCore
       (valid_from.nil? || valid_from <= now) && (valid_until.nil? || valid_until >= now)
     end
 
+    # Whatever auto_login grants, a receiver whose role ranks above the creator's is never signed
+    # in, and nobody is once the creator is deleted (#52010).
+    def logs_in_receiver?
+      creator&.has_rank?(receiver&.role&.rank.to_i) && receiver&.can?(:auto_login, self)
+    end
+
     def self.valid_stored_filters
       DataCycleCore::StoredFilter.where(id: where(item_type: 'DataCycleCore::Collection').valid.pluck(:item_id))
     end

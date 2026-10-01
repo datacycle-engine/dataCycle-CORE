@@ -300,6 +300,8 @@ module DataCycleCore
       end
 
       test 'relative_date(jsonb) matches relative_to_absolute_date' do
+        use_app_time_zone_in_session
+
         cases = [
           { name: 'nil value', value: nil },
           { name: 'missing n', value: {} },
@@ -337,6 +339,8 @@ module DataCycleCore
       end
 
       test 'relative_date(jsonb) returns expected timestamptz for units and directions' do
+        use_app_time_zone_in_session
+
         db_now = ActiveRecord::Base.connection.select_value('SELECT now()')
         db_now = db_now.is_a?(Time) ? db_now.in_time_zone : Time.zone.parse(db_now)
 
@@ -465,6 +469,14 @@ module DataCycleCore
 
       def function_ids(function_name)
         ActiveRecord::Base.connection.select_values("SELECT * FROM public.#{function_name}()").sort
+      end
+
+      # relative_date adds days to years in the session TimeZone, which the Rails adapter sets to UTC,
+      # while relative_to_absolute_date adds them in Time.zone, so across a DST switch (now + 1 month
+      # from 2026-09-25) the two land an hour apart. SET LOCAL, so the transaction the test runs in
+      # undoes it.
+      def use_app_time_zone_in_session
+        ActiveRecord::Base.connection.exec_query("SET LOCAL TIME ZONE #{ActiveRecord::Base.connection.quote(Time.zone.tzinfo.name)}")
       end
 
       def resolve_search_ids(search_id)

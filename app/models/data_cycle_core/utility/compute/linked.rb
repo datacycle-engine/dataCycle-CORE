@@ -84,7 +84,7 @@ module DataCycleCore
           end
 
           # Links to parent website by traversing content_content_links recursively.
-          # Uses a recursive CTE following 'linked_thing', 'submenu', or 'main_menu' relations to find the parent Website.
+          # Uses a recursive CTE following 'linked_thing' and the Virtual::Website.menu_relations to find the parent Website.
           #
           # @param computed_parameters [Hash] Parameters containing linked content IDs
           # @return [Array<String>] Array of Website IDs found in the parent hierarchy
@@ -110,7 +110,7 @@ module DataCycleCore
                   (base."path" || ARRAY [ccl.content_b_id]) AS "path"
                 FROM content_content_links ccl
                   JOIN base ON base.content_a_id = ccl.content_b_id
-                WHERE ccl.relation IN ('submenu', 'main_menu', 'linked_thing')
+                WHERE ccl.relation IN (?)
                   AND ccl.content_a_id <> ALL(base."path")
               )
               SELECT things.id AS id
@@ -120,7 +120,7 @@ module DataCycleCore
             SQL
 
             ids = computed_parameters.values.flatten.uniq
-            sanitized_sql = ActiveRecord::Base.send(:sanitize_sql_array, [sql, ids])
+            sanitized_sql = ActiveRecord::Base.send(:sanitize_sql_array, [sql, ids, [*Virtual::Website.menu_relations, 'linked_thing']])
             ActiveRecord::Base.connection.select_all(sanitized_sql).pluck('id')
           end
 

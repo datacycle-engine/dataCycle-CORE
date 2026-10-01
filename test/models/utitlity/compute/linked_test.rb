@@ -53,6 +53,14 @@ module DataCycleCore
 
           assert_equal([], value)
         end
+
+        test 'website resolves a webpage linked from a nested footer menu item' do
+          imprint = create_content('Webpage', { name: 'Imprint' })
+          website = create_content('Website', { name: 'Site', footer_menu: [{ name: 'Legal', submenu: [{ name: 'Imprint', linked_thing: [imprint.id] }] }] })
+          linking_ids = DataCycleCore::ContentContent.where(content_b_id: imprint.id, relation_a: 'linked_thing').pluck(:content_a_id)
+
+          assert_equal([website.id], subject.website(computed_parameters: { 'is_linked_to' => linking_ids }))
+        end
       end
     end
   end

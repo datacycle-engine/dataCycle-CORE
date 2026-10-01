@@ -102,8 +102,8 @@ namespace :dc do
         file_paths.each do |file_path|
           file = File.read(file_path)
           data = CSV.parse(file.encode_utf8!, skip_blanks: true, col_sep: separator)
-          data.select! { |(ca_path, mapped_ca_path)| ca_path.to_s.include?('>') && mapped_ca_path.to_s.include?('>') }
-            .map! { |(ca_path, mapped_ca_path)| [ca_path.to_s.strip, mapped_ca_path.to_s.strip] }
+            .select { |(ca_path, mapped_ca_path)| ca_path.to_s.include?('>') && mapped_ca_path.to_s.include?('>') }
+            .map { |(ca_path, mapped_ca_path)| [ca_path.to_s.strip, mapped_ca_path.to_s.strip] }
 
           cas = DataCycleCore::Concept.by_full_paths(data.uniq.flatten)
 

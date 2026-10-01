@@ -282,11 +282,11 @@ module DataCycleCore
 
             preloaded['content_contents'] = preloaded_content_contents.group_by(&:content_a_id).transform_values! { |v| v.group_by(&:relation_a).transform_values! { |cc| cc.map(&:content_b_id) } }
             overlay_templates = DataCycleCore::ThingTemplate.where(template_name: preloaded['contents'].values.map(&:overlay_template_name).uniq).index_by(&:template_name)
-            collected_concept_contents = preloaded['contents'].values.map!(&:full_concept_contents).flatten!
-            concepts = collected_concept_contents&.map(&:concept)&.index_by(&:id) || {}
+            collected_concept_contents = preloaded['contents'].values.flat_map(&:full_concept_contents)
+            concepts = collected_concept_contents.map(&:concept).index_by(&:id)
             full_concepts = concepts.merge(
               DataCycleCore::Concept
-                .where(id: concepts.values.filter_map(&:concept_path).map!(&:ancestor_ids).flatten!)
+                .where(id: concepts.values.filter_map(&:concept_path).flat_map(&:ancestor_ids))
                 .where.not(id: concepts.keys)
                 .index_by(&:id)
             )
@@ -294,7 +294,7 @@ module DataCycleCore
             # carries no ORDER BY, and both readers turn this hash's order into payload order -
             # attribute_to_sync_h('mapped_concepts') returns its #keys, add_sync_included_data
             # unshifts one entry per #each_value into data['classifications'].
-            preloaded['classifications'] = collected_concept_contents&.map { |ccc|
+            preloaded['classifications'] = collected_concept_contents.map { |ccc|
               {
                 classification: ccc.concept,
                 concept_id: ccc.concept.id,
@@ -316,9 +316,9 @@ module DataCycleCore
                     })
                   ]
               }
-            }&.sort_by { |v| v[:classification].id }&.index_by { |v| v[:classification].id } || {}
+            }.sort_by { |v| v[:classification].id }.index_by { |v| v[:classification].id }
 
-            preloaded['concept_contents'] = preloaded['contents'].values.map!(&:concept_contents).flatten!.group_by(&:content_data_id).transform_values! { |v| v.group_by(&:relation).transform_values! { |cc| cc.map(&:concept_id) } }
+            preloaded['concept_contents'] = preloaded['contents'].values.flat_map(&:concept_contents).group_by(&:content_data_id).transform_values! { |v| v.group_by(&:relation).transform_values! { |cc| cc.map(&:concept_id) } }
             preloaded['full_classifications'] = collected_concept_contents.group_by(&:thing_id).transform_values! do |v|
               v.map { |ccc| ccc.concept.id }
             end
@@ -370,7 +370,7 @@ module DataCycleCore
               end
             end
 
-            return preloaded['contents'].values_at(*content_ids), preloaded
+            return preloaded['contents'].values_at(*content_ids).compact, preloaded
           end
 
           def to_sync_data(linked_stored_filter: nil)

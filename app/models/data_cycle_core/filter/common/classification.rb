@@ -19,7 +19,7 @@ module DataCycleCore
         # `concept_ids` is the spelling the whole filter vocabulary shares - a stored filter's `t`,
         # the advanced_filter keys in features.yml, the role parameters in
         # config/configurations/permissions and the `filter_groups.*` translations - while
-        # ApiService#apply_classifications_filters composes the long form from the API v4 filter key
+        # ApiService::FilterApplication#apply_classifications_filters composes the long form from the API v4 filter key
         # (`filter[classifications][withSubtree]`). Including the subtree is what both have always meant.
         alias concept_ids concept_ids_with_subtree
         alias not_concept_ids not_concept_ids_with_subtree

@@ -1,0 +1,26 @@
+---
+- :data:
+    :name: SiteNavigationElement
+    :type: object
+    :schema_ancestors:
+      - CreativeWork
+    :content_type: embedded
+    :properties:
+      :id:
+        :label: id
+        :type: key
+      :name:
+        :label: Überschrift
+        :type: string
+        :storage_location: translated_value
+      :linked_thing:
+        :label: Verknüpfte Webpage
+        :type: linked
+        :template_name: Webpage
+      :submenu:
+        :label: Submenü
+        :type: embedded
+        :template_name: SiteNavigationElement
+      :meta_data:
+        :type: mixin
+        :name: meta_data

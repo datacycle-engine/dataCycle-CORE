@@ -81,6 +81,54 @@ module DataCycleCore
       assert(content['properties'][embedded_name]['embedded_schema'].any? { |e| e['recursive'] })
     end
 
+    # Api::Config::SchemaController#index renders every template in one response, so a single
+    # template naming one that has no thing_templates row - a data definition removed while a
+    # template row it embeds stays behind - used to take the whole endpoint down with a NoMethodError.
+    #
+    # The reference is made genuinely dangling rather than stubbed away: #all_templates seeds the map
+    # it returns into every template in it, so hiding a row from one instance leaves the full
+    # catalogue in place from the first level of recursion down - which is where a real dangling
+    # reference sits, one template below the one being rendered.
+    test 'schema_as_json marks an embedded template with no thing_templates row as missing' do
+      create_dangling_template('DcDanglingParent', 'DcMissingTarget')
+
+      content = DataCycleCore::ThingTemplate.find_by(template_name: 'DcDanglingParent').schema_as_json
+
+      assert_equal([{ 'name' => 'DcMissingTarget', 'missing' => true }], content['properties']['child']['embedded_schema'])
+    end
+
+    test 'a dangling reference one level down does not take the response with it' do
+      create_dangling_template('DcDanglingParent', 'DcMissingTarget')
+      create_dangling_template('DcDanglingGrandparent', 'DcDanglingParent')
+
+      content = DataCycleCore::ThingTemplate.find_by(template_name: 'DcDanglingGrandparent').schema_as_json
+
+      assert_includes(missing_references(content), 'DcMissingTarget')
+    end
+
+    # The endpoint's own shape: every template in one response, one of them dangling.
+    test 'class-level schema_as_json survives a dangling reference' do
+      create_dangling_template('DcDanglingParent', 'DcMissingTarget')
+
+      rendered = DataCycleCore::ThingTemplate.all.schema_as_json
+
+      assert_kind_of(Array, rendered)
+      assert_includes(missing_references(rendered), 'DcMissingTarget')
+    end
+
+    # A narrowing scope must not turn every embedded reference into a missing one: schema_as_json is
+    # reached from a relation through Relation#scoping, so all_templates resolves unscoped.
+    test 'a scoped relation still resolves embedded references' do
+      referenced = DataCycleCore::ThingTemplate.where.not(template_name: @template.template_name)
+        .find { |t| t.template_thing.embedded_property_names.any? }
+
+      skip('no embedded property outside the test template') if referenced.blank?
+
+      rendered = DataCycleCore::ThingTemplate.where(template_name: referenced.template_name).schema_as_json
+
+      assert_empty(missing_references(rendered), 'a narrowing scope must not make live references look dangling')
+    end
+
     test 'schema_types and schema_ancestors return arrays' do
       assert_kind_of(Array, @template.schema_types)
       assert_kind_of(Array, @template.schema_ancestors)
@@ -111,6 +159,42 @@ module DataCycleCore
       )
 
       assert_kind_of(Array, labels)
+    end
+
+    private
+
+    # A template row whose embedded property names a template that has no row of its own.
+    #
+    # @param template_name [String]
+    # @param embeds [String] the name with no thing_templates row behind it
+    def create_dangling_template(template_name, embeds)
+      DataCycleCore::ThingTemplate.upsert_all([{
+        template_name:,
+        content_type: 'embedded',
+        boost: 1,
+        schema: {
+          'name' => template_name, 'type' => 'object', 'content_type' => 'embedded',
+          'properties' => {
+            'id' => { 'type' => 'key', 'label' => 'id' },
+            'child' => { 'type' => 'embedded', 'label' => embeds, 'template_name' => embeds }
+          }
+        }
+      }], unique_by: :template_name)
+      DataCycleCore::ThingTemplate.reset_template_caches!
+    end
+
+    # @param node [Object] any part of a schema_as_json result
+    # @return [Array<String>] the name of every reference reported as missing, at any depth
+    def missing_references(node, found = [])
+      case node
+      when ::Hash
+        found << node['name'] if node['missing'] && node['name'].present?
+        node.each_value { |value| missing_references(value, found) }
+      when ::Array
+        node.each { |value| missing_references(value, found) }
+      end
+
+      found
     end
   end
 end

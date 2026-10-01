@@ -87,6 +87,24 @@ module DataCycleCore
           assert_predicate response.parsed_body['error'], :present?
         end
 
+        test 'statistics json counts events per occurrence day for a schedule attribute' do
+          day = Date.new(Date.current.year + 1, 3, 1)
+          schedule = { 'start_time' => { 'time' => day.in_time_zone.change(hour: 10), 'zone' => 'Europe/Vienna' }, 'duration' => 1.hour.to_i }
+          DataCycleCore::TestPreparations.create_content(template_name: 'Event', data_hash: { name: 'Event', event_schedule: [schedule] }, prevent_history: true)
+
+          get api_v4_statistics_path(id: @endpoint.id, attribute: 'eventSchedule', format: 'json'), params: { groupBy: 'day', dataFormat: 'object', time: { in: { min: day.iso8601, max: day.end_of_month.iso8601 } } }
+
+          assert_response :success
+          assert_equal [{ 'x' => day.iso8601, 'y' => 1 }], response.parsed_body['data']
+        end
+
+        test 'statistics json responds bad_request for a schedule attribute without time range' do
+          get api_v4_statistics_path(id: @endpoint.id, attribute: 'eventSchedule', format: 'json'), params: { groupBy: 'day' }
+
+          assert_response :bad_request
+          assert_predicate response.parsed_body['error'], :present?
+        end
+
         test 'statistics csv renders for an allowed attribute' do
           get api_v4_statistics_path(id: @endpoint.id, attribute: 'dct:created', format: 'csv')
 

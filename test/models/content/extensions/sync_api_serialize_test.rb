@@ -295,6 +295,19 @@ module DataCycleCore
       assert_equal(preloaded['classifications'].keys.sort, preloaded['classifications'].keys)
     end
 
+    test 'the sync preload of ids that no longer load a content returns empty lists' do
+      relation = DataCycleCore::Thing.where(id: create_event.id)
+
+      # The ids come from the relation, the contents from a second query, so a content deleted
+      # in between leaves ids without contents.
+      things, preloaded = DataCycleCore::Thing.stub(:default_scoped, DataCycleCore::Thing.none) { relation.preload_sync_data }
+
+      assert_empty(things)
+      assert_empty(preloaded['contents'])
+      assert_empty(preloaded['concept_contents'])
+      assert_empty(preloaded['full_classifications'])
+    end
+
     def create_event_new_overlay
       DataCycleCore::TestPreparations.create_content(template_name: 'EventNewOverlay', data_hash: { name: 'Test Event' })
     end

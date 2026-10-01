@@ -432,7 +432,10 @@ module DataCycleCore
 
         def transform_external_system_data!(config, data_hash, utility_object)
           merged_config = utility_object.step_config(config)
-          remove_es_data!(data_hash, utility_object) && return if merged_config['import_external_system_data'].blank?
+          if merged_config['import_external_system_data'].blank?
+            remove_es_data!(data_hash, utility_object)
+            return
+          end
 
           return if data_hash['external_system_data'].blank?
 

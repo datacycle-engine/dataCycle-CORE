@@ -93,6 +93,34 @@ module DataCycleCore
           reflect(@query.where(export_status_subquery(value)).where.not(export_status_subquery(value, statuses:)))
         end
 
+        # Contents with an entry in their rendered +identifier+ (Content::Extensions::Api#external_syncs_as_property_values)
+        # that meets every condition at once: {value: {equals: '5652'}, property_id: {equals: 'feratelwebcam'}}
+        # leaves out a content carrying feratelwebcam:1 next to another system's 5652.
+        #
+        # An aggregate renders the entries of its members (Feature::Content::Aggregate#external_syncs_as_property_values),
+        # but a match on one of them finds the member, not the aggregate.
+        #
+        # Unlike #sync_exists this selects through an uncorrelated IN: correlated, the two sources would take
+        # an OR of two EXISTS, which Postgres cannot turn into a join and so probes for every row of things.
+        # The IN over their UNION lets the indexes on external_key drive the lookup instead.
+        #
+        # @param conditions [Hash] :value and :property_id, each :equals and/or :like with comma-separated
+        #   alternatives; :primary true keeps to the primary source, false to the external system syncs
+        def identifier(conditions = nil)
+          return self unless conditions.is_a?(::Hash)
+
+          conditions = conditions.deep_symbolize_keys
+          key = identifier_alternatives(conditions[:value])
+          system = identifier_alternatives(conditions[:property_id])
+          return self if key.blank? && system.blank? && conditions[:primary].nil?
+
+          sources = []
+          sources << primary_identifier_ids(key, system) unless conditions[:primary] == false
+          sources << synced_identifier_ids(key, system) unless conditions[:primary] == true
+
+          reflect(@query.where(thing[:id].in(Arel.sql(sources.map(&:to_sql).join(' UNION ')))))
+        end
+
         private
 
         # The correlated EXISTS over external_system_syncs that #external_system, #not_external_system
@@ -152,6 +180,44 @@ module DataCycleCore
         end
 
         module_function :export_status_values
+
+        def primary_identifier_ids(key, system)
+          DataCycleCore::Thing
+            .joins(:external_source)
+            .where(identifier_match(thing[:external_key], key))
+            .where(identifier_match(external_system_table[:identifier], system))
+            .select(:id)
+        end
+
+        # A sync without a key is left out, as Content::Extensions::Api#external_syncs_as_property_values
+        # does not render it.
+        def synced_identifier_ids(key, system)
+          DataCycleCore::ExternalSystemSync
+            .joins(:external_system)
+            .where(syncable_type: DataCycleCore::Thing.name)
+            .where.not(external_key: [nil, ''])
+            .where(identifier_match(external_system_sync[:external_key], key))
+            .where(identifier_match(external_system_table[:identifier], system))
+            .select(:syncable_id)
+        end
+
+        # @return [Hash] :equals and :like as lists, without the ones that hold no value
+        def identifier_alternatives(condition)
+          return {} unless condition.is_a?(::Hash)
+
+          condition
+            .slice(:equals, :like)
+            .transform_values { |v| v.to_s.split(',').map(&:strip).compact_blank }
+            .compact_blank
+        end
+
+        # @return [Arel::Nodes::Node, nil] nil leaves the column open
+        def identifier_match(column, alternatives)
+          matches = []
+          matches << column.in(alternatives[:equals]) if alternatives.key?(:equals)
+          matches << alternatives[:like].map { |like| column.matches(like_pattern(like)) }.reduce(:or) if alternatives.key?(:like)
+          matches.reduce(:and)
+        end
       end
     end
   end

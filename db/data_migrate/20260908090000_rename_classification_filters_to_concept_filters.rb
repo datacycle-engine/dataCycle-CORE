@@ -36,7 +36,11 @@ class RenameClassificationFiltersToConceptFilters < ActiveRecord::Migration[8.0]
   NAME_KEYS = ['t', 'q'].freeze
   NEGATION_PREFIXES = ['', 'not_'].freeze
 
+  # Every backend search is saved as an unnamed stored filter, so the UPDATE rewrites the search history
+  # too - 628,291 of the 628,606 rows it matches on oew-content-db - and outlasts database.yml's 1min.
   def up
+    execute('SET LOCAL statement_timeout = 0;')
+
     rewritten = execute(rewrite_sql(FILTER_RENAMES)).cmd_tuples
     say "rewrote the filter vocabulary in #{rewritten} collection(s)"
 

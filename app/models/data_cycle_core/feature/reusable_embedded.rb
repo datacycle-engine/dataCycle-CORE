@@ -29,16 +29,19 @@ module DataCycleCore
         # partial index over embedded rows; include_embedded alone adds no such predicate.
         #
         # @param query [DataCycleCore::Filter::Search]
-        # @param content [DataCycleCore::Thing, nil] the content being edited; what it already embeds
-        #   is linked and not offered again
+        # @param content [DataCycleCore::Thing, nil] the content being edited; what it embeds under
+        #   its other attributes is not offered again
+        # @param attribute_key [String, nil] the attribute being edited. What it holds is read from
+        #   the form (the browser's `excluded`), not from the record: a block removed in the form
+        #   but not yet saved is still in the record, and the user may want to link it again
         # @return [DataCycleCore::Filter::Search] narrowed to the flagged embedded
-        def reusable_only(query, content = nil)
+        def reusable_only(query, content = nil, attribute_key = nil)
           query = query
             .where(content_type: 'embedded')
             .where(DataCycleCore::Thing.value_condition({ primary_attribute_key => 'true' }), 'true')
           return query if content.nil?
 
-          query.where.not(id: content.content_content_a.select(:content_b_id))
+          query.where.not(id: content.content_content_a.where.not(relation_a: attribute_key).select(:content_b_id))
         end
 
         # A copy (split-view import, unlink, duplicate) is rendered with the flag off: the original

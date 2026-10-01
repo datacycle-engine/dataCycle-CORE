@@ -149,6 +149,32 @@ module DataCycleCore
           end
         end
 
+        # [#50677] Flipping the flag writes no content, so the icon of one reaching the tree through a
+        # mapping follows only through the refresh the flag enqueues.
+        test 'flipping hidden_mappings recomputes the primary icon of a content reaching the tree through a mapping' do
+          with_icons do
+            source_tree = DataCycleCore::ConceptScheme.create!(name: "IconSrc_#{SecureRandom.hex(6)}")
+            source_concept = source_tree.create_concept('MappedSource')
+            mapping = DataCycleCore::ConceptLink.create!(parent: @tags['Tag 2'], child: source_concept, link_type: DataCycleCore::ConceptLink::LINK_TYPE_RELATED)
+            tags_tree = @tags['Tag 2'].concept_scheme
+            content = create_content('universal_classifications' => [source_concept.id])
+
+            assert_equal([@tags['Tag 2'].id], primary_icon_ids(content))
+
+            perform_enqueued_jobs { tags_tree.update!(hidden_mappings: true) }
+
+            assert_empty(primary_icon_ids(content))
+
+            perform_enqueued_jobs { tags_tree.update!(hidden_mappings: false) }
+
+            assert_equal([@tags['Tag 2'].id], primary_icon_ids(content))
+          ensure
+            perform_enqueued_jobs { tags_tree&.update!(hidden_mappings: false) }
+            mapping&.destroy
+            source_tree&.destroy
+          end
+        end
+
         test 'changing classifications through the save path recomputes the value' do
           with_icons do
             content = create_content('universal_classifications' => [@tags['Tag 2'].id])

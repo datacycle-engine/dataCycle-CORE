@@ -375,12 +375,12 @@ module DataCycleCore
             query_string = sanitize_sql(['NOT(EXISTS(SELECT 1 FROM jsonb_array_elements_text(advanced_attributes -> ?) pil WHERE pil IN (?)))', attribute_path, search_value])
           when :like
             like_clauses = search_value.map do |val|
-              sanitize_sql(['pil ILIKE ?', "%#{val&.split&.join('%')}%"])
+              sanitize_sql(['pil ILIKE ?', like_pattern(val)])
             end
             query_string = sanitize_sql(["EXISTS(SELECT 1 FROM jsonb_array_elements_text(advanced_attributes -> ?) pil WHERE #{like_clauses.join(' OR ')})", attribute_path])
           when :not_like
             like_clauses = search_value.map do |val|
-              sanitize_sql(['pil ILIKE ?', "%#{val&.split&.join('%')}%"])
+              sanitize_sql(['pil ILIKE ?', like_pattern(val)])
             end
             query_string = sanitize_sql(["NOT(EXISTS(SELECT 1 FROM jsonb_array_elements_text(advanced_attributes -> ?) pil WHERE #{like_clauses.join(' OR ')}))", attribute_path])
           else
@@ -421,7 +421,7 @@ module DataCycleCore
         # is what the stored side holds by construction: Content::UpdateSearch#parse_advanced_data
         # writes Concept#id straight from a Postgres uuid column. Only the requested
         # side needs normalizing, since it arrives verbatim from filter[attributes][...][in][] and
-        # ApiService#transform_values_for_query rewrites date and string types only.
+        # ApiService::AttributeMapping#transform_values_for_query rewrites date and string types only.
         #
         # Where the old form raised instead of answering, this one answers false: on an element
         # that is not a uuid (`invalid input syntax for type uuid: "[]"`) or on a path holding a

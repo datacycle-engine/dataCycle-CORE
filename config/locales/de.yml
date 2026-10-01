@@ -1135,14 +1135,16 @@ de:
     content_read: Inhalt lesen
     content_write: Inhalt bearbeiten
     watch_list:
-      default: die Inhaltssammlung
+      nominativ: die Inhaltssammlung
+      akkusativ: die Inhaltssammlung
     thing:
       nominativ: der Inhalt
       akkusativ: den Inhalt
     stored_filter:
-      default: die gespeicherte Suche
+      nominativ: die gespeicherte Suche
+      akkusativ: die gespeicherte Suche
     send_subject: Geteilter Link zu einem Inhalt
-    update_subject: Geteilte Inhaltssammlung wurde aktualisiert
+    copy_subject: 'Kopie: Geteilter Link zu einem Inhalt'
     notice: Hinweis
     from: "%{from}"
     external_link_text_html: 'Sie haben einen neuen Inhalt mit dem Titel "%{title}" angelegt.'
@@ -2310,12 +2312,7 @@ de:
         style=\"color:#333333;text-decoration:underline;text-underline:underlin\
         e; font-weight: bold;font-style: italic\">%{title}</span></a>” mit Ihnen
         geteilt.<br><br>%{n_type} steht nun zum Download bereit.</span>"
-      updated_watchlist_html: "<span style=\"font-size:12pt; font-family: 'Lato',
-        'Lucida Grande', 'Segoe', Arial, sans-serif;color:#333333\">%{a_type}
-        “<a href=\"%{url}\" target=\"_blank\"><span
-        style=\"color:#333333;text-decoration:underline;text-underline:underlin\
-        e; font-weight: bold;font-style: italic\">%{title}</span></a>” wurde
-        aktualisiert. Es wurden Inhalte hinzugefügt oder entfernt.</span>"
+      copy_link_html: "<span style=\"font-size:12pt; font-family: 'Lato', 'Lucida Grande', 'Segoe', Arial, sans-serif;color:#333333\"><strong>%{user}</strong> hat %{a_type} “%{title}” mit <strong>%{receiver}</strong> geteilt. Den Link zum Inhalt erhält nur %{receiver}.</span>"
       create_link: Neuen Link erstellen
     static:
       imprint: Impressum
