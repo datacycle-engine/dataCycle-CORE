@@ -227,7 +227,7 @@ module DataCycleCore
           assert_equal(1, poi['image']&.size)
 
           # forced api_linked user_filter restricting linked contents to the POI content type filters out the (non-POI) images
-          DataCycleCore.user_filters = { tmp_api_linked: { 'segments' => [{ 'name' => 'DataCycleCore::Abilities::Segments::UsersByRole', 'parameters' => ['admin'] }], 'force' => true, 'scope' => ['api_linked'], 'stored_filter' => [{ 'with_classification_aliases_and_treename' => { 'treeLabel' => 'Inhaltstypen', 'aliases' => ['POI'] } }] } }
+          DataCycleCore.user_filters = DataCycleCore::ApiV4Helper.poi_only_linked_user_filter
 
           get api_v4_stored_filter_path(id: fulltext_filter.id, include: 'image,poi.image')
           json_data = response.parsed_body
@@ -250,7 +250,7 @@ module DataCycleCore
           assert_equal(1, content['image']&.size)
 
           # forced api_linked user_filter restricting linked contents to the POI content type filters out the (non-POI) image
-          DataCycleCore.user_filters = { tmp_api_linked: { 'segments' => [{ 'name' => 'DataCycleCore::Abilities::Segments::UsersByRole', 'parameters' => ['admin'] }], 'force' => true, 'scope' => ['api_linked'], 'stored_filter' => [{ 'with_classification_aliases_and_treename' => { 'treeLabel' => 'Inhaltstypen', 'aliases' => ['POI'] } }] } }
+          DataCycleCore.user_filters = DataCycleCore::ApiV4Helper.poi_only_linked_user_filter
 
           get api_v4_thing_path(id: @test_content.id, include: 'image')
           content = response.parsed_body['@graph'].first
@@ -272,7 +272,7 @@ module DataCycleCore
           assert_nil(collection.linked_stored_filter_id)
           assert_nil(collection.linked_stored_filter)
 
-          DataCycleCore.user_filters = { tmp_api_linked: { 'segments' => [{ 'name' => 'DataCycleCore::Abilities::Segments::UsersByRole', 'parameters' => ['admin'] }], 'force' => true, 'scope' => ['api_linked'], 'stored_filter' => [{ 'with_classification_aliases_and_treename' => { 'treeLabel' => 'Inhaltstypen', 'aliases' => ['POI'] } }] } }
+          DataCycleCore.user_filters = DataCycleCore::ApiV4Helper.poi_only_linked_user_filter
 
           controller = DataCycleCore::Api::V4::StoredFiltersController.new
           controller.define_singleton_method(:current_user) { user }

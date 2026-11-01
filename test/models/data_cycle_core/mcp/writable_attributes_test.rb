@@ -6,11 +6,12 @@ module DataCycleCore
   module Mcp
     # Unit tests for the write whitelist. Two properties carry the weight here: WHAT is not in it
     # (the internal importer attributes, with which a write would turn into an overwrite of arbitrary
-    # records) and the back-translation of the API names, without which a client cannot find out the
-    # right attribute name over MCP at all.
+    # records, and whatever the user's editor refuses) and the back-translation of the API names,
+    # without which a client cannot find out the right attribute name over MCP at all.
     class WritableAttributesTest < DataCycleCore::TestCases::ActiveSupportTestCase
       before(:all) do
         @content = DataCycleCore::Thing.new(template_name: 'Artikel')
+        @user = DataCycleCore::User.find_by(email: 'admin@datacycle.at')
       end
 
       # id/external_key/external_system_data are writable for an importer (see
@@ -24,10 +25,18 @@ module DataCycleCore
         end
       end
 
-      test 'the whitelist is the importable set minus exactly those internal attributes' do
-        expected = @content.importable_property_names - DataCycleCore::Content::Content::IMPORTABLE_INTERNAL_PROPERTY_NAMES
+      test 'the whitelist holds only attributes an importer may set as well' do
+        assert_empty writable.names - @content.importable_property_names
+      end
 
-        assert_equal expected.sort, writable.names.sort
+      # The tools write as the calling user, not as a trusted import: a name the editor of an
+      # imported Artikel does not let the user write must not be writable over MCP either
+      # (Redmine #52726).
+      test 'an attribute the editor refuses on an imported content is not writable' do
+        imported = DataCycleCore::Thing.new(template_name: 'Artikel', external_source_id: DataCycleCore::ExternalSystem.first.id)
+
+        assert_includes writable.names, 'name'
+        assert_not_includes DataCycleCore::Mcp::WritableAttributes.new(imported, user: @user).names, 'name'
       end
 
       test 'a translatable attribute is marked as such so a client knows the locale matters' do
@@ -49,7 +58,7 @@ module DataCycleCore
       end
 
       test 'the label comes back in the requested language' do
-        localized = DataCycleCore::Mcp::WritableAttributes.new(@content, locale: :en).to_a.find { |a| a[:attribute] == 'name' }
+        localized = DataCycleCore::Mcp::WritableAttributes.new(@content, user: @user, locale: :en).to_a.find { |a| a[:attribute] == 'name' }
 
         assert_predicate localized[:label], :present?
         assert_kind_of ::String, localized[:label]
@@ -72,6 +81,15 @@ module DataCycleCore
         assert_equal({ renamed[:api_name] => renamed[:attribute] }, writable.suggestions_for([renamed[:api_name]]))
       end
 
+      # sameAs is the api name of url, which the editor of an imported Artikel refuses: a suggestion
+      # of url would only be refused again (Redmine #52726).
+      test 'suggestions_for proposes only attributes the user may write' do
+        imported = DataCycleCore::Thing.new(template_name: 'Artikel', external_source_id: DataCycleCore::ExternalSystem.first.id)
+
+        assert_equal({ 'sameAs' => 'url' }, writable.suggestions_for(['sameAs']))
+        assert_empty DataCycleCore::Mcp::WritableAttributes.new(imported, user: @user).suggestions_for(['sameAs'])
+      end
+
       test 'suggestions_for stays empty for a name that is no api name either' do
         assert_empty writable.suggestions_for(['not_a_real_attribute'])
         assert_empty writable.suggestions_for([])
@@ -87,7 +105,7 @@ module DataCycleCore
       private
 
       def writable
-        @writable ||= DataCycleCore::Mcp::WritableAttributes.new(@content)
+        @writable ||= DataCycleCore::Mcp::WritableAttributes.new(@content, user: @user)
       end
     end
   end

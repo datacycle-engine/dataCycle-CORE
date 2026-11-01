@@ -41,6 +41,26 @@ module DataCycleCore
       assert_predicate DataCycleCore::Thing.where_translated_value(name: 'BulkCreateArtikel 2'), :exists?
     end
 
+    # The asset uploader saves the complete files and keeps the others in the dialog (#52687); the
+    # overview after the last save lists every content saved from that dialog, not only the last batch.
+    test 'bulk_create includes the contents saved earlier from the same dialog in its stored filter' do
+      post bulk_create_things_path, params: {
+        template: 'Artikel',
+        overlay_id: 'bulk-create-overlay',
+        saved_content_ids: [@content.id, 'not-a-uuid', ''],
+        thing: { '0' => { datahash: { name: 'BulkCreateArtikel After Partial Save' }, locale: 'de', uploader_field_id: 'field-1' } }
+      }
+
+      assert_response :ok
+
+      created = DataCycleCore::Thing.where_translated_value(name: 'BulkCreateArtikel After Partial Save').first
+      stored_filter = DataCycleCore::StoredFilter.where(user_id: @current_user.id).order(:created_at).last
+
+      content_ids_filter = stored_filter.parameters.find { |parameter| parameter['t'] == 'content_ids' }
+
+      assert_equal [@content.id, created.id].sort, content_ids_filter['v'].sort
+    end
+
     test 'bulk_create without thing params returns no content' do
       assert_no_difference -> { DataCycleCore::Thing.count } do
         post bulk_create_things_path, params: { template: 'Artikel' }
@@ -80,6 +100,32 @@ module DataCycleCore
 
       assert_redirected_to thing_path(@content)
       assert_equal I18n.t('controllers.error.no_source', locale: DataCycleCore.ui_locales.first), flash[:alert]
+    end
+
+    # Redmine #52364: content_block is a translatable embedded attribute, whose diff
+    # HistoryHelper#changes_by_mode raised on once compare marked it irrelevant.
+    test 'compare shows changes of translatable attributes in a locale both contents share' do
+      content = I18n.with_locale(:en) { create_content('Strukturierter Artikel', { name: 'CompareSharedLocaleContent', content_block: [{ name: 'CompareSharedLocaleContentBlock' }] }) }
+      source = create_content('Strukturierter Artikel', { name: 'CompareSharedLocaleSource', content_block: [{ name: 'CompareSharedLocaleSourceBlock' }] })
+      I18n.with_locale(:en) { source.set_data_hash(data_hash: { name: 'CompareSharedLocaleSourceEn' }, partial_update: true) }
+
+      get compare_things_path, params: { id: content.id, source_id: source.id }
+
+      assert_response :success
+      assert_select '.detail-type.name.has-changes.edit', text: /CompareSharedLocaleSourceEn/
+      assert_select '.has-changes.irrelevant', count: 0
+    end
+
+    test 'compare marks translatable attributes irrelevant for contents without a shared locale' do
+      content = create_content('Strukturierter Artikel', { name: 'CompareOtherLocaleContent', content_block: [{ name: 'CompareOtherLocaleContentBlock' }] })
+      source = I18n.with_locale(:en) { create_content('Strukturierter Artikel', { name: 'CompareOtherLocaleSource', content_block: [{ name: 'CompareOtherLocaleSourceBlock' }] }) }
+
+      get compare_things_path, params: { id: content.id, source_id: source.id }
+
+      assert_response :success
+      assert_select '.detail-type.name.has-changes.irrelevant', text: /CompareOtherLocaleSource/
+      assert_select '.detail-type.content_block.has-changes.irrelevant', text: /CompareOtherLocaleSourceBlock/
+      assert_select '.has-changes.remove', count: 0
     end
 
     test 'remove_locks destroys existing content lock' do

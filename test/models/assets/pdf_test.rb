@@ -34,6 +34,12 @@ module DataCycleCore
         validate_pdf file_name
       end
 
+      test 'upload Pdf: a page with an indirect DecodeParms is left out of the content' do
+        @pdf = upload_pdf('indirect_decode_parms.pdf')
+
+        assert_equal('Readable page', @pdf.metadata['content'])
+      end
+
       test 'upload invalid Pdf: .jpeg' do
         file_name = 'test_rgb.jpeg'
         file_path = File.join(DataCycleCore::TestPreparations::ASSETS_PATH, 'images', file_name)

@@ -6,29 +6,13 @@ module DataCycleCore
       # Defines typed geographic template attributes backed by Geometry associations.
       module GeographicAttributes
         # Custom ActiveModel type that normalizes geographic values to RGeo objects.
-        class GeoType < ActiveModel::Type::Value
+        class GeoType < VirtualAttributeType
           # Casts strings or geometry-like inputs into an RGeo geographic object.
           #
           # @param value [Object] Input geometry value.
           # @return [RGeo::Feature::Instance, nil] Parsed geographic value.
           def cast(value)
             DataCycleCore::MasterData::DataConverter.string_to_geographic(value)
-          end
-
-          # Serializes a geographic value into normalized WKT for comparisons/storage.
-          #
-          # @param value [Object] Input geometry value.
-          # @return [RGeo::Feature::Instance, nil] Normalized geometry object.
-          def serialize(value)
-            cast(value)
-          end
-
-          # Returns adapter-provided values unchanged.
-          #
-          # @param value [Object] Raw persisted value.
-          # @return [Object] Unmodified value.
-          def deserialize(value)
-            value
           end
         end
 
@@ -51,7 +35,6 @@ module DataCycleCore
         def define_geo_attribute_for(klass, geo_prop_name, geometry_association_name, define_setters: true)
           geometry_record_method_name = :"#{geo_prop_name}_geometry_record"
           load_attribute_method_name = :"load_#{geo_prop_name}_attribute_from_geometry!"
-          changed_method_name = :"#{geo_prop_name}_changed?"
           relation_name = geo_prop_name.to_s
 
           klass.attribute geo_prop_name, GeoType.new
@@ -61,11 +44,9 @@ module DataCycleCore
           end
 
           klass.define_method(load_attribute_method_name) do
-            return if send(changed_method_name)
             return unless self[geo_prop_name].nil?
 
-            self[geo_prop_name] = send(geometry_record_method_name)&.geom
-            clear_attribute_change(geo_prop_name)
+            seed_original(geo_prop_name) { send(geometry_record_method_name)&.geom }
           end
 
           klass.define_method(geo_prop_name) do

@@ -61,18 +61,25 @@ module DataCycleCore
     test 'concurrency key is derived from the arguments' do
       job = build_job
 
-      assert_equal 'DataCycleCore::WebhookJob/1/es/update', job.concurrency_key
+      assert_equal 'DataCycleCore::WebhookJob/1/es', job.concurrency_key
     end
 
-    test 'the concurrency key names every argument that steers the request' do
+    test 'the concurrency key names the endpoint a delivery writes to' do
       job = build_job({ data_object: { id: 1 }, external_system_id: 'es', action: :update, endpoint_method: :update_request, type: :licenses, path: '/api/v1/licenses' })
 
-      assert_equal 'DataCycleCore::WebhookJob/1/es/update/update_request/licenses//api/v1/licenses', job.concurrency_key
+      assert_equal 'DataCycleCore::WebhookJob/1/es/update_request/licenses//api/v1/licenses', job.concurrency_key
+    end
+
+    test 'deliveries differing only in action share a key' do
+      base = { data_object: { id: 1 }, external_system_id: 'es' }
+      keys = [:create, :update, :delete].map { |action| build_job(base.merge(action:)).concurrency_key }
+
+      assert_equal 1, keys.uniq.size
     end
 
     # A status poll follows up on the push that spawned it, and a media archive update sends
-    # /api/v1/photographers and /api/v1/licenses for the same content - deliveries a content, system
-    # and action key holds to be one and the same.
+    # /api/v1/photographers and /api/v1/licenses for the same content - deliveries a content and
+    # system key holds to be one and the same.
     test 'deliveries differing only in endpoint_method, type or path keep separate keys' do
       base = { data_object: { id: 1 }, external_system_id: 'es', action: :update }
       keys = [
@@ -97,6 +104,29 @@ module DataCycleCore
 
       assert_not DataCycleCore::WebhookJob.perform_later(**args)
       assert_equal 2, SolidQueue::Job.where(concurrency_key: job.concurrency_key).count
+    end
+
+    test 'a delivery of another action is enqueued behind a running and a waiting one' do
+      base = { data_object: { id: SecureRandom.uuid }, external_system_id: 'es' }
+
+      create_queue_row(build_job(base.merge(action: :create)))
+      create_queue_row(build_job(base.merge(action: :update)))
+
+      assert DataCycleCore::WebhookJob.perform_later(**base, action: :delete)
+    end
+
+    test 'a delivery waiting behind a ready one is not released once the default control period lapses' do
+      base = { data_object: { id: SecureRandom.uuid }, external_system_id: 'es' }
+      create_queue_row(build_job(base.merge(action: :create)))
+      update = create_queue_row(build_job(base.merge(action: :update)))
+
+      travel(SolidQueue.default_concurrency_control_period + 1.minute) do
+        # the sweep SolidQueue::Dispatcher::Maintenance runs every concurrency_maintenance_interval
+        SolidQueue::Semaphore.expired.delete_all
+        SolidQueue::BlockedExecution.unblock(10)
+      end
+
+      assert_predicate update.reload, :blocked?
     end
 
     test 'discard_on_failure delegates to the utility object' do

@@ -443,7 +443,8 @@ module DataCycleCore
               'startTime' => event_schedule_object_hash[:dtstart].to_fs(:only_time),
               'endDate' => (event_schedule_object_hash[:dtstart] + event_schedule_object.duration).to_fs(:only_date),
               'endTime' => (event_schedule_object_hash[:dtstart] + event_schedule_object.duration).to_fs(:only_time),
-              'duration' => event_schedule_object.iso8601_duration(event_schedule_object_hash[:dtstart], event_schedule_object_hash[:dtend]).iso8601,
+              # the stored duration: recounted from dtstart to dtend, a span across a clock change is an hour longer or shorter than its calendar days
+              'duration' => event_schedule_object.duration.iso8601,
               'scheduleTimezone' => 'Europe/Vienna'
             }
             assert_attributes(json_validate, required_attributes, ['event_schedule']) do

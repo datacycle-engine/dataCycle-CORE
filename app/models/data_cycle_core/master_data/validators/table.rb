@@ -9,6 +9,16 @@ module DataCycleCore
       # structural consistency (e.g., equal column sizes), and applies additional
       # validation rules defined in the template.
       class Table < BasicValidator
+        # Checks whether the provided data is a valid table structure: nil or an array of arrays.
+        #
+        # @param data [Object] Input data
+        # @return [Boolean] True if valid table structure, false otherwise
+        def self.valid_table_data?(data)
+          return true if data.nil?
+
+          data.is_a?(::Array) && data.all?(::Array)
+        end
+
         # Validates table data against the provided template.
         #
         # Checks whether the data is a valid table structure and performs
@@ -20,7 +30,7 @@ module DataCycleCore
         # @param _strict [Boolean] Unused strict mode flag
         # @return [Hash] Collected validation errors and warnings
         def validate(data, template, _strict = false)
-          if valid_table_data?(data)
+          if self.class.valid_table_data?(data)
             validate_table_data(data)
 
             run_validations(data, template)
@@ -59,18 +69,6 @@ module DataCycleCore
               row:
             }
           end
-        end
-
-        # Checks whether the provided data is a valid table structure.
-        #
-        # A valid table is either nil or an array of arrays.
-        #
-        # @param data [Object] Input data
-        # @return [Boolean] True if valid table structure, false otherwise
-        def valid_table_data?(data)
-          return true if data.nil?
-
-          data.is_a?(::Array) && data.all?(::Array)
         end
 
         # Adds an error if the table is required but blank.

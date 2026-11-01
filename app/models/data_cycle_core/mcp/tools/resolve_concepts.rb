@@ -4,9 +4,7 @@ module DataCycleCore
   module Mcp
     module Tools
       # A term -> ALL the concept UUIDs belonging to it, as a ready-made OR group for
-      # search_contents. Replaces the instruction "please collect every variant yourself"
-      # (list_concepts) with the execution -- see Mcp::ConceptResolver for the why and the measured
-      # numbers.
+      # search_contents -- see Mcp::ConceptResolver for the why and the measured numbers.
       class ResolveConcepts < Base
         self.tool_name = 'resolve_concepts'
         input_schema do |locale|
@@ -19,7 +17,7 @@ module DataCycleCore
                 description: argument_description('concept_scheme_ids', locale:)
               },
               include_empty: { type: 'boolean', description: argument_description('include_empty', locale:) },
-              limit: { type: 'integer', minimum: 1, default: DataCycleCore::Mcp::ConceptResolver::DEFAULT_LIMIT, description: argument_description('limit', locale:) }
+              limit: { type: 'integer', minimum: 1, maximum: DataCycleCore::Mcp::ConceptResolver::MAX_LIMIT, default: DataCycleCore::Mcp::ConceptResolver::DEFAULT_LIMIT, description: argument_description('limit', locale:) }
             },
             required: ['term']
           }
@@ -43,7 +41,7 @@ module DataCycleCore
         # here would cut that route off.
         def concept_schemes_for(arguments, context)
           ids = Array.wrap(arguments[:concept_scheme_ids]).compact_blank
-          return DataCycleCore::Mcp::EndpointFacets.scope(context).to_a if ids.blank?
+          return DataCycleCore::Mcp::EndpointFacets.new(context).schemes if ids.blank?
 
           DataCycleCore::ConceptScheme.where(internal: false).visible('api').where(id: ids).to_a
         end

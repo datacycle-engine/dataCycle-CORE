@@ -21,7 +21,7 @@ module DataCycleCore
 
         @query = content.send(timeseries)
 
-        group_by.prepend('sum_') if group_by&.in?(DEFAULT_GROUPS) # required for legacy group_by without aggregeate_function prefix
+        group_by = "sum_#{group_by}" if group_by&.in?(DEFAULT_GROUPS) # required for legacy group_by without aggregeate_function prefix
 
         if group_by.present? && !respond_to?(group_by)
           @error = "wrong groupBy parameter #{content.name}(#{content.id}) -> #{group_by}"

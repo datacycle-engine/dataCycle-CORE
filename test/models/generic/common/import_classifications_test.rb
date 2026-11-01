@@ -137,7 +137,7 @@ module DataCycleCore
       load_parent = ->(_raw, _external_source_id, _options) {}
       extract = ->(_options, raw) { { name: raw['name'], external_key: raw['key'] } }
 
-      @subject.import_classifications(pipeline_import_object('icp_step'), 'ICP Tree', load_root, load_child, load_parent, extract, { import: {} })
+      assert(@subject.import_classifications(pipeline_import_object('icp_step'), 'ICP Tree', load_root, load_child, load_parent, extract, { import: {} }))
 
       assert_not_nil(DataCycleCore::Concept.find_by(external_key: 'icp-root', external_system_id: @local_system.id))
       assert_not_nil(DataCycleCore::Concept.find_by(external_key: 'icp-child', external_system_id: @local_system.id))
@@ -185,9 +185,11 @@ module DataCycleCore
       extract = ->(_options, _raw) { raise 'boom' }
 
       ActiveSupport::Notifications.stub(:instrument, ->(*_args, **_kwargs, &block) { block&.call }) do
-        assert_nothing_raised do
+        result = assert_nothing_raised do
           @subject.import_classifications(pipeline_import_object('err_step'), 'ERR Tree', load_root, load_child, load_parent, extract, { import: {} })
         end
+
+        assert_not(result)
       end
 
       assert_nil(DataCycleCore::Concept.find_by(external_key: 'err-key', external_system_id: @local_system.id))

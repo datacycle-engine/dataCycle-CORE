@@ -310,7 +310,7 @@ module DataCycleCore
           # raised NoMethodError once a user had a forced api_linked user_filter (#49238).
           test 'api/v4/endpoints/:endpoint/facets with a forced api_linked user_filter' do
             previous_user_filters = DataCycleCore.user_filters.deep_dup
-            DataCycleCore.user_filters = { tmp_api_linked: { 'segments' => [{ 'name' => 'DataCycleCore::Abilities::Segments::UsersByRole', 'parameters' => ['admin'] }], 'force' => true, 'scope' => ['api_linked'], 'stored_filter' => [{ 'with_classification_aliases_and_treename' => { 'treeLabel' => 'Inhaltstypen', 'aliases' => ['POI'] } }] } }
+            DataCycleCore.user_filters = DataCycleCore::ApiV4Helper.poi_only_linked_user_filter
 
             params = {
               id: @endpoint.id,

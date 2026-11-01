@@ -74,6 +74,8 @@ Es ist möglich die Sprache des zu erstellenden Inhaltes zu definieren:
 
 Es können nur jene Sprachen übergeben werden, die im System erlaubt sind.
 
+**Achtung:** `?language=` und `?locale=` in der URL oder `@language` direkt an einem Inhalt legen die Sprache nicht fest. Nennen sie eine andere Sprache als die, in die geschrieben wird, wird der Request mit Status 400 abgelehnt.
+
 Alternativ können auch Übersetzungen für bestimmte Attribute übergeben werden. Das funktioniert allerdings nur bei Attributen, die übersetzbar sind.
 
 Übersetzbare Attribute sind beim jeweiligen [Schema](/schema) mit einem bestimmten Icon (<i class="fa fa-language has-tip" title="Translated"></i>) gekennzeichnet.
@@ -629,6 +631,8 @@ Inhalte können auch gelöscht werden. Dazu kann entweder die dataCycle ID oder 
 ```
 
 **Hinweis:** Embedded Inhalte werden ebenfalls gelöscht. Verlinkte Inhalte werden nicht gelöscht, dies muss separat erfolgen durch eigene Requests oder Angeben der entsprechenden IDs.
+
+**Hinweis:** Ein DELETE löscht den Inhalt immer in allen Sprachen, auch mit `@context.@language`. Eine einzelne Übersetzung lässt sich so nicht löschen.
 
 ## Klassifizierungen
 

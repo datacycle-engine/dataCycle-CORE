@@ -39,8 +39,23 @@ class SimpleFields {
 				() => {
 					$(target).val(data.value).trigger("input");
 				},
+				this.valueAsWritten(target, data.value),
 			);
 		}
+	}
+	/**
+	 * The value as the field would hold it: an input[type=text] drops the line breaks a suggestion may
+	 * carry, without a space, so its preview must not show them as separate lines (#47881).
+	 *
+	 * @param {HTMLInputElement|HTMLTextAreaElement} field
+	 * @param {*} value
+	 * @returns {string}
+	 */
+	valueAsWritten(field, value) {
+		const probe = field.cloneNode(false);
+		probe.value = value ?? "";
+
+		return probe.value;
 	}
 	stringClearHandler(event) {
 		const element = event.currentTarget;

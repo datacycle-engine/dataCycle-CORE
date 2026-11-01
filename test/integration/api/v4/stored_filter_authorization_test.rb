@@ -61,7 +61,7 @@ module DataCycleCore
         end
 
         test 'GET /api/v4/endpoints lists the shared endpoints and leaves out the unshared one' do
-          get api_v4_endpoints_path, headers: authorization_header(@foreign_user)
+          get api_v4_endpoints_path, headers: auth_headers(@foreign_user)
 
           assert_response :success
           ids = response.parsed_body['@graph'].pluck('@id')
@@ -84,11 +84,7 @@ module DataCycleCore
         end
 
         def get_endpoint(endpoint, user)
-          get api_v4_stored_filter_path(id: endpoint.id), headers: authorization_header(user)
-        end
-
-        def authorization_header(user)
-          { Authorization: "Bearer #{user.access_token}" }
+          get api_v4_stored_filter_path(id: endpoint.id), headers: auth_headers(user)
         end
       end
     end

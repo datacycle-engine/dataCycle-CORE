@@ -5,7 +5,7 @@ require 'test_helper'
 module DataCycleCore
   module Mcp
     # Covers the one assertion of FilterDescription that is no longer reachable through the tools:
-    # since the tool schemas reject non-UUIDs (Mcp::UUID_CONSTRAINTS), a concept NAME no longer
+    # since Tools::Base.reject_non_uuids! rejects non-UUIDs, a concept NAME no longer
     # arrives there -- so the integration test CANNOT check the case any more.
     #
     # It must not stay unchecked all the same. FilterDescription builds applied_filters from the RAW

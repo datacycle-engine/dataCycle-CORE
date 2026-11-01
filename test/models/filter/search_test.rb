@@ -323,6 +323,51 @@ module DataCycleCore
       assert_equal(2, DataCycleCore::Filter::Search.new(locale: :de).not_geo_within_classification(@alias_id2).count)
     end
 
+    # The planner estimates the search from constant rectangles around the polygon rather than from the
+    # polygon subquery it cannot look into (Filter::Common::ConceptArea#estimable_by_polygon_bounds).
+    test 'geo search within polygon is estimated from the polygon bounds' do
+      sql = DataCycleCore::Filter::Search.new(locale: :de).geo_within_classification(@alias_id1).query.to_sql
+
+      assert_equal 16, sql.scan('"geometries"."geom_simple" && ST_MakeEnvelope(').size
+      assert_includes sql, '"geometries"."geom_simple" && ST_MakeEnvelope(21.0, 21.0, 25.0, 25.0, 4326)'
+      assert_includes sql, ') AND COALESCE((ST_Intersects('
+    end
+
+    test 'geo search within several polygons bounds each of them by its own rectangles' do
+      search = DataCycleCore::Filter::Search.new(locale: :de).geo_within_classification(@alias_id1 + @alias_id2)
+
+      assert_includes search.query.to_sql, 'ST_MakeEnvelope(9.0, 9.0, 13.0, 13.0, 4326)'
+      assert_includes search.query.to_sql, 'ST_MakeEnvelope(47.5, 47.5, 50.0, 50.0, 4326)'
+      assert_equal(2, search.count)
+    end
+
+    # The 1,939 rectangles of 135 Verwaltungseinheiten overflowed the stack on data.rlp-tourismus.de.
+    test 'geo search within polygons of thousands of rectangles builds its query' do
+      concept_id = find_alias_ids('Tags', 'Nested Tag 2').first
+      ActiveRecord::Base.connection.execute(<<~SQL.squish)
+        INSERT INTO concept_polygons (concept_id, geom, created_at, updated_at)
+        SELECT #{ActiveRecord::Base.connection.quote(concept_id)}, ST_MakeEnvelope(n, -80, n + 0.5, -79.5, 4326), now(), now()
+        FROM generate_series(1, 150) n
+      SQL
+
+      assert_equal(2_400, DataCycleCore::ConceptPolygon.where(concept_id:).bounds.size)
+      assert_equal(0, DataCycleCore::Filter::Search.new(locale: :de).geo_within_classification([concept_id]).count)
+    end
+
+    test 'geo search within a concept without a polygon matches nothing' do
+      assert_equal(0, DataCycleCore::Filter::Search.new(locale: :de).geo_within_classification(find_alias_ids('Tags', 'Nested Tag 1')).count)
+    end
+
+    # geom_simple (ST_SimplifyPreserveTopology, 0.00001) drops the vertex at x = 1.000004, so
+    # rectangles around geom_simple would end at x = 1.0 and miss the place.
+    test 'geo search within polygon finds a place its simplified copy cuts off' do
+      concept_id = find_alias_ids('Tags', 'Tag 1').first
+      DataCycleCore::ConceptPolygon.create!(concept_id:, geom: RGeo::Cartesian.factory(srid: 4326).parse_wkt('MULTIPOLYGON (((0 0, 1 0, 1.000004 0.5, 1 1, 0 1, 0 0)))'))
+      place = create_content('Örtlichkeit', { name: 'PLACE IN SPIKE', location: RGeo::Geographic.spherical_factory(srid: 4326).point(1.000003, 0.5) })
+
+      assert_includes(DataCycleCore::Filter::Search.new(locale: :de).geo_within_classification([concept_id]).query.pluck(:id), place.id)
+    end
+
     # test 'test thesaurus is installed' do
     #   result = ActiveRecord::Base.connection.exec_query("SELECT to_tsvector('german', 'DataCycle') as akronym")
     #   assert_equal("'dc':1", result.first['akronym'])

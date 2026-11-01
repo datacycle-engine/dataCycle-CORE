@@ -7,6 +7,7 @@ namespace :dc do
       puts "validating enabled features\n"
 
       missing_features = []
+      missing_endpoints = []
 
       DataCycleCore.features.each do |key, value|
         next if value['only_config']
@@ -14,14 +15,17 @@ namespace :dc do
 
         feature = DataCycleCore::Feature[key]
         missing_features << key unless feature
+
+        # nothing loads an endpoint before its first call, so a class that is gone fails only then
+        endpoint = value['endpoint']
+        missing_endpoints << "#{key} (#{endpoint})" if endpoint.is_a?(String) && endpoint.safe_constantize.nil?
       end
 
-      if missing_features.any?
-        puts(AmazingPrint::Colors.red("[✘] ... missing enabled features: #{missing_features.join(', ')}"))
-        exit(-1)
-      else
-        puts(AmazingPrint::Colors.green('[✔] ... looks good 🚀'))
-      end
+      puts(AmazingPrint::Colors.red("[✘] ... missing enabled features: #{missing_features.join(', ')}")) if missing_features.any?
+      puts(AmazingPrint::Colors.red("[✘] ... missing endpoints: #{missing_endpoints.join(', ')}")) if missing_endpoints.any?
+      exit(-1) if missing_features.any? || missing_endpoints.any?
+
+      puts(AmazingPrint::Colors.green('[✔] ... looks good 🚀'))
     end
 
     # Which of the two fulltext implementations runs is a feature flag, but the indexes each one

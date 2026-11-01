@@ -1,0 +1,255 @@
+@use "mixins" as *;
+
+// Instrument Sans by The Instrument Sans Project Authors, SIL Open Font License 1.1
+// (fonts/instrument-sans-OFL.txt)
+@each $weight in 400, 500, 600, 700 {
+  @font-face {
+    font-display: swap;
+    font-family: "Instrument Sans";
+    font-style: normal;
+    font-weight: $weight;
+    src: url("@core_assets/fonts/instrument-sans-latin-#{$weight}-normal.woff2") format("woff2");
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-family: var(--font-sans);
+  color: var(--color-ink);
+  background: var(--color-canvas);
+  -webkit-text-size-adjust: 100%;
+  // what a link or the focus scrolls to stays clear of the sticky header
+  scroll-padding-top: 88px;
+
+  @include md {
+    scroll-padding-top: 104px;
+  }
+}
+
+.ac-body {
+  position: relative;
+  margin: 0;
+  font-size: var(--text-body);
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+// the backdrop behind the top of the page, which fades into the canvas below
+.ac-body::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: 820px;
+  background-color: var(--color-backdrop);
+  background-image:
+    radial-gradient(900px 420px at 86% -12%, var(--color-backdrop-red), transparent 62%),
+    radial-gradient(700px 360px at 6% 118%, var(--color-backdrop-yellow), transparent 60%),
+    repeating-radial-gradient(circle at 84% 128%, var(--color-backdrop-rings) 0 1px, transparent 1px 32px);
+  mask-image: linear-gradient(to bottom, black 55%, transparent);
+  pointer-events: none;
+}
+
+h1,
+h2,
+h3,
+h4,
+p {
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+img,
+svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+turbo-frame {
+  display: block;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@keyframes ac-appear {
+  from {
+    opacity: 0;
+  }
+}
+
+// Text or blocks that differ by width are both in the markup, switched here rather than by JS.
+@include mobile {
+  .ac-desktop-only {
+    display: none !important;
+  }
+}
+
+@include sm {
+  .ac-mobile-only {
+    display: none !important;
+  }
+}
+
+.ac-sr-only {
+  @include sr-only;
+}
+
+// the logos of ai_cockpit/_brand_symbols.html.erb; display: none would lose the logo's gradient
+.ac-symbols {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.ac-page {
+  min-height: 100vh;
+}
+
+.ac-skip-link {
+  @include sr-only;
+
+  &:focus {
+    position: fixed;
+    top: 16px;
+    left: 16px;
+    z-index: 50;
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: 8px 16px;
+    overflow: visible;
+    clip-path: none;
+    border-radius: var(--radius-button-sm);
+    background: var(--color-surface);
+    font-size: var(--text-small);
+    font-weight: 600;
+    box-shadow: var(--shadow-toast);
+  }
+}
+
+.ac-main {
+  max-width: var(--container-page);
+  margin-inline: auto;
+  padding: 12px 16px 0;
+
+  &:focus {
+    outline: none;
+  }
+
+  @include sm {
+    padding: 28px 24px 0;
+  }
+}
+
+.ac-overline {
+  font-size: var(--text-badge);
+  font-weight: 700;
+  line-height: 16px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+
+  @include sm {
+    font-size: var(--text-overline);
+  }
+}
+
+.ac-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  font-size: var(--text-small);
+  font-weight: 600;
+  color: var(--color-accent-text);
+  transition: color 150ms;
+
+  &:hover {
+    color: var(--color-accent-text-hover);
+  }
+}
+
+.ac-marketplace-link {
+  font-weight: 600;
+  color: var(--color-brand-marketplace);
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.ac-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding-inline: 18px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-button);
+  background: var(--color-surface);
+  font-size: var(--text-body);
+  font-weight: 600;
+  color: var(--color-ink);
+  transition: background-color 150ms;
+
+  &:hover {
+    background: var(--color-surface-muted);
+  }
+}
+
+.ac-button--primary {
+  border-color: var(--color-ink);
+  background: var(--color-ink);
+  color: var(--color-surface);
+
+  &:hover {
+    border-color: var(--color-ink-3);
+    background: var(--color-ink-3);
+  }
+}
+
+.ac-button__accent {
+  color: var(--color-accent-to);
+}

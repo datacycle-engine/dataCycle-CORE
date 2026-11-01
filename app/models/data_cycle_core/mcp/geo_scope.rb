@@ -5,9 +5,7 @@ module DataCycleCore
     # Deterministic geo resolution for MCP tools: a place name is ALWAYS mapped onto a filter in
     # the same order -- classification tree, then geo_regions, then address. The order is
     # deliberately NOT configurable and appears in NO input_schema: an LLM should not be able to
-    # choose the resolution strategy, only to pass a place name (the same principle as
-    # Mcp::Tools::UniversalLookup, which tries Thing/ConceptScheme/Concept/Schedule in a fixed
-    # sequence).
+    # choose the resolution strategy, only to pass a place name.
     #
     # The cascade applies PER CONTENT, not globally. Globally ("does the tree node exist at all?")
     # it would have no effect: measured in vcloud-dev, only 3608 of 5996 LodgingBusiness carry an
@@ -15,7 +13,7 @@ module DataCycleCore
     # therefore locatable neither through the tree nor through geo_regions -- only through their
     # address. Tree only: 3601 hits, full cascade: 5926.
     #
-    # Those 5926 assume configured postal_code_patterns (see #postal_code_pattern); the gem ships
+    # Those 5926 assume configured postal_code_patterns (see AddressMatch#postal_code_pattern); the gem ships
     # them empty because postal-code spaces are instance-specific. Without them it is 5356 -- and
     # what is missing then is exactly the localities that do not exist as a concept in the tree.
     class GeoScope
@@ -23,9 +21,9 @@ module DataCycleCore
       STAGES = [:classification, :geo_regions, :address].freeze
 
       class << self
-        # Resolves a place name to the first match in the configured resolution trees (order =
-        # configuration order, so ambiguous names resolve deterministically: "Vorarlberg" exists in
-        # four trees in vcloud-dev).
+        # Resolves a place name to every concept of that name in the configured resolution trees --
+        # a union, because the trees complement each other: in Rheinland-Pfalz 304 events carry
+        # "Mainz" only in "Feratel - Orte", not in "Administrative Einheiten".
         # @return [GeoScope, nil] nil when the name occurs in no tree.
         def resolve(name)
           return nil if name.blank?
@@ -34,17 +32,11 @@ module DataCycleCore
           # resolve_place says so explicitly -- rather than silently counting over the whole set.
           return nil unless DataCycleCore::Feature::Mcp.geo_enabled?
 
-          DataCycleCore::Feature::Mcp.resolution_trees.each do |tree_name|
-            schemes_for(tree_name).each do |scheme|
-              anchor = anchor_in(scheme, name)
-              return new(anchor:, concept_scheme: scheme) if anchor
-            end
-          end
-
-          nil
+          anchors = anchors_named(name)
+          new(anchors:) if anchors.present?
         end
 
-        # Concepts of ONE scheme -- the starting point for both the name resolution and the
+        # Concepts of the given schemes -- the starting point for both the name resolution and the
         # geo_regions candidates.
         def concepts_in_schemes(concept_scheme_ids)
           DataCycleCore::Concept.where(concept_scheme_id: concept_scheme_ids)
@@ -52,40 +44,59 @@ module DataCycleCore
 
         private
 
-        # A tree name is NOT unique in the database (in vcloud-dev "Kulinarisches Erbe" exists
-        # twice). find_by would take an arbitrary one of them, and which that is is decided by the
-        # query plan -- so the resolution would hang on exactly the chance that STAGES and the
-        # configuration order exist to rule out. Hence all identically named labels in a stable
-        # order, and the first one with an anchor wins.
-        def schemes_for(tree_name)
-          DataCycleCore::ConceptScheme.where(name: tree_name).order(:created_at, :id)
-        end
-
+        # The trees are looked up by name, so every tree of a configured name is searched: a tree
+        # name is NOT unique in the database (in vcloud-dev "Kulinarisches Erbe" exists twice).
+        #
         # An exact (case-insensitive) name match. Deliberately NO LIKE/ILIKE: the place name comes
         # from an LLM, and in LIKE semantics '%' and '_' are wildcards -- place: "%" resolved to an
         # arbitrary concept, "Vorarl%" to "Vorarlberg". That would bring back exactly the substring
         # resolution this class rules out: the filter shifts silently to another region, and the hit
         # count looks plausible.
-        def anchor_in(scheme, name)
-          concepts_in_schemes(scheme.id).find_by('lower(concepts.internal_name) = lower(?)', name)
+        def anchors_named(name)
+          schemes = DataCycleCore::ConceptScheme.where(name: DataCycleCore::Feature::Mcp.resolution_trees)
+
+          concepts_in_schemes(schemes.select(:id))
+            .where('lower(concepts.internal_name) = lower(?)', name)
+            .includes(:concept_scheme, :concept_path)
+            .to_a
         end
       end
 
-      attr_reader :anchor, :concept_scheme
+      attr_reader :anchors
 
-      def initialize(anchor:, concept_scheme:)
-        @anchor = anchor
-        @concept_scheme = concept_scheme
+      def initialize(anchors:)
+        @anchors = anchors
+      end
+
+      # The place name as the resolved concepts spell it.
+      def name
+        anchors.first.internal_name
       end
 
       # The resolved place as a descriptor for the tool response.
       def to_h
         {
-          place: anchor.internal_name,
-          concept_id: anchor.id,
-          concept_scheme: concept_scheme.name,
+          place: name,
+          concepts: anchors.map { |anchor| { id: anchor.id, concept_scheme: anchor.concept_scheme.name, path: place_path(anchor) } },
           stages: STAGES.map { |stage| { stage:, resolved: stage_resolved?(stage) } }
         }
+      end
+
+      # The union over all anchors is meant for one place held in several trees, but a name can
+      # also stand for different places in one tree: "Feldkirchen" in Kärnten, in Landkreis München
+      # and in Landkreis Straubing-Bogen. The filter then counts all of them together, which this
+      # warning says.
+      #
+      # An anchor below another anchor of its tree is not a place of its own (the city of Salzburg
+      # below the state of Salzburg, whose subtree contains it anyway), and anchors under the same
+      # parent path are duplicates of one place.
+      #
+      # @return [String, nil] nil when the name stands for one place per tree
+      def ambiguity_warning
+        paths = anchors.group_by(&:concept_scheme_id).values.flat_map { |tree_anchors| distinct_places(tree_anchors) }
+        return if paths.empty?
+
+        DataCycleCore::Mcp::Translations.t('warnings.ambiguous_place', place: name, paths: paths.join('; '))
       end
 
       # Appends the cascade to a Filter::Search as a single WHERE condition.
@@ -104,6 +115,27 @@ module DataCycleCore
 
       private
 
+      # @return [Array<String>] the paths of the places these same-named anchors of one tree stand
+      #   for, empty when they stand for one place
+      def distinct_places(tree_anchors)
+        ids = tree_anchors.map(&:id)
+        places = tree_anchors
+          .reject { |anchor| anchor.concept_path&.ancestor_ids.to_a.intersect?(ids) }
+          .uniq { |anchor| anchor.concept_path&.full_path_names.to_a.drop(1) }
+        return [] if places.size < 2
+
+        places.map { |anchor| place_path(anchor) }
+      end
+
+      # "Österreich > Kärnten > Feldkirchen": the concept's path without its tree, which to_h names
+      # beside it.
+      def place_path(anchor)
+        names = anchor.concept_path&.full_path_names
+        return anchor.internal_name if names.blank?
+
+        names[0...-1].reverse.join(' > ')
+      end
+
       # An else branch instead of a silent nil: a new stage in STAGES without a branch here would
       # otherwise return nil, which #cascade_sql would interpolate into " OR " -- broken SQL instead
       # of a clear error.
@@ -111,7 +143,7 @@ module DataCycleCore
         case stage
         when :classification then subtree_concept_ids.present?
         when :geo_regions then geo_region_concept_ids.present?
-        when :address then localities.present? || postal_code_pattern.present?
+        when :address then address_match.resolved?
         else raise ArgumentError, "unknown geo scope stage #{stage.inspect}"
         end
       end
@@ -131,7 +163,7 @@ module DataCycleCore
         when :geo_regions
           "(NOT #{present_classification} AND #{match_geo_regions})"
         when :address
-          "(NOT #{present_classification} AND NOT #{present_geo_regions} AND #{match_address})"
+          "(NOT #{present_classification} AND NOT #{present_geo_regions} AND #{address_match.to_sql})"
         else raise ArgumentError, "unknown geo scope stage #{stage.inspect}"
         end
       end
@@ -140,8 +172,10 @@ module DataCycleCore
         concept_ids_exists(subtree_concept_ids)
       end
 
+      # Only a tree that knows the place name decides about it: an assignment in a tree without that
+      # name says nothing about this place.
       def present_classification
-        concept_scheme_exists([concept_scheme.id])
+        concept_scheme_exists(anchors.map(&:concept_scheme_id).uniq)
       end
 
       def match_geo_regions
@@ -160,19 +194,8 @@ module DataCycleCore
         concept_scheme_exists(geo_region_scheme_ids)
       end
 
-      def match_address
-        conditions = []
-        conditions << "#{address_field('address_locality')} IN (#{quote_list(localities)})" if localities.present?
-        conditions << "#{address_field('postal_code')} ~ #{quote(postal_code_pattern)}" if postal_code_pattern.present?
-        return 'FALSE' if conditions.empty?
-
-        "(#{conditions.join(' OR ')})"
-      end
-
-      # address lives in things.metadata, NOT in thing_translations.content -- a search in the
-      # translations silently returns 0 hits although thing.to_h['address'] is populated.
-      def address_field(key)
-        "things.metadata->'address'->>#{quote(key)}"
+      def address_match
+        @address_match ||= AddressMatch.new(concept_ids: subtree_concept_ids, place_names: anchors.map(&:internal_name))
       end
 
       def concept_ids_exists(ids)
@@ -195,8 +218,8 @@ module DataCycleCore
           "AND ccc.#{column} IN (#{quote_list(ids)}))"
       end
 
-      # Anchor plus all descendants: full_path_ids holds a concept's path up to the root, so a
-      # concept with the anchor in it lies in the subtree (the anchor itself included).
+      # Anchors plus all their descendants: full_path_ids holds a concept's path up to the root, so a
+      # concept with an anchor in it lies in that anchor's subtree (the anchor itself included).
       #
       # Deliberately concept_paths and NOT concept_paths_transitive: the transitive variant hangs
       # off the transitive_classification_path feature and is empty without it -- the cascade would
@@ -204,7 +227,7 @@ module DataCycleCore
       # Mcp::FilterDescription uses ConceptPath for the same reason.
       def subtree_concept_ids
         @subtree_concept_ids ||= DataCycleCore::ConceptPath
-          .where('? = ANY(full_path_ids)', anchor.id)
+          .where('full_path_ids && ARRAY[?]::uuid[]', anchors.map(&:id))
           .distinct
           .pluck(:id)
       end
@@ -237,53 +260,13 @@ module DataCycleCore
       end
 
       def anchor_polygon_ids
-        @anchor_polygon_ids ||= DataCycleCore::ConceptPolygon.where(concept_id: anchor.id).pluck(:id)
+        @anchor_polygon_ids ||= DataCycleCore::ConceptPolygon.where(concept_id: anchors.map(&:id)).pluck(:id)
       end
 
       def geo_region_scheme_ids
         @geo_region_scheme_ids ||= DataCycleCore::ConceptScheme
           .where(name: DataCycleCore::Feature::Mcp.geo_region_trees)
           .pluck(:id)
-      end
-
-      # Place names of the resolved subtree, stripped of the administrative prefixes ("Gemeinde Egg"
-      # -> "Egg"), because address_locality carries the bare place name.
-      def localities
-        # reorder(nil): the default_scope of Concept sorts by order_a/id, which raises an
-        # InvalidColumnReference in PG together with DISTINCT on a single column.
-        @localities ||= DataCycleCore::Concept
-          .where(id: subtree_concept_ids)
-          .where.not(internal_name: nil)
-          .reorder(nil)
-          .distinct
-          .pluck(:internal_name)
-          .map { |name| strip_locality_prefix(name) }
-          .uniq
-      end
-
-      # Without configured prefixes the name stays unchanged; the shipped list is the German one of
-      # "Administrative Einheiten" (see Feature::Mcp.locality_prefix_pattern).
-      def strip_locality_prefix(name)
-        pattern = DataCycleCore::Feature::Mcp.locality_prefix_pattern
-
-        pattern ? name.sub(pattern, '') : name
-      end
-
-      # Complements the name comparison, because in practice address_locality carries LOCALITIES
-      # and name variants that do not exist as a concept in the administrative tree
-      # (Riezlern/Hirschegg -> Gemeinde Mittelberg, "Lech am Arlberg" vs. "Lech"), and because the
-      # tree itself can be incomplete (79 of 96 Vorarlberg municipalities). Without postal codes the
-      # cascade loses 570 of its 5926 hits (LodgingBusiness, measured 2026-07-31) -- the largest
-      # items are 6791 Sankt Gallenkirch and 6991/6992 Kleinwalsertal.
-      #
-      # Deliberately config and not code, so the assumption stays visible and maintainable:
-      # postal-code spaces are instance-specific, so the gem ships the patterns empty. The filter
-      # knows only the postal code, not the country -- four-digit neighbouring codes (NL/CH) lie in
-      # the same number range and fall in with them. In vcloud-dev that is 6 contents against 570
-      # correct ones; with a relevant foreign inventory this stage would need a country condition
-      # rather than a narrower pattern.
-      def postal_code_pattern
-        @postal_code_pattern ||= DataCycleCore::Feature::Mcp.postal_code_patterns[anchor.internal_name]
       end
 
       def quote(value)

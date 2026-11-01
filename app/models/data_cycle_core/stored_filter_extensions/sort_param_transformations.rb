@@ -7,6 +7,7 @@ module DataCycleCore
 
       SORT_VALUE_API_MAPPING = {
         'similarity' => 'sort_fulltext_value',
+        'similarity.semantic' => 'sort_similar_to_value',
         'proximity.geographic' => 'sort_proximity_geographic_value',
         'proximity.geographic_with' => 'sort_proximity_geographic_with_value',
         'proximity.inTime' => 'sort_by_proximity_value',
@@ -25,6 +26,7 @@ module DataCycleCore
         sort_by_proximity_value(filters)&.then { |v| sort_parameters.unshift(v) }
         sort_proximity_geographic_value(filters)&.then { |v| sort_parameters.unshift(v) }
         sort_fulltext_value(filters)&.then { |v| sort_parameters.unshift(v) }
+        sort_similar_to_value(filters)&.then { |v| sort_parameters.unshift(v) }
 
         sort_parameters.unshift(*sort_params) if sort_params.present?
 
@@ -38,6 +40,7 @@ module DataCycleCore
         DataCycleCore::ApiService.order_value_from_params('proximity.inTime', raw_query_params).presence&.then { |v| sort_parameters.unshift({ 'm' => 'by_proximity', 'o' => 'ASC', 'v' => v }) }
         DataCycleCore::ApiService.order_value_from_params('proximity.geographic', raw_query_params).presence&.then { |v| sort_parameters.unshift({ 'm' => 'proximity_geographic', 'o' => 'ASC', 'v' => v }) }
         DataCycleCore::ApiService.order_value_from_params('similarity', raw_query_params).presence&.then { |v| sort_parameters.unshift({ 'm' => 'fulltext_search', 'o' => 'DESC', 'v' => v }) }
+        DataCycleCore::ApiService.order_value_from_params('similarity.semantic', raw_query_params).presence&.then { |v| sort_parameters.unshift({ 'm' => 'similarity_semantic', 'o' => 'ASC', 'v' => v }) } if semantic_sort_available?
 
         raw_query_params&.dig(:sort)&.split(/,(?![^(]*\))/)&.reverse_each do |sort|
           key, order, order_value = DataCycleCore::ApiService.order_key_with_value(sort)
@@ -77,6 +80,25 @@ module DataCycleCore
         return if params.blank?
 
         params&.find { |f| f['t'] == 'fulltext_search' }&.dig('v').presence&.then { |v| { 'm' => 'fulltext_search', 'o' => 'DESC', 'v' => v } }
+      end
+
+      # The source of the semantic sort is the similar_to filter's own value, so `sort` needs no
+      # argument of its own: sort: 'similarity.semantic' next to a similar_to filter is enough
+      # (#49844). ASC because <=> is a distance - the nearest neighbour is the smallest value.
+      #
+      # #apply_sorting_from_parameters unshifts it last, so a similar_to filter orders by distance
+      # even next to a fulltext search: #apply_order_parameters! applies the first sort that changes
+      # the query, and asking for the semantic neighbourhood of something is the more specific of
+      # the two intents. None while the feature is disabled, where the filter is a no-op and the
+      # fulltext relevance keeps ordering.
+      def sort_similar_to_value(params)
+        return if params.blank? || !semantic_sort_available?
+
+        params&.find { |f| f['t'] == 'similar_to' }&.dig('v').presence&.then { |v| { 'm' => 'similarity_semantic', 'o' => 'ASC', 'v' => v } }
+      end
+
+      def semantic_sort_available?
+        DataCycleCore::EmbeddingSimilarity.feature&.enabled?.present?
       end
 
       def sort_proximity_geographic_value(params)

@@ -16,6 +16,7 @@ module DataCycleCore
       include CreateHistory
       include UpdateSearch
       include RelatedWebhooks
+      include EmbeddedReferenceGuard
 
       before_save :set_internal_data
       before_destroy :add_remove_linked_from_text_job, unless: :history?
@@ -41,7 +42,7 @@ module DataCycleCore
 
       def after_save_data_hash(options)
         # trigger update of dependent computed properties for embedded and entities
-        add_update_dependent_computed_properties_job if cached_related_contents?
+        add_update_dependent_computed_properties_job if linked_by_contents?
 
         return if embedded?
 
@@ -84,7 +85,10 @@ module DataCycleCore
         updating_after_save_computed_values?
       end
 
-      def before_destroy_data_hash(_options)
+      def before_destroy_data_hash(options)
+        # an embedded's links go with it, and no walk of the save or destroy above it reaches what read them back
+        add_destroy_unlinked_contents_job if embedded? && options.invalidate_related_cache
+
         return if embedded?
 
         # remove orphaned external_system_sync links of linked children (configurable per external system)
@@ -93,13 +97,13 @@ module DataCycleCore
         # trigger delete webhooks
         execute_delete_webhooks
 
+        # trigger update of dependent computed properties
+        prepare_destroy_dependent_computed_properties_job if linked_by_contents?
+
         return unless cached_related_contents?
 
         # invalidate related cache
         invalidate_related_cache
-
-        # trigger update of dependent computed properties
-        prepare_destroy_dependent_computed_properties_job
 
         # collect the contents linking this one while the links still exist
         prepare_destroy_related_webhooks_job
@@ -417,18 +421,6 @@ module DataCycleCore
 
       private
 
-      def check_update_computed(options)
-        # diff datahash changes before computed values are added
-        partial_schema = update_schema(options)
-        differ = diff_obj(options.data_hash, partial_schema)
-        keys = flat_dependent_computed_property_names(differ.diff_hash.keys)
-        keys += flat_dependent_computed_property_names(untranslatable_property_names) if available_locales.present? && available_locales.exclude?(I18n.locale)
-        keys.uniq!
-
-        # add computed values for changed dependencies + computed for untranslatable properties, if locale does not exist yet
-        add_computed_values(**options.to_h.slice(:data_hash, :current_user), keys:)
-      end
-
       def update_schema(options)
         partial_schema = schema.deep_dup
         partial_keys = options.data_hash.keys
@@ -478,11 +470,13 @@ module DataCycleCore
         when 'key'
           true # do nothing
         when *LINKED_PROPERTY_TYPES
-          set_linked(key, value, properties)
+          set_linked(key, value, properties, options)
         when *EMBEDDED_PROPERTY_TYPES
           set_embedded(key, value, properties['template_name'], properties['translated'], options)
-        when *SIMPLE_OBJECT_PROPERTY_TYPES, *PLAIN_PROPERTY_TYPES, *TABLE_PROPERTY_TYPES, *OEMBED_PROPERTY_TYPES
+        when *SIMPLE_OBJECT_PROPERTY_TYPES, *PLAIN_PROPERTY_TYPES, *OEMBED_PROPERTY_TYPES
           save_values(key, value, properties)
+        when *TABLE_PROPERTY_TYPES
+          send(:"#{key}=", value)
         when *CLASSIFICATION_PROPERTY_TYPES
           set_classification_relation_ids(value, key, properties['default_value'], properties['not_translated'])
         when *ASSET_PROPERTY_TYPES
@@ -490,7 +484,7 @@ module DataCycleCore
         when *SCHEDULE_PROPERTY_TYPES
           set_schedule(value, key)
         when *COLLECTION_PROPERTY_TYPES
-          set_collection_links(key, value)
+          send(:"#{key}=", parse_collection_ids(key, value))
         when *ThingTemplateExtensions::PropertyTypes::GEO_PROPERTY_TYPES
           set_geographic(key, value, properties)
         when *TIMESERIES_PROPERTY_TYPES
@@ -574,7 +568,7 @@ module DataCycleCore
         Timeseries.insert_all(data, unique_by: :thing_attribute_timestamp_idx, returning: :thing_id)
       end
 
-      def set_linked(field_name, input_data, properties)
+      def set_linked(field_name, input_data, properties, options)
         return if properties['link_direction'] == 'inverse' # inverse direction is read_only
 
         relation_b = properties['inverse_of']
@@ -600,6 +594,7 @@ module DataCycleCore
         return if to_delete.empty?
 
         content_content_a.where(relation_a: field_name, content_b_id: to_delete).delete_all
+        add_unlinked_contents_job(to_delete, relation_b) if relation_b.present? && options.invalidate_related_cache
       end
 
       def parse_linked_ids(a)
@@ -610,19 +605,6 @@ module DataCycleCore
         raise ArgumentError, 'expected a uuid or list of uuids' unless data.is_a?(::Array)
 
         data
-      end
-
-      def set_collection_links(field_name, input_data)
-        item_ids_before_update = send(field_name).pluck(:id)
-        item_ids_after_update = parse_collection_ids(input_data, field_name)
-
-        content_collection_links.upsert_all(item_ids_after_update, unique_by: :ccl_unique_index) if DataCycleCore::DataHashService.present?(item_ids_after_update)
-
-        to_delete = item_ids_before_update - item_ids_after_update.pluck(:collection_id)
-
-        return if to_delete.empty?
-
-        content_collection_links.where(relation: field_name, collection_id: to_delete).delete_all
       end
 
       def set_geographic(field_name, input_data, properties)
@@ -638,12 +620,15 @@ module DataCycleCore
         end
       end
 
-      def parse_collection_ids(a, key)
-        ids = Array.wrap(a).compact
+      # The ids of the existing collections a data hash value refers to, in its order. A value of
+      # nothing but unknown ids passes Validators::Collection (see
+      # Attributes::CollectionAttributesTest, "set_data_hash with only unknown ids clears the
+      # property"), and the setter would build links the save rejects on the collection_id foreign key.
+      def parse_collection_ids(key, value)
+        ids = type_for_attribute(key).cast(value)
+        return ids if ids.empty?
 
-        return ids.map.with_index { |c, index| { collection_id: c.id, relation: key, order_a: index } } if ids.all?(ActiveRecord::Base)
-
-        DataCycleCore::Collection.by_ordered_values(ids).map.with_index { |c, index| { collection_id: c.id, relation: key, order_a: index } }
+        ids & DataCycleCore::Collection.where(id: ids).pluck(:id)
       end
 
       def set_embedded(field_name, input_data, name, translated, options)
@@ -651,16 +636,15 @@ module DataCycleCore
         available_update_item_keys = load_embedded_objects(field_name, nil, !translated).pluck(:id).uniq
         data = input_data || []
 
+        assert_embedded_references!(field_name, data)
+        link_only_ids = link_only_embedded_ids(field_name, data)
+
         data.each_index do |index|
           item = data[index]
-          item_id = item&.dig('datahash', 'id') || item&.dig('id')
+          item_id = embedded_item_id(item)
 
           if item_id.present?
-            if item['datahash']&.keys&.except('id')&.any? ||
-               item['translations']&.values&.any? { |v| v.keys.except('id').any? } ||
-               item.keys.except('id').any?
-              changed_item = upsert_content(name, item, options, translatable_property?(field_name))
-            end
+            changed_item = upsert_content(name, item, options, translatable_property?(field_name)) if embedded_item_payload?(item) && link_only_ids.exclude?(item_id)
 
             if available_update_item_keys[index] != item_id
               upsert_relation = DataCycleCore::ContentContent.find_or_create_by!({
@@ -688,19 +672,37 @@ module DataCycleCore
           end
         end
 
-        to_delete = available_update_item_keys - updated_item_keys
+        # compared in the spelling the id column stores, so a block an item names in upper case is
+        # kept, not unlinked and destroyed
+        to_delete = available_update_item_keys - updated_item_keys.map { |item_id| DataCycleCore::Thing.stored_id(item_id) }
         return if to_delete.blank?
 
         content_content_a.where(relation_a: field_name, content_b_id: to_delete).delete_all
         DataCycleCore::Thing
           .where(id: to_delete)
           .find_each do |item|
+          item.inherit_webhook_receivers(self)
           item.destroy(
             current_user: options.current_user,
             save_time: options.save_time,
-            check_ancestors: true
+            check_ancestors: true,
+            invalidate_related_cache: options.invalidate_related_cache
           )
         end
+      end
+
+      # An embedded item's id, given at the top of the item or inside its datahash.
+      def embedded_item_id(item)
+        item&.dig('datahash', 'id') || item&.dig('id')
+      end
+
+      # Whether an embedded item carries more than its id -- the test that decides #set_embedded
+      # writes it rather than only wiring up the relation. template_name counts: a multi-template
+      # reference carries it, and the write it triggers resolves to the same content unchanged.
+      def embedded_item_payload?(item)
+        item['datahash']&.keys&.except('id')&.any? ||
+          item['translations']&.values&.any? { |v| v.keys.except('id').any? } ||
+          item.keys.except('id').any?
       end
 
       # A nested save writes the embedded as part of this save, and its outward side effects run
@@ -713,7 +715,7 @@ module DataCycleCore
       end
 
       def upsert_content(name, item, options, single_locale = false)
-        item_id = item&.dig('datahash', 'id') || item&.dig('id')
+        item_id = embedded_item_id(item)
         template_name = name
         if template_name.is_a?(Array)
           specific_template_name = item&.dig('datahash', 'template_name').presence || item&.dig('template_name')
@@ -722,25 +724,28 @@ module DataCycleCore
           template_name = specific_template_name
         end
 
+        # content_type: an id here is one #assert_embedded_references! let through; the scope keeps
+        # the find from ever resolving anything but embedded content.
         upsert_item = if item_id.present?
-                        DataCycleCore::Thing.find_by(id: item_id) ||
+                        DataCycleCore::Thing.find_by(id: item_id, content_type: 'embedded') ||
                           DataCycleCore::Thing.new(id: item_id, template_name:)
                       else
                         DataCycleCore::Thing.new(template_name:)
                       end
-        # TODO: check if external_source_id is required
         upsert_item.external_source_id = external_source_id
         created = upsert_item.new_record?
         upsert_item.created_at = options.save_time if created
         upsert_item.save
 
         upsert_item.single_embedded_locale = single_embedded_locale? || single_locale
+        upsert_item.inherit_webhook_receivers(self)
         upsert_item.set_data_hash_with_translations(
           data_hash: item,
           current_user: options.current_user,
           save_time: options.save_time,
           prevent_history: true,
-          new_content: created
+          new_content: created,
+          invalidate_related_cache: options.invalidate_related_cache
         )
 
         upsert_item
@@ -769,12 +774,10 @@ module DataCycleCore
 
         return unless id.present? && asset_id.present?
 
-        DataCycleCore::AssetContent.find_or_create_by(
-          thing_id: id,
-          asset_id:,
-          asset_type:,
-          relation: relation_name
-        )
+        # find_or_create_by would retry the failed INSERT with find_by!, turning an asset another content
+        # holds (index_asset_contents_on_asset_id) into a RecordNotFound that names neither index nor asset.
+        link = { thing_id: id, asset_id:, asset_type:, relation: relation_name }
+        DataCycleCore::AssetContent.find_by(link) || DataCycleCore::AssetContent.create!(link)
       end
 
       def set_schedule(input_data, relation_name)

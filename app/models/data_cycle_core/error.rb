@@ -92,6 +92,19 @@ module DataCycleCore
       end
     end
 
+    # Raised by ExternalSystem#ensure_activated! when an import, download or export is started for a
+    # deactivated external system (Redmine #52097).
+    class ExternalSystemDeactivatedError < StandardError
+      attr_reader :external_system, :action
+
+      def initialize(external_system, action)
+        @external_system = external_system
+        @action = action
+
+        super("#{action} refused: external system #{external_system.name} (#{external_system.id}) is deactivated")
+      end
+    end
+
     class DeprecatedMethodError < StandardError
     end
 

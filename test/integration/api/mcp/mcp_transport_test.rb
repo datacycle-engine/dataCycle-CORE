@@ -93,6 +93,29 @@ module DataCycleCore
           Rails.application.config.hosts.delete('mcp.example.com')
         end
 
+        test 'a stale measurement a tool reads is refreshed after the response on both mounts' do
+          [nil, @endpoint.id].each do |endpoint_id|
+            call_tool('describe_endpoint', {}, token: @user.access_token, endpoint_id:)
+
+            travel(DataCycleCore::Mcp::Measurement::FRESH_TTL + 1.minute) do
+              callbacks = []
+              jsonrpc_post('tools/call', { 'name' => 'describe_endpoint', 'arguments' => {} }, token: @user.access_token, endpoint_id:, env: { 'rack.response_finished' => callbacks })
+
+              assert_response :success
+              assert_equal 'close', response.headers['Connection'], 'a client reusing the connection would wait for the refresh'
+
+              callbacks.reverse_each { |callback| callback.call({}, 200, {}, nil) }
+              jsonrpc_post('tools/call', { 'name' => 'describe_endpoint', 'arguments' => {} }, token: @user.access_token, endpoint_id:, env: { 'rack.response_finished' => (after_refresh = []) })
+
+              assert_equal after_refresh.size + 1, callbacks.size, 'the stale profile adds one callback to the one completing the executor'
+              assert_nil response.headers['Connection']
+            ensure
+              # One of them completes the request's executor, which otherwise stays open into the next test.
+              after_refresh&.reverse_each { |callback| callback.call({}, 200, {}, nil) }
+            end
+          end
+        end
+
         # subscriptions/listen is the one method the transport answers with an SSE stream instead of
         # a JSON body, and these controllers cannot serve one -- ActionController::API brings no
         # ActionController::Live, so render_mcp_transport_response raises on the streaming body.

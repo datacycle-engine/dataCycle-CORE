@@ -76,6 +76,9 @@ en:
       permission: Authorizations
       preview: Widget link
       oauth: OAuth
+      grafana_dashboards: Grafana dashboards
+      openwebui_chat: Chat interface (Open WebUI)
+      n8n_workflows: Workflows (n8n)
     actions:
       index: show (list)
       show: show
@@ -96,6 +99,7 @@ en:
       map: show as map
       user_dropdown: filter with main filter
       user_advanced: filter with advanced filters
+      filter: use as filter
       sortable: sort
       create: Create
       destroy: delete
@@ -152,6 +156,7 @@ en:
       remove_version_name: Remove version name
       show_admin_panel: Show admin panel
       show_raw_data: Show raw data
+      show_similarity_score: Show the score of similar images
       show_hidden_classifications: Show classifications assigned through hidden mappings
       switch_primary_external_system: Change primary external system
       demote_primary_external_system: Convert primary external system into external link
@@ -166,6 +171,7 @@ en:
       show_description: Show description
       update_description: Edit description
       authenticate_with: authenticate
+      work_as_owner: work as owner
     restrictions:
       additional_menu_link_by_keys: "Links: %{data}"
       advanced_filter_except_type: "Filter not: %{except}"
@@ -185,6 +191,7 @@ en:
       content_by_report_generator: Report" feature activated
       data_link_by_receiver: User of the recipient of the external link
       download_allowed_by_content_and_scope: "Context: %{scopes}"
+      object_browser_by_writable_data_links: valid external editing links are available
       roles_except: "Role: %{roles}"
       stored_filter_by_api_users: shared with user for API
       stored_filter_by_creator_and_api:
@@ -222,6 +229,7 @@ en:
       things_in_collections:
         - "Contents in %{collection_type}: %{collection_names_or_ids}"
       tree_label_by_visibility: "Visibility: %{visibilities}"
+      user_groups_within_own_permissions: "Permissions only if held through a user group of one's own: %{permissions}"
       users_by_email_domain: "E-mail domain: %{domain}"
       users_by_email: "E-mail address: %{email}"
       users_by_role: "Role: %{roles}"

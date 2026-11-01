@@ -68,30 +68,27 @@ module DataCycleCore
           return {} unless connection.table_exists?('searches')
 
           drop = enabled?
-          # database.yml sets statement_timeout as a session variable, so RESET would restore
-          # the server default (unlimited) rather than the configured 1min.
-          previous_timeout = connection.select_value('SHOW statement_timeout')
-          connection.execute('SET statement_timeout = 0;')
-          dropped_invalid = drop_invalid_legacy_indexes!(connection)
-          present = connection.indexes(:searches).map(&:name) - dropped_invalid
 
-          LEGACY_ONLY_INDEXES.filter_map { |name, definition|
-            quoted_name = connection.quote_table_name(name)
+          DataCycleCore::Common::SessionSettings.with(connection, statement_timeout: 0) do
+            dropped_invalid = drop_invalid_legacy_indexes!(connection)
+            present = connection.indexes(:searches).map(&:name) - dropped_invalid
 
-            if drop
-              next if present.exclude?(name)
+            LEGACY_ONLY_INDEXES.filter_map { |name, definition|
+              quoted_name = connection.quote_table_name(name)
 
-              connection.execute("DROP INDEX CONCURRENTLY IF EXISTS #{quoted_name};")
-              [name, :dropped]
-            else
-              next if present.include?(name)
+              if drop
+                next if present.exclude?(name)
 
-              connection.execute("CREATE INDEX CONCURRENTLY IF NOT EXISTS #{quoted_name} ON searches #{definition};")
-              [name, :created]
-            end
-          }.to_h
-        ensure
-          connection&.execute("SET statement_timeout = #{connection.quote(previous_timeout)};") if previous_timeout
+                connection.execute("DROP INDEX CONCURRENTLY IF EXISTS #{quoted_name};")
+                [name, :dropped]
+              else
+                next if present.include?(name)
+
+                connection.execute("CREATE INDEX CONCURRENTLY IF NOT EXISTS #{quoted_name} ON searches #{definition};")
+                [name, :created]
+              end
+            }.to_h
+          end
         end
 
         # An interrupted CREATE INDEX CONCURRENTLY leaves the index behind marked invalid: the

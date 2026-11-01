@@ -4,6 +4,8 @@ module DataCycleCore
   module Webdav
     module V1
       class ContentsController < ::DataCycleCore::Webdav::V1::WebdavBaseController
+        include DataCycleCore::AssetFileSending
+
         PUMA_MAX_TIMEOUT = 600
 
         after_action :log_activity, except: [:options]
@@ -70,7 +72,7 @@ module DataCycleCore
           headers['Display-Name'] = filename
 
           headers.delete 'X-Frame-Options'
-          send_file @asset_path, disposition: 'inline', filename:, type: @asset.content_type
+          send_asset_file @asset_path, type: @asset.content_type, filename:
         end
 
         def options

@@ -2,10 +2,9 @@
 
 module DataCycleCore
   module Mcp
-    # The response of the three renderer tools (statistics, timeseries, elevation_profile),
-    # normalised to a hash and thinned to MAX_POINTS. All three answer in the same shape --
-    # { 'data' => [...], 'meta' => {...} } from one json_build_object -- which is why one class
-    # serves them instead of a cap per tool.
+    # The response of the renderer tools (timeseries, elevation_profile), normalised to a hash and
+    # thinned to MAX_POINTS. Both answer in the same shape -- { 'data' => [...], 'meta' => {...} }
+    # from one json_build_object -- which is why one class serves them instead of a cap per tool.
     #
     # Thinned HERE and not in the renderers: those serve the REST API as well, where a client asks
     # for a format and reads the response as a stream or a file. A tool result instead lands in a

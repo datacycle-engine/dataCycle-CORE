@@ -11,6 +11,8 @@ module DataCycleCore
         end
 
         def before_save_data_hash(options)
+          add_aggregate_for_to_new_locale(options)
+
           super
 
           return unless options.new_content && DataCycleCore::Feature::Aggregate.aggregate?(self)
@@ -36,6 +38,24 @@ module DataCycleCore
               set_data_hash(data_hash: { aggregate_for: aggregate_for.map(&:id) })
             end
           end
+        end
+
+        private
+
+        # [#51679] A save adding a locale to an aggregate computes its properties there from
+        # aggregate_for, which no attribute of the locale feeds, and the inline pass skips a compute
+        # none of whose inputs the save carries: a partial write such as Mcp::ContentWriter#update
+        # would leave the locale without them, its slug included. Such a save gets the stored
+        # aggregate_for, as the create hands it to the missing locales in #after_save_data_hash.
+        #
+        # @param options [DataCycleCore::Content::DataHashOptions] options of the running save
+        # @return [void]
+        def add_aggregate_for_to_new_locale(options)
+          key = MasterData::Templates::AggregateTemplate::AGGREGATE_PROPERTY_NAME
+          return if options.new_content || !aggregate_type_aggregate? || options.data_hash.key?(key)
+          return unless available_locales.present? && available_locales.exclude?(I18n.locale)
+
+          options.data_hash[key] = aggregate_for.map(&:id)
         end
       end
     end

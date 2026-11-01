@@ -4,6 +4,8 @@ module DataCycleCore
   module Api
     module V4
       class UsersController < ::DataCycleCore::Api::V4::ContentsController
+        include DataCycleCore::UserGroupAssignmentGuard
+
         before_action :prepare_url_parameters
         before_action :init_user_api_feature, except: :index
         helper 'data_cycle_core/email'
@@ -27,10 +29,23 @@ module DataCycleCore
           render json: @user.as_user_api_json.deep_transform_keys { |k| k.camelize(:lower) }
         end
 
+        # Finds the account holding an address among the users the caller may show: an address
+        # outside them reads as unknown, so the search reveals no account the caller could not
+        # already open by id.
+        def search
+          email = params[:email].to_s.strip.downcase
+          return render_api_error(:bad_request, 'email is required') if email.blank?
+
+          @users = DataCycleCore::User.accessible_by(current_ability, :show).where(email:)
+          @users.each { |user| user.user_api_feature = @user_api_feature }
+
+          render json: @users.map(&:as_user_api_json)
+        end
+
         def create
           authorize! :create_user, current_user
 
-          @user = DataCycleCore::User.new(user_params.merge(creator: current_user))
+          @user = DataCycleCore::User.new(sign_up_params.merge(creator: current_user))
           @user.user_api_feature = @user_api_feature
           @user.user_api_feature.user = @user
           @user.role = @user.user_api_feature.allowed_role!(role_params[:rank])
@@ -51,6 +66,7 @@ module DataCycleCore
 
         def update
           authorize! :update, current_user
+          authorize_user_group_assignment!(current_user, user_params)
 
           assign_user_api_attributes(current_user)
 
@@ -71,6 +87,7 @@ module DataCycleCore
         def update_by_id
           @user = DataCycleCore::User.find(params[:id])
           authorize! :update, @user
+          authorize_user_group_assignment!(@user, user_params)
 
           assign_user_api_attributes(@user)
 
@@ -163,6 +180,10 @@ module DataCycleCore
 
         def user_params
           @user_api_feature.parsed_user_params(params)
+        end
+
+        def sign_up_params
+          DataCycleCore::Feature::UserRegistration.restrict_to_offered_user_groups(user_params)
         end
 
         # additional_attributes is merged rather than assigned, so a request that sends only some

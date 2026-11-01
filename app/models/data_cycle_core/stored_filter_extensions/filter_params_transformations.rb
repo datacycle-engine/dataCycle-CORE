@@ -18,8 +18,7 @@ module DataCycleCore
       end
 
       def apply_single_filter!(filter)
-        t = filter['t'].dup
-        t.prepend(DataCycleCore::Type::StoredFilter::Parameters::FILTER_PREFIX[filter['m']].to_s)
+        t = DataCycleCore::Type::StoredFilter::Parameters.query_method(filter)
 
         return apply_union_filter!(filter['v']) if t == 'union'
 
@@ -34,11 +33,13 @@ module DataCycleCore
                      end
       end
 
+      # Each branch admits the embedded contents the outer query admits: a branch without them would
+      # strip every embedded from the union, even from the object browser of an embedded attribute.
       def apply_union_filter!(filters)
         all_filters = []
 
-        filters.each do |filter|
-          union_sf = DataCycleCore::StoredFilter.new(language:)
+        DataCycleCore::Type::StoredFilter::Parameters.union_branches(filters).each do |filter|
+          union_sf = DataCycleCore::StoredFilter.new(language:, include_embedded:)
           union_sf.parameters = Array.wrap(filter)
 
           all_filters += [union_sf.cached(cached_result).apply_nested]

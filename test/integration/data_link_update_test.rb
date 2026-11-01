@@ -99,9 +99,10 @@ module DataCycleCore
 
       assert_redirected_to unauthorized_exception_path
 
+      sign_in(@data_link.receiver)
       get get_text_file_data_link_path(@data_link)
 
-      assert_redirected_to unauthorized_exception_path
+      assert_redirected_to user_path(@data_link.receiver)
     end
 
     test 'unlock external link' do
@@ -120,8 +121,26 @@ module DataCycleCore
 
       get data_link_path(@data_link)
 
-      assert_redirected_to edit_thing_path(@content)
+      assert_redirected_to new_user_session_path
 
+      sign_in(@data_link.receiver)
+      get get_text_file_data_link_path(@data_link)
+
+      assert_response :success
+    end
+
+    test 'a link serves its text file only to its signed-in receiver, not even to its creator' do
+      get get_text_file_data_link_path(@data_link)
+
+      assert_redirected_to root_path
+      assert_predicate flash[:alert], :present?
+
+      logout
+      get get_text_file_data_link_path(@data_link)
+
+      assert_redirected_to new_user_session_path
+
+      sign_in(@data_link.receiver)
       get get_text_file_data_link_path(@data_link)
 
       assert_response :success

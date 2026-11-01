@@ -84,7 +84,7 @@ module DataCycleCore
         return rel unless concept_contents.loaded?
 
         # the association autosaves, so a loaded target may hold rows a classification setter marked
-        # for destruction (Attributes::ClassificationAttributes) - gone on save, so not part of the value
+        # for destruction (Attributes::JoinRows) - gone on save, so not part of the value
         rows = concept_contents.select { |cc| cc.relation == relation_name && !cc.marked_for_destruction? }
 
         # only a preload (concept_contents: :concept) has the concepts at hand;
@@ -133,19 +133,27 @@ module DataCycleCore
         rel
       end
 
+      # The collections of a collection property, ordered by order_a.
+      #
+      # Answered from memory only for a preload (content_collection_links: :collection) that holds
+      # rows for this property. Rows the setter loaded on its own carry no collection, and reading
+      # them would be one query per row; an empty target may predate another instance's write.
+      # The association autosaves, so rows marked for destruction (Attributes::JoinRows)
+      # are left out: the next save deletes them.
+      #
+      # @param property_name [String] Collection property name.
+      # @return [ActiveRecord::Relation<DataCycleCore::Collection>] The linked collections.
       def load_collections(property_name)
         rel = DataCycleCore::Collection.includes(:content_collection_links)
           .where(content_collection_links: { thing_id: id, relation: property_name })
           .order(order_a: :asc)
 
-        if content_collection_links.loaded?
-          loaded_records = content_collection_links.select { |ccl| ccl.relation == property_name }
-            .sort_by(&:order_a)
-            .filter_map(&:collection)
-          rel.tap { |r| r.send(:load_records, loaded_records) }
-        end
+        return rel unless content_collection_links.loaded?
 
-        rel
+        rows = content_collection_links.select { |ccl| ccl.relation == property_name && !ccl.marked_for_destruction? }
+        return rel if rows.empty? || !rows.all? { |ccl| ccl.association(:collection).loaded? }
+
+        rel.tap { |r| r.send(:load_records, rows.sort_by { |ccl| ccl.order_a || Float::INFINITY }.filter_map(&:collection)) }
       end
 
       def filter_contents(contents, filter)

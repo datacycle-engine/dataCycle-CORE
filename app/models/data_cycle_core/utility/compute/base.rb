@@ -4,8 +4,25 @@ module DataCycleCore
   module Utility
     module Compute
       module Base
+        # [#51679] One pass computing its keys into one data hash: the inline pass of
+        # Extensions::ComputedValue#check_update_computed, the compute.after_save recompute, an
+        # UpdateAsyncComputedPropertiesJob, a recompute through
+        # Extensions::ComputedValue#update_computed_values_for_locale. See #load_missing_values.
+        Pass = Data.define(:computed_keys, :data_hash, :force) do
+          # @param key [String] a property the reading compute has no value for
+          # @param content [DataCycleCore::Thing] the content the pass computes
+          # @return [Boolean] whether the pass recomputes the property or one of the inputs it reads
+          def recomputes?(key, content)
+            computed_keys.include?(key) || content.flat_computed_parameters(key).intersect?(computed_keys)
+          end
+        end
+        private_constant :Pass
+
         class << self
-          def compute_values(key, data_hash, content, current_user = nil, force = false)
+          # @param force [Boolean] whether to compute key although none of its inputs is part of
+          #   data_hash - every pass but the inline one of an update does
+          # @param computed_keys [Array<String>] all keys of the pass computing key into data_hash
+          def compute_values(key, data_hash, content, current_user = nil, force = false, computed_keys = [key])
             return if data_hash.key?(key)
 
             properties = content.properties_for(key)&.with_indifferent_access
@@ -16,7 +33,7 @@ module DataCycleCore
             computed_parameters = parameter_keys(content, properties)
             computed_value_hash = data_hash.dc_deep_dup
 
-            return if skip_compute_value?(key, computed_value_hash, content, computed_parameters, false, current_user, force)
+            return if skip_compute_value?(key, computed_value_hash, content, computed_parameters, Pass.new(computed_keys:, data_hash:, force:), current_user)
 
             method_name = DataCycleCore::ModuleService
               .load_module(properties.dig('compute', 'module').classify, 'Utility::Compute')
@@ -35,11 +52,14 @@ module DataCycleCore
             data_hash[key] = content.attribute_to_h(key) if DataCycleCore::DataHashService.blank?(data_hash[key]) && properties.dig('compute', 'fallback').to_s != 'false'
           end
 
+          # The attributes a compute is handed. The import already prunes the list to the template's
+          # attributes (MasterData::Templates::ComputeParameters), but a template imported before that
+          # keeps naming the ones it lacks until its project reimports, and Content#attribute_to_h
+          # raises for those.
+          #
+          # @return [Array<String>] attribute names
           def parameter_keys(content, properties)
-            Array.wrap(properties&.dig('compute', 'parameters'))
-              .map { |p| p.split('.').first }
-              .uniq
-              .intersection(content.property_names)
+            DataCycleCore::MasterData::Templates::ComputeParameters.attribute_names(properties).intersection(content.property_names)
           end
 
           def conditions_satisfied?(content, properties, current_user)
@@ -74,74 +94,42 @@ module DataCycleCore
             send(definition['method'], value, expected_value)
           end
 
+          # [#51679] A parameter the running pass recomputes - one of its keys, or one reading such a
+          # key - is computed now, into the pass's own data hash. The pass runs in the JSONB key order
+          # of the template, shorter keys first, so copyright_notice reads copyright_notice_computed
+          # before the pass reached it; from the pass's data hash the pass then takes it rather than
+          # computing it a second time.
+          #
+          # Everything else is read from the record, because this save does not change it: the inline
+          # pass of an update selects what depends on its diff, a create selects every key, and the
+          # compute.after_save pass and the UpdateAsyncComputedPropertiesJob find the inline values
+          # stored. That includes a key the pass declines to compute: a :condition: forbidding it,
+          # which lets contributor_generated drop the agent of a description_generated an editorial
+          # description replaced, or none of its inputs in the data of a save adding a locale.
+          #
           # @param missing_keys [Array<String>] parameters of a compute that carry no value yet
-          # @param computed_key [String] the compute those parameters belong to
-          def load_missing_values(missing_keys, content, datahash, current_user, computed_key)
+          # @param computed_value_hash [Hash] the reading compute's copy of the pass's data hash
+          # @param pass [Pass] the pass the reading compute runs in
+          def load_missing_values(missing_keys, content, computed_value_hash, current_user, pass)
             missing_keys.each do |missing_key|
-              if computed_by_this_pass?(content, missing_key, computed_key)
-                compute_values(missing_key, datahash, content, current_user, true)
-                datahash[missing_key] = content.attribute_to_h(missing_key) if !datahash.key?(missing_key) && condition_blocked?(content, missing_key, current_user)
-              else
-                datahash[missing_key] = content.attribute_to_h(missing_key)
-              end
+              compute_values(missing_key, pass.data_hash, content, current_user, pass.force, pass.computed_keys) if pass.recomputes?(missing_key, content)
+              computed_value_hash[missing_key] = pass.data_hash.fetch(missing_key) { content.attribute_to_h(missing_key) }
             end
           end
 
-          # Which pass is running is read off the compute that is running: a parameter sharing its
-          # ComputeDeferral is computed by the same pass, and nothing else has stored it yet. On a
-          # create nothing is stored at all, so an inline compute reading another inline one has to
-          # run it, and the async job reading a second async property likewise.
+          # A pass that does not force it - the inline pass of an update - skips a compute none of
+          # whose inputs is part of its data hash.
           #
-          # From a later pass it is waste and a second answer. DataHash#set_data_hash has stored
-          # the inline values before the compute.after_save pass runs and before the
-          # UpdateAsyncComputedPropertiesJob is enqueued, so the record already carries what the
-          # parameter is worth; recomputing it asks a producer reached over the network - the
-          # vision service behind a _generated companion - for an answer that is then dropped with
-          # the computed_value_hash dup #compute_values nests it in, and the value the reading
-          # compute stores is derived from an answer no attribute of the record ever holds.
-          #
-          # @return [Boolean] whether missing_key still has to be computed rather than read
-          def computed_by_this_pass?(content, missing_key, computed_key)
-            return false unless content.computed_property_names.include?(missing_key)
+          # @return [Boolean] whether the compute is skipped
+          def skip_compute_value?(key, computed_value_hash, content, computed_parameters, pass, current_user)
+            missing_keys = computed_parameters.difference(computed_value_hash.keys)
 
-            deferral_of(content, missing_key) == deferral_of(content, computed_key)
-          end
+            return false if missing_keys.empty?
+            return true if !pass.force && !computed_value_hash.keys.intersect?(content.flat_computed_parameters(key, computed_value_hash, true))
 
-          # @return [String, nil] the ComputeDeferral of a property of this content
-          def deferral_of(content, key)
-            DataCycleCore::MasterData::Templates::ComputeDeferral.of(content.properties_for(key))
-          end
+            load_missing_values(missing_keys, content, computed_value_hash, current_user, pass)
 
-          # A nested compute that declined because of its own :condition: still owes the depending
-          # compute a value, and the one it has is what it stored the last time the condition did
-          # hold: that is what lets 'contributor_generated' recompute and drop the AI agent of a
-          # 'description_generated' an editorial description has replaced.
-          #
-          # Only that case. A nested compute #skip_compute_value? itself declined - because its own
-          # parameters could not be resolved - leaves the key missing, so the recursion below
-          # reports it and the depending compute is skipped rather than run against a stale value.
-          #
-          # @return [Boolean] true for a computed key whose :condition: forbids computing it now
-          def condition_blocked?(content, key, current_user = nil)
-            properties = content.properties_for(key)&.with_indifferent_access
-
-            return false unless properties&.key?('compute')
-
-            !conditions_satisfied?(content, properties, current_user)
-          end
-
-          def skip_compute_value?(key, datahash, content, computed_parameters, checked = false, current_user = nil, force = false)
-            return false if computed_parameters.blank?
-
-            missing_keys = computed_parameters.difference(datahash.slice(*computed_parameters).keys)
-
-            return false if missing_keys.blank?
-            return true if checked && missing_keys.present?
-            return true if !force && !datahash.keys.intersect?(content.flat_computed_parameters(key, datahash, true))
-
-            load_missing_values(missing_keys, content, datahash, current_user, key)
-
-            skip_compute_value?(key, datahash, content, computed_parameters, true, current_user)
+            false
           end
 
           def equals?(value_a, value_b)

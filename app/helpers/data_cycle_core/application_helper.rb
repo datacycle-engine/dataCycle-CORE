@@ -41,6 +41,9 @@ module DataCycleCore
       capture do
         flash.each do |key, value|
           alert_class = DEFAULT_KEY_MATCHING[key.to_sym]
+          # flash also hands data to the next page, e.g. the secret doorkeeper passes to applications#show
+          next if alert_class.nil?
+
           concat alert_box(value, alert_class, true)
         end
       end

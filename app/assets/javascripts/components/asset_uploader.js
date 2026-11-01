@@ -1,7 +1,7 @@
-import cloneDeep from "lodash/cloneDeep";
-import CalloutHelpers from "../helpers/callout_helpers";
 import DomElementHelpers from "../helpers/dom_element_helpers";
+import { uploadReadiness } from "../helpers/upload_readiness";
 import AssetFile from "./asset_uploader/asset_file";
+import BulkSave from "./asset_uploader/bulk_save";
 
 class AssetUploader {
 	constructor(reveal) {
@@ -29,14 +29,13 @@ class AssetUploader {
 		this.globalFieldValues = [];
 		this.ajaxRequests = [];
 		this.autocompleteRequests = {};
-		this.bulkCreateChannel;
 		this.files = [];
-		this.saving = false;
 		this.createAssetsRequest;
 		this.eventHandlers = {
 			pageLeave: this.pageLeaveHandler.bind(this),
 		};
 		this.renderQueue = [];
+		this.bulkSave = new BulkSave(this);
 		this.init();
 	}
 	init() {
@@ -54,9 +53,9 @@ class AssetUploader {
 		);
 
 		if (this.contentUploader)
-			this.createButton.on("click", this.createAssets.bind(this));
+			this.createButton.on("click", (event) => this.bulkSave.start(event));
 
-		this.initActionCable();
+		this.bulkSave.subscribe();
 	}
 	pageLeaveHandler(e) {
 		e.preventDefault();
@@ -71,6 +70,9 @@ class AssetUploader {
 
 		this.files = this.files.filter((f) => f.id !== target.data("id"));
 		this.updateCreateButton();
+
+		if (!this.files.length && !this.bulkSave.saving)
+			this.bulkSave.finishDialog();
 	}
 	importAssetIds(event, data) {
 		event.preventDefault();
@@ -125,71 +127,6 @@ class AssetUploader {
 		this.contentUploaderField.trigger("dc:upload:filesChanged");
 		$(".asset-selector-reveal:visible").trigger("open.zf.reveal");
 	}
-	async initActionCable() {
-		const cable = await DataCycle.cable;
-		this.bulkCreateChannel = cable.subscriptions.create(
-			{
-				channel: "DataCycleCore::BulkCreateChannel",
-				overlay_id: this.overlayId,
-			},
-			{
-				received: (data) => {
-					if (data.progress && this.saving) this.advanceProgress(data);
-					else if (data.content_ids) this.finishProgress(data);
-				},
-			},
-		);
-	}
-	advanceProgress(data) {
-		this.updateProgressBar(Math.round((data.progress * 100) / data.items));
-
-		if (data.error && data.field_id) {
-			const file = this.fileByFieldId(data.field_id);
-			file._renderError(data.error);
-			file.fileField.removeClass("creating");
-		} else if (!data.error && data.field_id) this.removeFiles(data.field_id);
-	}
-	async finishProgress(data) {
-		if (data.created) this.reset(data.content_ids.map((i) => i.field_id));
-		else this.removeFiles(data.content_ids.map((i) => i.field_id));
-
-		if (data.created) {
-			try {
-				const text = await I18n.t("controllers.success.bulk_created", {
-					count: data.content_ids?.length || 0,
-				});
-				CalloutHelpers.show(text, "success");
-			} catch (e) {
-				console.error(e);
-			}
-		}
-
-		if (
-			this.contentUploaderField
-				.closest(".reveal.new-content-reveal")
-				.hasClass("in-object-browser") &&
-			this.contentUploaderField.length
-		) {
-			this.contentUploaderField
-				.closest("form.validation-form")
-				.trigger("dc:form:setContentIds", {
-					contentIds: data.content_ids.map((i) => i.id),
-				});
-
-			if (data.created) this.reveal.foundation("close");
-		} else if (data.redirect_path) {
-			window.location.href = data.redirect_path;
-		}
-
-		if (!data.created && data.error) {
-			this.resetProgress(data.error);
-		}
-	}
-	resetProgress(error) {
-		CalloutHelpers.show(error, "alert");
-		this.updateProgressBar(0);
-		this.updateCreateButton(error);
-	}
 	fileByFieldId(id) {
 		return this.files.find((f) => f.id === id);
 	}
@@ -206,92 +143,6 @@ class AssetUploader {
 
 		this.files = this.files.filter((f) => !idArray.includes(f.id));
 	}
-	createAssets(event) {
-		event.preventDefault();
-		this.saving = true;
-
-		if (this.contentUploader && !this.createButton.prop("disabled"))
-			DataCycle.disableElement(this.createButton);
-		if (!this.files.length) return;
-
-		const formData = new FormData();
-		if (this.globalFieldValues)
-			for (const data of this.globalFieldValues)
-				formData.append(data.name, data.value);
-
-		formData.append("overlay_id", this.overlayId);
-
-		if (!formData.has("template") && this.templateName)
-			formData.append("template", this.templateName);
-
-		this.files[0]?.fileField
-			?.get(0)
-			?.scrollIntoView({ behavior: "smooth", block: "start" });
-
-		this.files.forEach((file, i) => {
-			file.fileField.addClass("creating");
-
-			const attributeValues = cloneDeep(file.attributeFieldValues) || [];
-			attributeValues.push({
-				name: `thing[datahash][${this.assetKey}]`,
-				value: file.assetId(),
-			});
-			attributeValues.push({
-				name: "thing[uploader_field_id]",
-				value: file.id,
-			});
-			for (const a of attributeValues) {
-				a.name = `${a.name.slice(0, 5)}[${i}]${a.name.slice(5)}`;
-			}
-
-			if (attributeValues)
-				for (const data of attributeValues)
-					formData.append(data.name, data.value);
-		});
-
-		$(window).off("beforeunload", this.eventHandlers.pageLeave);
-
-		this.createButtonIcon.attr("class", "fa fa-spinner fa-spin");
-
-		DataCycle.httpRequest(
-			"/things/bulk_create",
-			{
-				method: "POST",
-				body: formData,
-			},
-			0,
-		).catch((e) => {
-			this.createButtonIcon.attr("class", "fa fa-exclamation-triangle");
-			if (e.status >= 400) console.error(e.statusText);
-		});
-	}
-	async reset(ids = null) {
-		if (ids) {
-			this.removeFiles(ids);
-
-			if (this.files.length) {
-				const error = await I18n.translate(
-					"frontend.upload.error_saving_content",
-				);
-				for (const f of this.files) f._renderError(error);
-			}
-		} else {
-			this.uploadForm.find(".file-for-upload").remove();
-			this.files = [];
-		}
-
-		this.saving = false;
-		this.updateProgressBar(0);
-		this.updateCreateButton();
-	}
-	updateProgressBar(progress) {
-		const p = progress || 0;
-
-		this.createButton.find(".progress-value").text(p > 0 ? `${p}%` : "");
-		this.createButton
-			.find(".progress-bar > .progress-filled")
-			.css("width", `${p}%`);
-	}
 	enableButtons() {
 		this.uploadForm.find(".upload-file").attr("disabled", false);
 		this.ajaxRequests = [];
@@ -303,7 +154,7 @@ class AssetUploader {
 		);
 	}
 	validateFiles(fileList = undefined) {
-		if (this.saving) return;
+		if (this.bulkSave.saving) return;
 		if (!fileList?.length) return;
 
 		for (const file of fileList) {
@@ -328,13 +179,16 @@ class AssetUploader {
 		this.renderQueue.push(file);
 	}
 	async renderFiles() {
-		for (const file of this.renderQueue) {
-			await file.renderFile();
-			this.files.push(file);
-			this.startNextFileUpload();
+		try {
+			for (const file of this.renderQueue) {
+				await file.renderFile();
+				this.files.push(file);
+				this.startNextFileUpload();
+			}
+		} finally {
+			this.renderQueue.length = 0;
+			this.updateCreateButton();
 		}
-
-		this.renderQueue.length = 0;
 	}
 	startNextFileUpload() {
 		if (this.files.filter((f) => f.uploading).length >= 20) return;
@@ -347,21 +201,40 @@ class AssetUploader {
 
 		nextFile._uploadFile();
 	}
+	/**
+	 * Enables the save button once a file is ready and none is still on its way: a file being
+	 * rendered, uploaded or validated would otherwise be left out just before it is ready. Files
+	 * with incomplete metadata do not hold it back (#52687); the tooltip counts them.
+	 *
+	 * @param error [String, null] shown in the tooltip instead, e.g. why a save failed
+	 */
 	async updateCreateButton(error = null) {
+		if (this.bulkSave.saving) return;
+
+		const { ready, pending, incomplete } = uploadReadiness(this.files);
+		const saveable =
+			ready.length > 0 && !pending.length && !this.renderQueue.length;
 		let e = error;
 
-		if (
-			this.files.length &&
-			!this.files.filter((f) => !(f.attributeFieldsValidated && f.uploaded))
-				.length
-		) {
-			this.createButtonIcon.attr("class", "fa fa-check");
-			DataCycle.enableElement(this.createButton);
-		} else {
-			this.createButtonIcon.attr("class", "fa fa-exclamation-triangle");
-			DataCycle.disableElement(this.createButton);
-			if (!e) e = await I18n.translate("frontend.upload.missing_metadata");
-		}
+		this.createButtonIcon.attr(
+			"class",
+			saveable && ready.length === this.files.length
+				? "fa fa-check"
+				: "fa fa-exclamation-triangle",
+		);
+
+		if (saveable) DataCycle.enableElement(this.createButton);
+		else DataCycle.disableElement(this.createButton);
+
+		if (!e && (pending.length || this.renderQueue.length))
+			e = await I18n.translate("frontend.upload.running");
+		else if (!e && incomplete.length)
+			e = await I18n.translate("frontend.upload.incomplete_files", {
+				count: incomplete.length,
+				total: this.files.length,
+			});
+		else if (!e && !saveable)
+			e = await I18n.translate("frontend.upload.missing_metadata");
 
 		if (e)
 			this.createButton.attr(

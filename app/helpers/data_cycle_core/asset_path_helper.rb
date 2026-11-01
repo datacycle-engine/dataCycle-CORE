@@ -105,7 +105,7 @@ module DataCycleCore
       asset_path
     end
 
-    # Entrypoints/assets shipped by the gem live outside the host Vite root, so
+    # Entrypoints/assets shipped by a gem live outside the host Vite root, so
     # Vite keys them in the manifest by their relative source path
     # (`../../vendor/gems/data-cycle-core/...`). ViteRuby can only resolve that
     # when handed the path relative to the project root (leading slash), which
@@ -114,12 +114,28 @@ module DataCycleCore
     # when the asset is not present under the host Vite root / manifest.
     def dc_vite_entry_name(asset_path)
       if ViteRuby.instance.dev_server_running?
-        return "/vendor/gems/data-cycle-core/app/assets/#{asset_path}" unless File.file?(ViteRuby.config.vite_root_dir.join(asset_path))
+        return dc_vite_gem_entry_name(asset_path) unless File.file?(ViteRuby.config.vite_root_dir.join(asset_path))
       elsif vite_manifest.send(:lookup, asset_path)&.dig('file').blank?
-        return "/vendor/gems/data-cycle-core/app/assets/#{asset_path}"
+        return dc_vite_gem_entry_name(asset_path)
       end
 
       asset_path
+    end
+
+    # Lets a datacycle-* gem ship its own images next to core's. A build only contains them
+    # through the `vendor/gems/datacycle-*/app/assets/images` entry in config/vite.json.
+    # Any other gem asset falls back to core, so dev does not serve what a build lacks.
+    def dc_vite_gem_entry_name(asset_path)
+      assets_dirs = asset_path.start_with?('images/') ? dc_vite_gem_assets_dirs : []
+      assets_dir = assets_dirs.find { |dir| File.file?(File.join(ViteRuby.config.root, dir, asset_path)) }
+
+      "/#{assets_dir || 'vendor/gems/data-cycle-core/app/assets'}/#{asset_path}"
+    end
+
+    # Memoized, since the glob reads vendor/gems. The view behind LocalizationService.view_helpers
+    # lives as long as the process, so it misses an app/assets folder added to a gem at runtime.
+    def dc_vite_gem_assets_dirs
+      @dc_vite_gem_assets_dirs ||= Dir.glob('vendor/gems/datacycle-*/app/assets', base: ViteRuby.config.root)
     end
   end
 end

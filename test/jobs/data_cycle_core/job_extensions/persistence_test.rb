@@ -30,6 +30,10 @@ module DataCycleCore
         create_queue_row(@job, key:, arguments:)
       end
 
+      def create_claimed_job
+        claim_queue_row(create_ready_job)
+      end
+
       test 'extend_concurrency_lock refreshes the held semaphore even without a blocked duplicate' do
         # the running job holds the semaphore and has no blocked execution
         semaphore = SolidQueue::Semaphore.create!(key: @key, value: 0, expires_at: 1.hour.ago)
@@ -127,15 +131,56 @@ module DataCycleCore
         assert_equal job.serialize['arguments'], serialized
       end
 
-      test 'duplicate_waiting? leaves the waiting slot free and closes it once it is taken' do
-        ready = create_ready_job
+      test 'duplicate_waiting? leaves the waiting slot behind a running job free and closes it once it is taken' do
+        create_claimed_job
 
-        assert_predicate ready, :ready?
         assert_not @job.duplicate_waiting?
 
         create_blocked_job(expires_at: 1.hour.from_now)
 
         assert_predicate @job, :duplicate_waiting?
+      end
+
+      # it reads what it works on once claimed, so an identical one would only repeat it (#52182)
+      test 'duplicate_waiting? sees an identical job that is ready' do
+        ready = create_ready_job
+
+        assert_predicate ready, :ready?
+        assert_predicate @job, :duplicate_waiting?
+      end
+
+      # claimed before the enqueueing transaction commits, it would miss what that transaction wrote;
+      # SolidQueue::ReadyExecution.claim selects with FOR UPDATE SKIP LOCKED and passes over it
+      test 'duplicate_waiting? holds the identical ready job back from the workers until the enqueueing transaction ends' do
+        create_ready_job
+
+        assert_queries_match(/FROM "solid_queue_ready_executions" .+ FOR UPDATE SKIP LOCKED/) do
+          assert_predicate @job, :duplicate_waiting?
+        end
+      end
+
+      # SolidQueue::BlockedExecution.release_one passes over a locked row, so one held back would stay
+      # blocked until its concurrency lock expires
+      test 'duplicate_waiting? leaves the waiting slot free beside an identical job that is blocked alone' do
+        create_blocked_job(expires_at: 1.hour.from_now)
+
+        assert_not @job.duplicate_waiting?
+      end
+
+      test 'duplicate_waiting? leaves the waiting slot free beside a job with other arguments' do
+        create_ready_job
+
+        other = DataCycleCore::ImportJob.new(@uuid, 'full')
+
+        assert_equal @key, other.concurrency_key
+        assert_not other.duplicate_waiting?
+      end
+
+      # deferred on purpose: a due job dropped in its favour would be deferred with it
+      test 'duplicate_waiting? leaves the waiting slot free beside an identical job scheduled for later' do
+        SolidQueue::Job.create!(queue_name: @job.queue_name, class_name: @job.class.name, arguments: @job.serialize, concurrency_key: @key, scheduled_at: 1.hour.from_now)
+
+        assert_not @job.duplicate_waiting?
       end
 
       # The backlog case: SolidQueue stamps a blocked execution with concurrency_duration.from_now,
@@ -149,7 +194,7 @@ module DataCycleCore
       end
 
       test 'duplicate_waiting? ignores finished and permanently failed jobs' do
-        create_ready_job
+        create_claimed_job
         create_queue_row(@job).update!(finished_at: Time.current)
         create_queue_row(@job).failed_with(StandardError.new('boom'))
 
@@ -157,7 +202,7 @@ module DataCycleCore
       end
 
       test 'duplicate_waiting? ignores the job asking about itself' do
-        create_ready_job
+        create_claimed_job
         @job.provider_job_id = create_queue_row(@job).id
 
         assert_not @job.duplicate_waiting?
@@ -167,10 +212,11 @@ module DataCycleCore
         assert_not keyless_job.duplicate_waiting?
       end
 
-      test 'duplicate_pending? sees the ready job holding the lock, which duplicate_waiting? tolerates' do
-        create_ready_job
+      test 'duplicate_pending? sees the running job holding the lock, which duplicate_waiting? tolerates' do
+        create_claimed_job
 
         assert_predicate @job, :duplicate_pending?
+        assert_not @job.duplicate_waiting?
       end
 
       test 'duplicate_pending? ignores arguments, unlike duplicate_queued_with_args?' do

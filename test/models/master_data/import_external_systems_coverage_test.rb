@@ -80,6 +80,48 @@ module DataCycleCore
       end
     end
 
+    test 'import_all clears the credentials of every system once all configs pass' do
+      existing = DataCycleCore::ExternalSystem.create!(name: 'Cov Credentials System', identifier: 'cov_credentials_system', credentials: { 'token' => 'secret' })
+
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, 'valid.yml'), { 'name' => 'Cov Valid System', 'identifier' => 'cov_valid_system' }.to_yaml)
+
+        assert_empty subject.import_all(paths: Pathname.new(dir))
+      end
+
+      assert_nil existing.reload.credentials
+    end
+
+    test 'import_all saves nothing and keeps every credential while a config fails its contract' do
+      existing = DataCycleCore::ExternalSystem.create!(name: 'Cov Credentials System', identifier: 'cov_credentials_system', credentials: { 'token' => 'secret' })
+
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, 'valid.yml'), { 'name' => 'Cov Valid System', 'identifier' => 'cov_valid_system' }.to_yaml)
+        File.write(File.join(dir, 'invalid.yml'), { 'identifier' => 'cov_invalid_system' }.to_yaml)
+
+        assert_not_empty subject.import_all(paths: Pathname.new(dir))
+      end
+
+      assert_equal({ 'token' => 'secret' }, existing.reload.credentials)
+      assert_not DataCycleCore::ExternalSystem.exists?(identifier: 'cov_valid_system')
+    end
+
+    test 'import_all in development clears every credential and saves nothing while a config fails its contract' do
+      existing = DataCycleCore::ExternalSystem.create!(name: 'Cov Credentials System', identifier: 'cov_credentials_system', credentials: { 'token' => 'secret' })
+
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, 'valid.yml'), { 'name' => 'Cov Valid System', 'identifier' => 'cov_valid_system' }.to_yaml)
+        File.write(File.join(dir, 'invalid.yml'), { 'identifier' => 'cov_invalid_system' }.to_yaml)
+
+        Rails.stub(:env, ActiveSupport::EnvironmentInquirer.new('development')) do
+          assert_not_empty subject.import_all(paths: Pathname.new(dir))
+        end
+      end
+
+      assert_nil existing.reload.credentials
+      assert_not DataCycleCore::ExternalSystem.exists?(identifier: 'cov_valid_system')
+    end
+
     # --- embedded validation contracts ------------------------------------------------
 
     test 'ExternalSystemHeaderContract validates the shape of config.transformations' do
@@ -96,6 +138,78 @@ module DataCycleCore
       assert(messages.any? { |m| m.include?('type must be a non-empty string') })
       assert(messages.any? { |m| m.include?('property must be a non-empty string') })
       assert(messages.any? { |m| m.include?('values must be an array') })
+    end
+
+    test 'ExternalSystemHeaderContract only accepts ISO 8601 error_notification durations' do
+      errors_for = lambda do |error_notification|
+        subject::ExternalSystemHeaderContract.new.call({ name: 'X', identifier: 'x', default_options: { error_notification: } }).errors.to_h.dig(:default_options, :error_notification)
+      end
+
+      assert_nil(errors_for.call({ grace_period: 'P2D', repeat_interval: 'P7D' }))
+      assert_equal([:grace_period, :repeat_interval], errors_for.call({ grace_period: '2 days', repeat_interval: '7 days' })&.keys&.sort)
+
+      per_type = { download: { error_notification: { grace_period: 'P2D', repeat_interval: '7 days' } } }
+      errors = subject::ExternalSystemHeaderContract.new.call({ name: 'X', identifier: 'x', default_options: per_type }).errors.to_h
+
+      assert_equal([:repeat_interval], errors.dig(:default_options, :download, :error_notification)&.keys)
+    end
+
+    test 'ExternalSystemHeaderContract requires a grace_period on every error_notification level' do
+      errors_for = lambda do |default_options|
+        subject::ExternalSystemHeaderContract.new.call({ name: 'X', identifier: 'x', default_options: }).errors.to_h[:default_options]
+      end
+
+      types = [:import, :download]
+      [nil, ''].each do |grace_period|
+        notification = { emails: ['ops@example.com'], grace_period: }.compact
+
+        assert_equal([:grace_period], errors_for.call({ error_notification: notification })[:error_notification]&.keys)
+        types.each do |type|
+          assert_equal([:grace_period], errors_for.call({ type => { error_notification: notification } }).dig(type, :error_notification)&.keys)
+        end
+      end
+
+      assert_nil(errors_for.call({ error_notification: { grace_period: 'P1D' } }))
+      # error_notification itself stays optional: a system without notifications needs no grace_period
+      assert_nil(errors_for.call({ locales: ['de'] }))
+      assert_nil(subject::ExternalSystemHeaderContract.new.call({ name: 'X', identifier: 'x' }).errors.to_h[:default_options])
+    end
+
+    test 'ExternalSystemHeaderContract requires a repeat_interval on the download notification of a webhook system' do
+      webhook = { api_strategy: 'DataCycleCore::Generic::Common::LoggingWebhook' }
+      errors_for = lambda do |default_options, config = webhook|
+        subject::ExternalSystemHeaderContract.new.call({ name: 'X', identifier: 'x', default_options:, config: }).errors.to_h[:default_options]
+      end
+      once = { grace_period: 'P1D' }
+      repeating = { grace_period: 'P1D', repeat_interval: 'P1D' }
+
+      assert_equal([:repeat_interval], errors_for.call({ error_notification: once })&.dig(:error_notification)&.keys)
+      # a per-type block replaces the top-level one, so the download block is the one webhook failures use
+      assert_equal([:repeat_interval], errors_for.call({ error_notification: repeating, download: { error_notification: once } })&.dig(:download, :error_notification)&.keys)
+
+      assert_nil(errors_for.call({ error_notification: repeating, import: { error_notification: once } }))
+      assert_nil(errors_for.call({ error_notification: repeating }))
+      assert_nil(errors_for.call({ locales: ['de'] }))
+      assert_nil(errors_for.call({ error_notification: once }, {}))
+    end
+
+    # dc:validate checks a system after the extends merge, so its api_strategy can come from the base.
+    test 'validate_all requires a repeat_interval when a config adds error_notification to a webhook base' do
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, 'base.yml'), { 'name' => 'Webhook Base', 'identifier' => 'webhook_base', 'abstract' => true, 'config' => { 'api_strategy' => 'DataCycleCore::Generic::Common::Webhook' } }.to_yaml)
+        File.write(File.join(dir, 'project.yml'), { 'name' => 'Webhook Project', 'extends' => 'webhook_base', 'default_options' => { 'error_notification' => { 'grace_period' => 'P1D' } } }.to_yaml)
+
+        assert_equal(['Webhook Project.default_options.error_notification.repeat_interval => is required for a system with an api_strategy (webhook), and also re-sends the mail of every failing download step'], subject.validate_all(paths: Pathname.new(dir)))
+      end
+    end
+
+    test 'ExternalSystemHeaderContract takes default_options.page_timeout as positive seconds only' do
+      contract = subject::ExternalSystemHeaderContract.new
+      header = ->(page_timeout) { { name: 'X', identifier: 'x', default_options: { page_timeout: } } }
+
+      assert_predicate contract.call(header.call(7200)), :success?
+      assert_predicate contract.call(header.call('2h')), :failure?
+      assert_predicate contract.call(header.call(0)), :failure?
     end
 
     test 'ExternalSystemStepContract flags a position referencing a missing step' do

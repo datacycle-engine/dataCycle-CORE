@@ -1,0 +1,251 @@
+@use "mixins" as *;
+
+// the 2 px gradient border: a white padding box over a gradient border box; beside a taller "Auf
+// einen Blick" (_glance.scss) the field takes the height the composer gains
+.ac-composer {
+  display: flex;
+  flex-direction: column;
+  border: 2px solid transparent;
+  border-radius: var(--radius-composer-m);
+  background:
+    linear-gradient(var(--color-surface), var(--color-surface)) padding-box,
+    linear-gradient(90deg, var(--color-accent-from), var(--color-accent-to)) border-box;
+  box-shadow: var(--shadow-card);
+
+  &:has(.ac-composer__input:focus-visible) {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+
+  @include sm {
+    border-radius: var(--radius-composer);
+  }
+}
+
+.ac-composer__field {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.ac-composer__input,
+.ac-composer__placeholder {
+  padding: 16px 16px 6px;
+  font-size: var(--text-input-m);
+  line-height: 1.45;
+
+  @include sm {
+    padding: 22px 24px 8px;
+    font-size: var(--text-input);
+    line-height: 1.5;
+  }
+}
+
+.ac-composer__input {
+  display: block;
+  // auto rather than 1: a basis of 0 would ignore the height the resize grip sets
+  flex: auto;
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: transparent;
+  resize: none;
+
+  &:focus-visible {
+    outline: none;
+  }
+
+  @include sm {
+    border-radius: var(--radius-composer-inner);
+    resize: vertical;
+  }
+}
+
+.ac-composer__placeholder {
+  position: absolute;
+  inset: 0 0 auto;
+  color: var(--color-placeholder);
+  pointer-events: none;
+}
+
+.ac-composer__input:not(:placeholder-shown) + .ac-composer__placeholder {
+  display: none;
+}
+
+.ac-composer__too-long {
+  padding: 0 16px 4px;
+  font-size: var(--text-small);
+  font-weight: 600;
+  color: var(--color-accent-text);
+
+  @include sm {
+    padding-inline: 24px;
+  }
+}
+
+.ac-composer__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px 10px;
+
+  @include sm {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 12px 12px;
+  }
+}
+
+.ac-model {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding-inline: 12px;
+  border-radius: var(--radius-chip);
+  background: var(--color-surface-muted);
+  font-size: var(--text-small);
+  color: var(--color-muted);
+
+  &:focus-within {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+}
+
+.ac-model--compact {
+  height: 44px;
+  padding-inline: 10px;
+}
+
+.ac-model__select {
+  max-width: 130px;
+  border: 0;
+  background: transparent;
+  font-size: var(--text-small);
+  font-weight: 600;
+  color: var(--color-ink);
+  cursor: pointer;
+
+  &:focus {
+    outline: none;
+  }
+
+  @include sm {
+    max-width: none;
+  }
+}
+
+.ac-composer__start {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  margin-left: auto;
+  padding-inline: 16px;
+  border-radius: var(--radius-toast);
+  background: var(--color-ink);
+  font-size: var(--text-body);
+  font-weight: 700;
+  color: var(--color-surface);
+  transition: background-color 150ms;
+
+  svg {
+    color: var(--color-accent-from);
+  }
+
+  &:hover:enabled {
+    background: var(--color-ink-3);
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  @include sm {
+    gap: 10px;
+    height: 46px;
+    padding-inline: 20px;
+    font-size: var(--text-button-lg);
+  }
+}
+
+.ac-composer__sources {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--color-line-soft);
+
+  @include sm {
+    gap: 8px;
+    padding: 12px 16px 14px;
+  }
+}
+
+.ac-composer__sources-label {
+  margin-right: 4px;
+  font-size: var(--text-meta);
+  font-weight: 600;
+  color: var(--color-muted);
+}
+
+.ac-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding-inline: 10px;
+  border: 1.5px solid var(--color-line);
+  border-radius: var(--radius-chip);
+  font-size: var(--text-meta);
+  font-weight: 600;
+  color: var(--color-muted);
+  transition: background-color 150ms;
+
+  &:hover {
+    background: var(--color-surface-muted);
+  }
+
+  &[aria-pressed="true"] {
+    border-color: var(--color-ink);
+    background: var(--color-surface);
+    color: var(--color-ink);
+  }
+
+  &:not([aria-pressed="true"]) .ac-chip__check {
+    display: none;
+  }
+
+  @include sm {
+    gap: 7px;
+    height: 36px;
+    padding-inline: 12px;
+    font-size: var(--text-small);
+  }
+}
+
+.ac-chip__dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+// the colors a data source's :dot_color in features.yml can name, with the ring a light one needs
+$dot-rings: (
+  brand-datacycle: var(--color-brand-datacycle-ring),
+  brand-feratel: transparent,
+  brand-onlim: transparent,
+  brand-n8n: transparent,
+);
+
+@each $color, $ring in $dot-rings {
+  .ac-chip__dot--#{$color} {
+    background: var(--color-#{$color});
+    box-shadow: 0 0 0 1px $ring;
+  }
+}

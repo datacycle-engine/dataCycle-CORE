@@ -25,6 +25,7 @@ module DataCycleCore
 
       class << self
         include DataCycleCore::Feature::Concerns::ImageContent
+        include DataCycleCore::Feature::Concerns::TextSuggestion
 
         # @return [Module] text suggestion action, mixed into the contents controller
         def controller_module
@@ -79,7 +80,7 @@ module DataCycleCore
         # @return [Hash{String => Hash{String => String}}] attribute key => locale => suggestion
         def suggestions(data, content, user, locale)
           editable_attribute_keys(content, user).index_with { |key|
-            suggestion_by_locale(data.to_h[source_for(content, key)], locale)
+            suggestion_by_locale(data.to_h[source_for(content, key)], locale, content.properties_for(key))
           }.compact_blank
         end
 
@@ -91,27 +92,14 @@ module DataCycleCore
         # A provider answering with a bare string instead is offered under that same locale, since
         # it is the language the request asked for.
         #
+        # @param definition [Hash, nil] the attribute's definition, which decides how the text is
+        #   shaped for its editor (TextSuggestion#editor_text)
         # @return [Hash{String => String}] locale => suggestion, at most one entry
-        def suggestion_by_locale(value, locale)
+        def suggestion_by_locale(value, locale, definition = nil)
           return {} if value.blank?
-          return { locale => plain_text(value) }.compact_blank unless value.is_a?(::Hash)
+          return { locale => editor_text(value, definition) }.compact_blank unless value.is_a?(::Hash)
 
-          value.slice(locale).transform_values { |text| plain_text(text) }.compact_blank
-        end
-
-        # A suggestion is plain text, but it comes from an external service (PixieLens has answered
-        # with "<b>Lavendel</b>") and one of the editors it is offered to is a rich text editor,
-        # whose import pastes what it is given as HTML. So the markup is removed here, once, rather
-        # than trusted anywhere downstream.
-        #
-        # Nokogiri rather than String#strip_tags, which the app otherwise uses for this: strip_tags
-        # leaves an entity standing, so "<p>Berg &amp; Tal</p>" would be offered as
-        # "Berg &amp; Tal", while the computed ALT label reads the same annotation field and stores
-        # "Berg & Tal" -- one wand and one recompute writing different strings into one attribute.
-        #
-        # @return [String]
-        def plain_text(value)
-          Nokogiri::HTML5.fragment(value.to_s).text.strip
+          value.slice(locale).transform_values { |text| editor_text(text, definition) }.compact_blank
         end
 
         # Whether the computed ALT label (:description_generated:) is generated for this content.

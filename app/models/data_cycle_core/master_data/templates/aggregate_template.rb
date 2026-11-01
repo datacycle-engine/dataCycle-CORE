@@ -118,8 +118,15 @@ module DataCycleCore
           @aggregate[:properties].except!(AGGREGATE_INVERSE_PROPERTY_NAME)
         end
 
+        # The aggregate's slug is the first linked content's. It takes no default_value of its own:
+        # the compute falls back to DefaultValue::Slug.generate_slug itself
+        # (Utility::Compute::Slug.slug_value_from_first_existing_linked).
+        #
+        # @param key [String] the slug property's name
+        # @param prop [Hash] the base template's slug definition
+        # @return [Array<Array(String, Hash)>] the aggregate's slug definition
         def slug_definition(key:, prop:)
-          new_prop = prop.dc_deep_dup.with_indifferent_access
+          new_prop = prop.dc_deep_dup.with_indifferent_access.except(:default_value)
           new_prop[:compute] = {
             module: 'Slug',
             method: 'slug_value_from_first_existing_linked',

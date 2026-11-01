@@ -26,6 +26,21 @@ dash_board_grafana_dashboard:
   parameters:
     - - :dash_board
 
+# n8n's community edition has no admin role, so system_admin works in n8n as its owner
+# (DataCycleCore::Feature::AiCockpit.works_as_n8n_owner?). Not manage: that includes show, and a
+# system admin would reach n8n, and the start page's links to it, without the user group common.yml
+# asks for.
+work_in_n8n_as_owner:
+  actions: work_as_owner
+  segment: SubjectByEnabledFeature
+  parameters:
+    - :n8n_workflows
+    - DataCycleCore::Feature::AiCockpit
+  condition:
+    segment: UsersByRoleAndProvider
+    parameters:
+      - pixelpoint_aad_v2
+
 # These four /api/config subjects expose the instance's own data model as configuration:
 # the raw schema/feature/common config and the generated RDF schema — ontology, SHACL
 # shapes and JSON-LD @context (:api_config_rdf, #50196). They stay system_admin-only.
@@ -70,10 +85,23 @@ show_concept_uri:
   segment: SubjectByConditions
   parameters: DataCycleCore::Concept
 
+# the score under a similar image (#47880) is a calibration detail: in gemini-embedding-2's image
+# space an unrelated picture still scores about 60, which reads as more than it means to an editor
+show_similarity_score:
+  actions: show_similarity_score
+  segment: SubjectByConditions
+  parameters: DataCycleCore::Thing
+
 user_actions:
   actions: manage
   segment: SubjectByConditions
   parameters: DataCycleCore::User
+
+# system_admin alone hands out the AI cockpit without holding it (super_admin.yml's user_group_edit_actions)
+user_group_actions:
+  actions: manage
+  segment: SubjectByConditions
+  parameters: DataCycleCore::UserGroup
 
 role_filter:
   actions: filter

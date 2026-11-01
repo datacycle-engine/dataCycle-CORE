@@ -77,6 +77,20 @@ module DataCycleCore
       assert_predicate(filter_a.reload.parameters, :blank?)
     end
 
+    test 'a self-reference nested in a union filter is detected' do
+      stored_filter = DataCycleCore::StoredFilter.create!(name: 'union', user_id: @user.id, language: ['de'])
+
+      assert_not(stored_filter.update(parameters: [{ 't' => 'union', 'n' => 'union', 'v' => [[relation_param(stored_filter.id)]] }]))
+      assert(stored_filter.errors.added?(:parameters, :self_referential))
+    end
+
+    test 'a self-reference in a union handed in by index is detected' do
+      stored_filter = DataCycleCore::StoredFilter.create!(name: 'union', user_id: @user.id, language: ['de'])
+
+      assert_not(stored_filter.update(parameters: [{ 't' => 'union', 'n' => 'union', 'v' => { '0' => [relation_param(stored_filter.id)] } }]))
+      assert(stored_filter.errors.added?(:parameters, :self_referential))
+    end
+
     test 'a deeper transitive cycle A -> B -> C -> A is detected (AK3)' do
       filter_a = DataCycleCore::StoredFilter.create!(name: 'A', user_id: @user.id, language: ['de'])
       filter_b = DataCycleCore::StoredFilter.create!(name: 'B', user_id: @user.id, language: ['de'])

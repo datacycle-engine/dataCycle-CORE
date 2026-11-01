@@ -41,6 +41,23 @@ module DataCycleCore
         assert_response :success
       end
 
+      def with_user_filter(scope, stored_filter, restriction: nil)
+        previous_user_filters = DataCycleCore.user_filters
+        DataCycleCore.user_filters = {
+          tmp_reusable_embedded: {
+            'segments' => [{ 'name' => 'DataCycleCore::Abilities::Segments::UsersByRole', 'parameters' => ['all'] }],
+            'force' => true,
+            'scope' => [scope],
+            'object_browser_restriction' => restriction,
+            'stored_filter' => stored_filter
+          }.compact
+        }
+
+        yield
+      ensure
+        DataCycleCore.user_filters = previous_user_filters
+      end
+
       test 'object browser offers only flagged embedded of the allowed templates' do
         browse_embedded
 
@@ -74,6 +91,40 @@ module DataCycleCore
 
       test 'object browser keeps the template restriction for embedded definitions' do
         browse_embedded(@parent.schema.dig('properties', 'embedded_creative_work').merge('template_name' => ['Embedded-Creative-Work-2']))
+
+        assert_not_includes @response.body, 'flagged block'
+      end
+
+      test 'a user filter of the object browser leaves the flagged embedded offered' do
+        with_user_filter('object_browser', [{ 'with_external_source' => true }]) { browse_embedded }
+
+        assert_includes @response.body, 'flagged block'
+      end
+
+      test 'a user filter of the embedded object browser narrows the flagged embedded' do
+        with_user_filter('object_browser_embedded', [{ 'with_external_source' => true }]) { browse_embedded }
+
+        assert_not_includes @response.body, 'flagged block'
+      end
+
+      test 'a union user filter offers the flagged embedded that one of its branches admits' do
+        with_user_filter('object_browser_embedded', [{ 'union' => [{ 'with_external_source' => true }, { 'template_names' => ['Embedded-Creative-Work-Reusable'] }] }]) do
+          browse_embedded
+        end
+
+        assert_includes @response.body, 'flagged block'
+      end
+
+      test 'a user filter of the embedded object browser keeps to the attributes its restriction names' do
+        with_user_filter('object_browser_embedded', [{ 'with_external_source' => true }], restriction: { 'Embedded-Entity-Reusable' => 'another_embedded' }) do
+          browse_embedded(content_id: @parent.id)
+        end
+
+        assert_includes @response.body, 'flagged block'
+
+        with_user_filter('object_browser_embedded', [{ 'with_external_source' => true }], restriction: { 'Embedded-Entity-Reusable' => 'embedded_creative_work' }) do
+          browse_embedded(content_id: @parent.id)
+        end
 
         assert_not_includes @response.body, 'flagged block'
       end
@@ -138,6 +189,28 @@ module DataCycleCore
         assert_equal '2', html.css('.reusable-embedded-badge').first.text
         assert_equal 1, html.css('.unlink-embedded').size
         assert_equal [@parent.id], block.content_a.pluck(:id)
+      end
+
+      # The form inserts a linked block expanded and loads its fields, so the save sends the id
+      # together with them -- not the bare reference the model tests link with.
+      test 'saving a form that links a flagged block of another page links it with its fields' do
+        block = @parent.embedded_creative_work.detect { |e| e.name == 'flagged block' }
+        second = DataCycleCore::TestPreparations.create_content(template_name: 'Embedded-Entity-Reusable', data_hash: { 'name' => 'second parent' })
+
+        patch thing_path(second), params: {
+          thing: {
+            datahash: {
+              embedded_creative_work: [{
+                datahash: { id: block.id, template_name: 'Embedded-Creative-Work-Reusable', reusable: 'true' },
+                translations: { de: { name: 'flagged block renamed' } }
+              }]
+            }
+          }
+        }, headers: { referer: edit_thing_path(second) }
+
+        assert_equal I18n.t('controllers.success.updated', data: second.template_name, locale: DataCycleCore.ui_locales.first), flash[:success]
+        assert_equal [@parent.id, second.id].sort, block.content_a.pluck(:id).sort
+        assert_equal 'flagged block renamed', block.reload.name
       end
 
       # a page with one block that embeds nested_count blocks, the last of them flagged
@@ -280,6 +353,45 @@ module DataCycleCore
 
         assert_equal [nested_flagged.id], ids
         assert_not_includes ids, nested_plain.id
+      end
+
+      # the same for a copy rendered from the form, which sends the ids of the nested items along
+      test 'a copy from form data keeps a nested flagged block as a link' do
+        block = @parent.embedded_creative_work.detect { |e| e.name == 'flagged block' }
+        hashes = @parent.embedded_creative_work.map do |e|
+          hash = { 'id' => e.id, 'template_name' => e.template_name }
+          e.id == block.id ? hash.merge('nested_creative_work' => [{ 'name' => 'nested flagged', 'reusable' => true }, { 'name' => 'nested plain' }]) : hash
+        end
+        @parent.set_data_hash(data_hash: { 'embedded_creative_work' => hashes })
+        nested_flagged, nested_plain = block.reload.nested_creative_work.to_a
+
+        post render_embedded_object_thing_path(@parent), xhr: true, as: :json, params: {
+          content_id: @parent.id,
+          content_type: @parent.class.table_name,
+          definition: @parent.schema.dig('properties', 'embedded_creative_work'),
+          key: 'thing[datahash][embedded_creative_work]',
+          locale: 'de',
+          index: 7,
+          duplicated_content: true,
+          embedded_template: 'Embedded-Creative-Work-Reusable',
+          copy_data: {
+            'datahash' => {
+              'id' => block.id,
+              'template_name' => 'Embedded-Creative-Work-Reusable',
+              'nested_creative_work' => [
+                { 'datahash' => { 'id' => nested_flagged.id, 'template_name' => 'Embedded-Creative-Work-2', 'reusable' => 'true' } },
+                { 'datahash' => { 'id' => nested_plain.id, 'template_name' => 'Embedded-Creative-Work-2' } }
+              ]
+            },
+            'translations' => { 'de' => { 'name' => 'flagged block' } }
+          },
+          options: { readonly: false }
+        }, headers: { referer: edit_thing_path(@parent) }
+
+        assert_response :success
+        ids = Nokogiri::HTML.fragment(response.parsed_body['html']).css('input[type="hidden"][name$="[id]"]').pluck('value')
+
+        assert_equal [nested_flagged.id], ids
       end
 
       test 'edit form offers linking in the plus dropdown while the feature is enabled' do

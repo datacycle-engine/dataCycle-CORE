@@ -19,25 +19,27 @@ module DataCycleCore
       version = permitted_download_params[:version]
       languages = permitted_download_params[:language]
 
-      raise DataCycleCore::Error::Download::InvalidSerializationFormatError, "invalid serialization format: #{@serialize_format}" unless DataCycleCore::Feature::Download.allowed?(@object, :content) && DataCycleCore::Feature::Download.enabled_serializer_for_download?(@object, :content, @serialize_format)
+      raise DataCycleCore::Error::Download::InvalidSerializationFormatError, "invalid serialization format: #{@serialize_format}" unless DataCycleCore::Feature::Download.downloadable_as?(@object, :content, @serialize_format)
 
       download_content(@object, @serialize_format, Array.wrap(languages), version)
     end
 
     def watch_lists
       @watch_list = DataCycleCore::WatchList.find(permitted_download_params[:id])
+      authorize! :read, @watch_list
       languages = permitted_download_params[:language]
       @serialize_format = permitted_download_params[:serialize_format]
-      raise DataCycleCore::Error::Download::InvalidSerializationFormatError, "invalid serialization format: #{@serialize_format}" unless DataCycleCore::Feature::Download.allowed?(@watch_list, :content) && DataCycleCore::Feature::Download.enabled_serializer_for_download?(@watch_list, :content, @serialize_format)
+      raise DataCycleCore::Error::Download::InvalidSerializationFormatError, "invalid serialization format: #{@serialize_format}" unless DataCycleCore::Feature::Download.downloadable_as?(@watch_list, :content, @serialize_format)
 
       download_content(@watch_list, @serialize_format, Array.wrap(languages))
     end
 
     def stored_filters
       @stored_filter = DataCycleCore::StoredFilter.find(permitted_download_params[:id])
+      authorize! :read, @stored_filter
       @serialize_format = permitted_download_params[:serialize_format]
       languages = permitted_download_params[:language]
-      raise DataCycleCore::Error::Download::InvalidSerializationFormatError, "invalid serialization format: #{@serialize_format}" unless DataCycleCore::Feature::Download.allowed?(@stored_filter, :content) && DataCycleCore::Feature::Download.enabled_serializer_for_download?(@stored_filter, :content, @serialize_format)
+      raise DataCycleCore::Error::Download::InvalidSerializationFormatError, "invalid serialization format: #{@serialize_format}" unless DataCycleCore::Feature::Download.downloadable_as?(@stored_filter, :content, @serialize_format)
 
       download_content(@stored_filter, @serialize_format, Array.wrap(languages))
     end
@@ -47,7 +49,7 @@ module DataCycleCore
       @serialize_formats = permitted_download_params[:serialize_format]&.split(',')&.map(&:strip)
       languages = permitted_download_params[:language]&.split(',')
 
-      raise DataCycleCore::Error::Download::InvalidSerializationFormatError, "invalid serialization format: #{@serialize_formats}" unless DataCycleCore::Feature::Download.enabled_serializers_for_download?(@object, [:archive, :zip], @serialize_formats)
+      raise DataCycleCore::Error::Download::InvalidSerializationFormatError, "invalid serialization format: #{@serialize_formats}" unless DataCycleCore::Feature::Download.downloadable_as?(@object, [:archive, :zip], @serialize_formats)
 
       download_items = ([@object] + @object.content_b_linked).to_a.select do |thing|
         DataCycleCore::Feature::Download.allowed?(thing)
@@ -57,6 +59,8 @@ module DataCycleCore
 
     def watch_list_collections
       @watch_list = DataCycleCore::WatchList.find(permitted_download_params[:id])
+      authorize! :read, @watch_list
+      authorize! :remove_item, @watch_list if params[:reset].present?
       @serialize_formats = permitted_download_params[:serialize_format]&.split(',')&.map(&:strip) ||
                            DataCycleCore::Feature::Download
                              .enabled_serializers_for_download(@watch_list, [:archive, :zip])
@@ -64,7 +68,7 @@ module DataCycleCore
       languages = permitted_download_params[:language]&.split(',')
       versions = params.permit(versions: {})[:versions]&.to_h
 
-      raise DataCycleCore::Error::Download::InvalidSerializationFormatError, "invalid serialization format: #{@serialize_formats}" unless DataCycleCore::Feature::Download.enabled_serializers_for_download?(@watch_list, [:archive, :zip], @serialize_formats)
+      raise DataCycleCore::Error::Download::InvalidSerializationFormatError, "invalid serialization format: #{@serialize_formats}" unless DataCycleCore::Feature::Download.downloadable_as?(@watch_list, [:archive, :zip], @serialize_formats)
 
       filter = DataCycleCore::StoredFilter.new
       filter.apply_user_filter(current_user, { scope: 'download' })
@@ -77,13 +81,14 @@ module DataCycleCore
 
     def stored_filter_collections
       @stored_filter = DataCycleCore::StoredFilter.find(permitted_download_params[:id])
+      authorize! :read, @stored_filter
       @serialize_formats = permitted_download_params[:serialize_format]&.split(',')&.map(&:strip) ||
                            DataCycleCore::Feature::Download
                              .enabled_serializers_for_download(@stored_filter, [:archive, :zip])
                              .keys
       languages = permitted_download_params[:language]&.split(',')
 
-      raise DataCycleCore::Error::Download::InvalidSerializationFormatError, "invalid serialization format: #{@serialize_formats}" unless DataCycleCore::Feature::Download.enabled_serializers_for_download?(@stored_filter, [:archive, :zip], @serialize_formats)
+      raise DataCycleCore::Error::Download::InvalidSerializationFormatError, "invalid serialization format: #{@serialize_formats}" unless DataCycleCore::Feature::Download.downloadable_as?(@stored_filter, [:archive, :zip], @serialize_formats)
 
       @stored_filter.apply_user_filter(current_user, { scope: 'download' })
       query = @stored_filter.apply(skip_ordering: true)
@@ -140,12 +145,9 @@ module DataCycleCore
     def download_data_link
       @data_link = DataCycleCore::DataLink.find_by(id: data_link_params[:id])
 
-      raise CanCan::AccessDenied unless @data_link.try(:is_valid?) && @data_link.downloadable?
+      raise CanCan::AccessDenied unless @data_link.try(:is_valid?) && @data_link.downloadable? && @data_link.receiver == current_user
 
       redirect_back_or_to(root_path, alert: I18n.t('common.download.confirmation.terms_not_checked', locale: helpers.active_ui_locale)) && return if DataCycleCore::Feature::Download.confirmation_required? && data_link_params[:terms_of_use].to_s != '1'
-
-      sign_in(@data_link.receiver, store: false) if @data_link.logs_in_receiver?
-      authenticate_user!
 
       download_data_link_item(@data_link.item)
     end
@@ -224,8 +226,11 @@ module DataCycleCore
     end
 
     def download_gpx
-      @object = DataCycleCore::Thing.find_by(id: permitted_download_params[:id])
-      download_content(@object, 'gpx', nil)
+      @object = DataCycleCore::Thing.find(permitted_download_params[:id])
+      @serialize_format = 'gpx'
+      raise DataCycleCore::Error::Download::InvalidSerializationFormatError, "invalid serialization format: #{@serialize_format}" unless DataCycleCore::Feature::Download.downloadable_as?(@object, :content, @serialize_format)
+
+      download_content(@object, @serialize_format, nil)
     end
 
     private
@@ -263,12 +268,13 @@ module DataCycleCore
       end
     end
 
+    # Lookup, authorization and format errors keep their own ErrorHandler response.
     def wrap_errors
       yield
-    rescue StandardError => e
-      raise if e.is_a?(DataCycleCore::Error::Download::InvalidSerializationFormatError)
-
-      raise DataCycleCore::Error::Download::SerializationError, "Serialization for #{@serialize_format || @serialize_formats.join(', ') || 'unknown format'} failed"
+    rescue CanCan::AccessDenied, ActiveRecord::RecordNotFound, DataCycleCore::Error::Download::InvalidSerializationFormatError
+      raise
+    rescue StandardError
+      raise DataCycleCore::Error::Download::SerializationError, "Serialization for #{@serialize_format || @serialize_formats&.join(', ') || 'unknown format'} failed"
     end
   end
 end

@@ -5,6 +5,7 @@ import { OffCanvas } from "foundation-sites/js/foundation.offcanvas";
 import { Reveal } from "foundation-sites/js/foundation.reveal";
 import { Slider } from "foundation-sites/js/foundation.slider";
 import { Tabs } from "foundation-sites/js/foundation.tabs";
+import { Triggers } from "foundation-sites/js/foundation.util.triggers";
 import AccordionToggleChildren from "../components/accordion/accordion_toggle_children";
 import CloseButton from "../components/close_button";
 import OffCanvasClickHandler from "../components/offcanvas/offcanvas_click_handler";
@@ -78,6 +79,11 @@ export default function () {
 	Foundation.Dropdown.defaults.alignment = "left";
 	Foundation.Dropdown.defaults.hover = true;
 	Foundation.Dropdown.defaults.hoverPane = true;
+
+	// Foundation binds its [data-open], [data-close] and [data-toggle] click listeners on window load,
+	// which waits for every image, so the sidebar button would stay dead until the last dashboard
+	// thumbnail has loaded. Foundation's own call on load unbinds them first, so none is bound twice.
+	Triggers.Initializers.addSimpleListeners();
 
 	DataCycle.registerRemoveCallback("[data-open]", (e) =>
 		removeFoundationOverlays(e, "open"),

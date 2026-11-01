@@ -189,6 +189,25 @@ module DataCycleCore
           assert_equal(4, DataCycleCore::Thing.count)
           assert_equal(2, data_set.content_content_a.where(relation_a: 'embedded_creative_work').size)
         end
+
+        # Postgres finds a block under any spelling of its uuid, so the save writes the block an
+        # upper-case id names -- and has to keep it rather than count it as dropped.
+        test 'an embedded named by its id in upper case stays embedded' do
+          block = @data_set.embedded_creative_work.first
+
+          @data_set.set_data_hash(data_hash: { 'embedded_creative_work' => [{ 'id' => block.id.upcase, 'name' => 'renamed block' }] })
+
+          assert_equal [block.id], @data_set.reload.embedded_creative_work.pluck(:id)
+          assert_equal 'renamed block', block.reload.name
+        end
+
+        # Validators::Embedded#stored_id lets a bare reference in braces through, which downcasing would not match.
+        test 'an embedded referenced by its id in braces stays embedded' do
+          block = @data_set.embedded_creative_work.first
+
+          assert @data_set.set_data_hash(data_hash: { 'embedded_creative_work' => [{ 'id' => "{#{block.id.upcase}}" }] })
+          assert_equal [block.id], @data_set.reload.embedded_creative_work.pluck(:id)
+        end
       end
     end
   end

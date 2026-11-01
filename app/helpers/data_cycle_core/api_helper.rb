@@ -4,6 +4,8 @@ module DataCycleCore
   module ApiHelper
     include DataHashHelper
     include ContentHelper
+    include FlatGraphHelper
+    include TranslatedValueHelper
 
     API_DEFAULT_ATTRIBUTES = ['@id', '@type'].freeze
 
@@ -98,8 +100,21 @@ module DataCycleCore
       attribute_list&.pluck(0)&.include?('*')
     end
 
+    # The first entry decides the mode at the level it is asked at; subtree_for hands the list on
+    # unchanged, so every level below sees it too.
+    #
+    # @return [Boolean] whether the list's first entry is the full.recursive mode
     def full_recursive?(attribute_list)
       attribute_list.first&.intersection(['full', 'recursive'])&.size&.==(2)
+    end
+
+    # The reserved-mode check: full_recursive? reads the first entry only, but
+    # include=name,image.full.recursive reaches the mode one level down and subtree_for hands it on
+    # from there.
+    #
+    # @return [Boolean] whether any entry requests the full.recursive mode, at any depth
+    def self.reserves_full_recursive?(attribute_list)
+      attribute_list.to_a.any? { |entry| Array.wrap(entry).intersection(['full', 'recursive']).size == 2 }
     end
 
     def inherit_options(new_options, options)
@@ -316,30 +331,6 @@ module DataCycleCore
       end
 
       new_options
-    end
-
-    def render_slugified_name(item, languages)
-      return if languages.blank?
-
-      return_data = nil
-
-      if languages.one?
-        return_data = I18n.with_locale(languages.first) { item.try(:name).presence&.to_s&.to_slug }
-      else
-        value_container = []
-
-        languages.each do |language|
-          I18n.with_locale(language) do
-            next if item.name.blank?
-
-            value_container << { '@language' => language, '@value' => item.try(:name)&.to_s.presence&.to_slug }
-          end
-        end
-
-        return_data = value_container
-      end
-
-      return_data.presence
     end
   end
 end

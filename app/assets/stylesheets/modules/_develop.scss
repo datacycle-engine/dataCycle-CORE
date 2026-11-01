@@ -3346,6 +3346,17 @@ section.duplicate-candidates {
   }
 }
 
+// the score under a similar image, shaped like the one under a duplicate (.duplicate-score above)
+section.image-finder-pixie {
+  .similarity-score {
+    margin-top: 0.5rem;
+    padding-top: 5px;
+    border-top: 1px solid $light-gray;
+    color: $body-font-color;
+    text-align: center;
+  }
+}
+
 //.object-browser-overlay
 .object-thumbs,
 .object_browser.media.linked {
@@ -4055,6 +4066,21 @@ body {
   opacity: 0;
 }
 
+// The reveal a highlighted field sits in, lifted above the confirmation's overlay for as long as the
+// field is shown: hidden, so it neither covers the confirmation nor catches its hover, and without the
+// backdrop-filter that would place the fixed field relative to itself. The field opts back into being
+// visible. foundation_init.js writes an inline z-index 1007 onto the overlay of every reveal it opens,
+// the confirmation's included, and leaves it on a reveal closed meanwhile -- hence !important.
+.reveal-overlay.dc-focus-overlay {
+  z-index: 1009 !important;
+  visibility: hidden;
+  backdrop-filter: none;
+
+  .dc-focus-field {
+    visibility: visible;
+  }
+}
+
 .dc-focus-field {
   z-index: 1010 !important;
   background: white !important;
@@ -4110,7 +4136,13 @@ body {
 }
 
 .home-container.download-confirmation,
-.home-container.consent-changed {
+.home-container.consent-changed,
+.home-container.oauth-authorization {
+
+  // the logo spans the card as on the login page; the content below it keeps the card's inset
+  .columns > :not(.logo) {
+    padding-inline: 2rem;
+  }
 
   .download-item-type,
   .consent-header {
@@ -4125,6 +4157,7 @@ body {
   }
 
   form {
+    padding-bottom: 2rem;
     text-align: center;
 
     .check-terms_of_use {

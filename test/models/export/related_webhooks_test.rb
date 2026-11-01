@@ -86,8 +86,8 @@ module DataCycleCore
         assert_equal [@article.id, @offer.id].to_set, triggered_ids(@image.related_contents, webhooks: [@template_system.name]).to_set
       end
 
-      # #candidates answered the endpoint filter for the whole relation in one query, so
-      # Filter.filter_endpoints must not be put to each content again from inside this job
+      # #candidates answered the endpoint filter for the whole relation, so Filter.filter_endpoints
+      # must not be put to each content again from inside this job
       test 'a fan-out narrowed by endpoints marks its contents checked for that receiver' do
         assert_equal [@external_system.id], filter_marks(webhooks: [@external_system.name])
       end
@@ -96,7 +96,8 @@ module DataCycleCore
         assert_equal [nil, nil], filter_marks(webhooks: [@template_system.name])
       end
 
-      # the candidates stay a relation, so several endpoints have to combine into one query
+      # asked by id, any of several endpoints may contain a content; past CONTAINMENT_BY_ID_LIMIT the
+      # candidates stay a relation, and the endpoints have to combine into one query
       test 'a content contained by any of several endpoints is re-exported' do
         offer_endpoint = DataCycleCore::StoredFilter.new(name: 'Related Webhooks Offer Endpoint', user_id: @admin.id)
           .parameters_from_hash([{ with_classification_aliases_and_treename: { treeLabel: 'Inhaltstypen', aliases: ['Pauschalangebot'] } }])
@@ -107,9 +108,33 @@ module DataCycleCore
         @external_system.reload
 
         assert_equal [@article.id, @offer.id].to_set, triggered_ids(@image.related_contents).to_set
+
+        stub_const(DataCycleCore::Export::RelatedWebhooks, :CONTAINMENT_BY_ID_LIMIT, 1) do
+          assert_equal [@article.id, @offer.id].to_set, triggered_ids(@image.related_contents).to_set
+        end
       ensure
         @external_system.update!(config:)
         @external_system.reload
+      end
+
+      # why: Export::RelatedWebhooks::CONTAINMENT_BY_ID_LIMIT (#52276)
+      test 'a small fan-out asks the endpoints about each content by id' do
+        asked = []
+        contain = DataCycleCore::Export::Generic::Filter.method(:endpoints_contain?)
+
+        DataCycleCore::Export::Generic::Filter.stub(:endpoints_contain?, ->(endpoints, id) { contain.call(endpoints, id).tap { asked << id } }) do
+          assert_equal [[@article.id, @external_system.id]], triggered(@image.related_contents)
+        end
+
+        assert_equal [@article.id, @offer.id].to_set, asked.to_set
+      end
+
+      test 'a fan-out above the limit is narrowed in one query' do
+        stub_const(DataCycleCore::Export::RelatedWebhooks, :CONTAINMENT_BY_ID_LIMIT, 1) do
+          DataCycleCore::Export::Generic::Filter.stub(:endpoints_contain?, ->(*) { flunk 'asked about a content by id' }) do
+            assert_equal [[@article.id, @external_system.id]], triggered(@image.related_contents)
+          end
+        end
       end
 
       # dc:sync:trigger_webhooks names one receiver, and the re-export it sets off has to stay on it
@@ -460,15 +485,12 @@ module DataCycleCore
       end
 
       # SolidQueue claims ready executions in priority ASC, job_id ASC order (Execution.ordered), so
-      # the lower number runs first. A fan-out carrying an invalidation stands in for the
-      # CacheInvalidationJob its caller stood down, so it must not wait behind the jobs sharing its
-      # queue - until it runs, the contents it re-exports hold the caches its invalidation is there
-      # to lift. Carrying none it replaces nothing, .fan_out having invalidated up front, and has no
-      # claim ahead of the invalidations a save is waiting on. There is no third assertion against the
-      # content_maintenance tier: a claim reads one queue's ready set, so priorities set on two
-      # different queues never meet.
-      test 'only the fan-out standing in for a cache invalidation outranks one' do
-        assert_operator fan_out_priority(invalidate: true), :<, DataCycleCore::CacheInvalidationJob.priority
+      # a lower number runs first for as long as it has work queued. An import's wave of fan-outs
+      # carrying an invalidation then kept every CacheInvalidationJob waiting (#52276), so the two run
+      # in the order they were enqueued. There is no assertion against the content_maintenance
+      # tier: a claim reads one queue's ready set, so priorities set on two different queues never meet.
+      test 'a fan-out queues level with the cache invalidations' do
+        assert_equal DataCycleCore::CacheInvalidationJob.priority, fan_out_priority(invalidate: true)
         assert_equal DataCycleCore::CacheInvalidationJob.priority, fan_out_priority(invalidate: false)
       end
 

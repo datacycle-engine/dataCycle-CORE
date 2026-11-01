@@ -3,14 +3,14 @@
 require 'test_helper'
 
 module DataCycleCore
-  # The two dataPixie frontend features are pure composition layers over backend features that live
-  # in separate plugin gems (content_classifier, embedding), neither of which is loaded in
+  # The dataPixie frontend features are pure composition layers over backend features that live
+  # in separate plugin gems (content_classifier, embedding), none of which is loaded in
   # data-cycle-core's standalone test environment. Both are reached exclusively through
   # Feature::Base#dependencies_*, so the tests stub the dependency verdict rather than the gems.
   class PixieFeaturesTest < DataCycleCore::TestCases::ActiveSupportTestCase
     CLASSIFICATION_PIXIE = DataCycleCore::Feature::ClassificationPixie
     ANNOTATION_PIXIE = DataCycleCore::Feature::AnnotationPixie
-    DESCRIPTION_PIXIE = DataCycleCore::Feature::ImageDescriptionPixie
+    IMAGE_DESCRIPTION_PIXIE = DataCycleCore::Feature::ImageDescriptionPixie
 
     IMAGE_TEMPLATE = 'Bild'
     VIDEO_TEMPLATE = 'Video'
@@ -18,16 +18,6 @@ module DataCycleCore
 
     def image_content
       DataCycleCore::Thing.new(template_name: IMAGE_TEMPLATE)
-    end
-
-    # Runs the block with the feature reporting an enabled + allowed configuration and the given
-    # verdict for its backend dependencies.
-    def with_feature(feature, dependencies_allowed: true, configuration: {}, &)
-      feature.stub(:enabled?, true) do
-        feature.stub(:configuration, ->(*) { { 'allowed' => true }.merge(configuration) }) do
-          feature.stub(:dependencies_allowed?, ->(*) { dependencies_allowed }, &)
-        end
-      end
     end
 
     # --- ClassificationPixie ------------------------------------------------
@@ -88,16 +78,20 @@ module DataCycleCore
       assert_nil ANNOTATION_PIXIE.focus_point_from(nil)
     end
 
-    test 'the image url is the first absolute one, asset before the content own properties' do
-      asset = Struct.new(:public_url).new('https://dc.example.org/assets/image/x/original/madrisa.jpg')
-      imported = DataCycleCore::Thing.new(template_name: IMAGE_TEMPLATE)
+    test 'the image url is the first absolute one, the imgproxy web version before the asset one' do
+      asset = Struct.new(:web_url).new('https://dc.example.org/rails/active_storage/disk/x/madrisa.jpg')
+      image = Struct.new(:virtual_web_url, :content_url)
+      proxied = image.new('https://dc.example.org/asset/x/sig/1/web/madrisa', 'https://dc.example.org/assets/x/madrisa.jpg')
 
-      assert_equal asset.public_url, ANNOTATION_PIXIE.image_url(imported, asset)
+      assert_equal proxied.virtual_web_url, ANNOTATION_PIXIE.image_url(proxied, asset)
+      # imgproxy off, or the upload mask's unsaved content
+      assert_equal asset.web_url, ANNOTATION_PIXIE.image_url(image.new(nil, proxied.content_url), asset)
       # an imported image (Wikidata's, Canto's) carries no asset at all
-      assert_nil ANNOTATION_PIXIE.image_url(imported, nil)
-      # a relative url is what Asset#public_url answers with while asset_host is unset, and the
-      # service could never fetch it -- the empty answer would then be cached for three days
-      assert_nil ANNOTATION_PIXIE.image_url(imported, Struct.new(:public_url).new('/assets/image/x/original/madrisa.jpg'))
+      assert_equal proxied.content_url, ANNOTATION_PIXIE.image_url(image.new(nil, proxied.content_url), nil)
+      assert_nil ANNOTATION_PIXIE.image_url(DataCycleCore::Thing.new(template_name: IMAGE_TEMPLATE), nil)
+      # the service could never fetch a relative url -- the empty answer would then be cached for
+      # three days
+      assert_nil ANNOTATION_PIXIE.image_url(image.new(nil, 'media/madrisa.jpg'), nil)
     end
 
     test 'the annotations of a result that carries none are an empty hash' do
@@ -106,13 +100,18 @@ module DataCycleCore
       assert_empty ANNOTATION_PIXIE.annotation_data({})
     end
 
-    test 'AnnotationPixie delegates tree eligibility to the content classifier content module' do
+    test 'AnnotationPixie delegates tree eligibility to the content classifier content module, for its own visibility' do
       user = DataCycleCore::User.new
       properties = [{ 'concept_scheme_name' => 'Zielgruppen', 'property_key' => 'universal_classifications', 'concept_scheme_id' => 'scheme-id' }]
       content = image_content
-      content.define_singleton_method(:allowed_properties_for_user) { |_user| properties }
+      asked_for = []
+      content.define_singleton_method(:allowed_properties_for_user) do |_user, pixie: nil|
+        asked_for << pixie
+        properties
+      end
 
       assert_equal properties, ANNOTATION_PIXIE.eligible_properties(content, user)
+      assert_equal ['annotation_pixie'], asked_for
     end
 
     test 'AnnotationPixie reports no eligible trees without the content classifier feature' do
@@ -128,7 +127,7 @@ module DataCycleCore
         { 'concept_scheme_name' => 'Tags', 'property_key' => 'tags', 'concept_scheme_id' => 'tags-id' },
         { 'concept_scheme_name' => 'Zielgruppen', 'property_key' => 'universal_classifications', 'concept_scheme_id' => 'target-id' }
       ]
-      content.define_singleton_method(:allowed_properties_for_user) { |_user| properties }
+      content.define_singleton_method(:allowed_properties_for_user) { |_user, **| properties }
 
       # 'tags' carries tree_label 'Tags' in the test data definition -> its own editor already
       # renders it, so the pixie must only render the tree without a dedicated attribute.
@@ -155,19 +154,19 @@ module DataCycleCore
     end
 
     test 'ImageDescriptionPixie exposes its controller and routes modules' do
-      assert_kind_of Module, DESCRIPTION_PIXIE.controller_module
-      assert_kind_of Module, DESCRIPTION_PIXIE.routes_module
+      assert_kind_of Module, IMAGE_DESCRIPTION_PIXIE.controller_module
+      assert_kind_of Module, IMAGE_DESCRIPTION_PIXIE.routes_module
     end
 
     test 'ImageDescriptionPixie is allowed only for image contents with its backend feature' do
-      with_feature(DESCRIPTION_PIXIE) do
-        assert DESCRIPTION_PIXIE.allowed?(image_content)
-        assert_not DESCRIPTION_PIXIE.allowed?(DataCycleCore::Thing.new(template_name: VIDEO_TEMPLATE))
-        assert_not DESCRIPTION_PIXIE.allowed?(nil)
+      with_feature(IMAGE_DESCRIPTION_PIXIE) do
+        assert IMAGE_DESCRIPTION_PIXIE.allowed?(image_content)
+        assert_not IMAGE_DESCRIPTION_PIXIE.allowed?(DataCycleCore::Thing.new(template_name: VIDEO_TEMPLATE))
+        assert_not IMAGE_DESCRIPTION_PIXIE.allowed?(nil)
       end
 
-      with_feature(DESCRIPTION_PIXIE, dependencies_allowed: false) do
-        assert_not DESCRIPTION_PIXIE.allowed?(image_content)
+      with_feature(IMAGE_DESCRIPTION_PIXIE, dependencies_allowed: false) do
+        assert_not IMAGE_DESCRIPTION_PIXIE.allowed?(image_content)
       end
     end
 
@@ -175,20 +174,20 @@ module DataCycleCore
       content = content_with_text_properties('description' => opted_in('alt_text'), 'caption' => opted_in('captions'))
 
       # order follows the template's property order, not the order they were opted in
-      assert_equal ['caption', 'description'], DESCRIPTION_PIXIE.attribute_keys(content).sort
-      assert_equal 'alt_text', DESCRIPTION_PIXIE.source_for(content, 'description')
-      assert_equal 'captions', DESCRIPTION_PIXIE.source_for(content, 'caption')
-      assert_nil DESCRIPTION_PIXIE.source_for(content, 'name')
+      assert_equal ['caption', 'description'], IMAGE_DESCRIPTION_PIXIE.attribute_keys(content).sort
+      assert_equal 'alt_text', IMAGE_DESCRIPTION_PIXIE.source_for(content, 'description')
+      assert_equal 'captions', IMAGE_DESCRIPTION_PIXIE.source_for(content, 'caption')
+      assert_nil IMAGE_DESCRIPTION_PIXIE.source_for(content, 'name')
     end
 
     test 'ImageDescriptionPixie reads only the annotation fields that carry text' do
-      assert DESCRIPTION_PIXIE.source?('alt_text')
+      assert IMAGE_DESCRIPTION_PIXIE.source?('alt_text')
       # a misspelled :source: and one that is not a text field at all: the computed ALT label asks
       # here before it annotates, so neither costs a request for an answer it could not read
-      assert_not DESCRIPTION_PIXIE.source?('alttext')
-      assert_not DESCRIPTION_PIXIE.source?('focus_point')
-      assert_not DESCRIPTION_PIXIE.source?(nil)
-      assert_nil DESCRIPTION_PIXIE.source_for(content_with_text_properties('description' => opted_in('alttext')), 'description')
+      assert_not IMAGE_DESCRIPTION_PIXIE.source?('alttext')
+      assert_not IMAGE_DESCRIPTION_PIXIE.source?('focus_point')
+      assert_not IMAGE_DESCRIPTION_PIXIE.source?(nil)
+      assert_nil IMAGE_DESCRIPTION_PIXIE.source_for(content_with_text_properties('description' => opted_in('alttext')), 'description')
     end
 
     test 'ImageDescriptionPixie offers a suggestion for the edited locale alone' do
@@ -196,19 +195,21 @@ module DataCycleCore
 
       # the editor a wand sits in writes that translation and nothing else, so a suggestion for
       # another locale would have nowhere to go
-      assert_equal({ 'de' => 'Ein Feld voller Lavendel' }, DESCRIPTION_PIXIE.suggestion_by_locale(value, 'de'))
-      assert_empty DESCRIPTION_PIXIE.suggestion_by_locale(value, 'it')
+      assert_equal({ 'de' => 'Ein Feld voller Lavendel' }, IMAGE_DESCRIPTION_PIXIE.suggestion_by_locale(value, 'de'))
+      assert_empty IMAGE_DESCRIPTION_PIXIE.suggestion_by_locale(value, 'it')
       # a provider answering with a bare string is offered under the locale that was asked for
-      assert_equal({ 'de' => 'Lavendelfeld' }, DESCRIPTION_PIXIE.suggestion_by_locale('Lavendelfeld', 'de'))
-      assert_empty DESCRIPTION_PIXIE.suggestion_by_locale(nil, 'de')
+      assert_equal({ 'de' => 'Lavendelfeld' }, IMAGE_DESCRIPTION_PIXIE.suggestion_by_locale('Lavendelfeld', 'de'))
+      assert_empty IMAGE_DESCRIPTION_PIXIE.suggestion_by_locale(nil, 'de')
     end
 
     test 'ImageDescriptionPixie strips the markup a service answered with' do
       # one of the editors a suggestion is offered to is a rich text editor, whose import pastes
       # what it is given as HTML
-      assert_equal 'Lavendel', DESCRIPTION_PIXIE.plain_text('  <b>Lavendel</b> ')
-      assert_equal({ 'de' => 'Berg & Tal' }, DESCRIPTION_PIXIE.suggestion_by_locale({ 'de' => '<p>Berg &amp; Tal</p>' }, 'de'))
-      assert_empty DESCRIPTION_PIXIE.suggestion_by_locale({ 'de' => '<br>' }, 'de')
+      assert_equal 'Lavendel', IMAGE_DESCRIPTION_PIXIE.editor_text('  <b>Lavendel</b> ', nil)
+      assert_equal({ 'de' => 'Berg & Tal' }, IMAGE_DESCRIPTION_PIXIE.suggestion_by_locale({ 'de' => '<p>Berg &amp; Tal</p>' }, 'de'))
+      assert_empty IMAGE_DESCRIPTION_PIXIE.suggestion_by_locale({ 'de' => '<br>' }, 'de')
+      # the ALT text of Bild is a rich text editor, which must not receive the markup an entity hid
+      assert_equal({ 'de' => '<p>&lt;b&gt;Berg&lt;/b&gt; &amp; Tal</p>' }, IMAGE_DESCRIPTION_PIXIE.suggestion_by_locale({ 'de' => '&lt;b&gt;Berg&lt;/b&gt; &amp; Tal' }, 'de', RICH_TEXT))
     end
 
     test 'ImageDescriptionPixie offers only the attributes the user may edit' do
@@ -220,11 +221,11 @@ module DataCycleCore
       denying_user = DataCycleCore::User.new
       denying_user.define_singleton_method(:can_attribute?) { |*| false }
 
-      with_feature(DESCRIPTION_PIXIE, configuration: { 'attribute_keys' => ['description', 'caption'] }) do
-        assert_equal ['caption', 'description'], DESCRIPTION_PIXIE.editable_attribute_keys(content, allowing_user).sort
-        assert_empty DESCRIPTION_PIXIE.editable_attribute_keys(content, denying_user)
-        assert_empty DESCRIPTION_PIXIE.editable_attribute_keys(content, nil)
-        assert_empty DESCRIPTION_PIXIE.editable_attribute_keys(nil, allowing_user)
+      with_feature(IMAGE_DESCRIPTION_PIXIE, configuration: { 'attribute_keys' => ['description', 'caption'] }) do
+        assert_equal ['caption', 'description'], IMAGE_DESCRIPTION_PIXIE.editable_attribute_keys(content, allowing_user).sort
+        assert_empty IMAGE_DESCRIPTION_PIXIE.editable_attribute_keys(content, denying_user)
+        assert_empty IMAGE_DESCRIPTION_PIXIE.editable_attribute_keys(content, nil)
+        assert_empty IMAGE_DESCRIPTION_PIXIE.editable_attribute_keys(nil, allowing_user)
       end
     end
 
@@ -238,48 +239,48 @@ module DataCycleCore
     end
 
     test 'ImageDescriptionPixie generates the computed text for every image while nothing narrows it' do
-      with_feature(DESCRIPTION_PIXIE) do
-        assert DESCRIPTION_PIXIE.generate?(image_content)
-        assert DESCRIPTION_PIXIE.generate?(content_from(name: 'Canto', identifier: 'canto'))
+      with_feature(IMAGE_DESCRIPTION_PIXIE) do
+        assert IMAGE_DESCRIPTION_PIXIE.generate?(image_content)
+        assert IMAGE_DESCRIPTION_PIXIE.generate?(content_from(name: 'Canto', identifier: 'canto'))
       end
 
-      with_feature(DESCRIPTION_PIXIE, dependencies_allowed: false) do
-        assert_not DESCRIPTION_PIXIE.generate?(image_content)
+      with_feature(IMAGE_DESCRIPTION_PIXIE, dependencies_allowed: false) do
+        assert_not IMAGE_DESCRIPTION_PIXIE.generate?(image_content)
       end
     end
 
     test 'ImageDescriptionPixie generates the computed text only for the named external systems' do
       scope = { 'generate_for' => { 'external_sources' => ['Canto'] } }
 
-      with_feature(DESCRIPTION_PIXIE, configuration: scope) do
-        assert DESCRIPTION_PIXIE.generate?(content_from(name: 'Canto', identifier: 'canto'))
-        assert DESCRIPTION_PIXIE.generate?(content_from(name: 'Canto DAM', identifier: 'Canto')), 'the identifier is accepted too'
-        assert_not DESCRIPTION_PIXIE.generate?(content_from(name: 'Wikidata', identifier: 'wikidata'))
+      with_feature(IMAGE_DESCRIPTION_PIXIE, configuration: scope) do
+        assert IMAGE_DESCRIPTION_PIXIE.generate?(content_from(name: 'Canto', identifier: 'canto'))
+        assert IMAGE_DESCRIPTION_PIXIE.generate?(content_from(name: 'Canto DAM', identifier: 'Canto')), 'the identifier is accepted too'
+        assert_not IMAGE_DESCRIPTION_PIXIE.generate?(content_from(name: 'Wikidata', identifier: 'wikidata'))
         # an editorial upload belongs to no import, so a narrowed feature leaves it to the wands
-        assert_not DESCRIPTION_PIXIE.generate?(image_content)
-        assert_not DESCRIPTION_PIXIE.generate?(nil)
+        assert_not IMAGE_DESCRIPTION_PIXIE.generate?(image_content)
+        assert_not IMAGE_DESCRIPTION_PIXIE.generate?(nil)
       end
     end
 
     test 'ImageDescriptionPixie narrowing the computed text leaves the wands untouched' do
-      with_feature(DESCRIPTION_PIXIE, configuration: { 'generate_for' => { 'external_sources' => ['Canto'] } }) do
-        assert DESCRIPTION_PIXIE.allowed?(image_content), 'the generate buttons stay available everywhere the DESCRIPTION_PIXIE is'
+      with_feature(IMAGE_DESCRIPTION_PIXIE, configuration: { 'generate_for' => { 'external_sources' => ['Canto'] } }) do
+        assert IMAGE_DESCRIPTION_PIXIE.allowed?(image_content), 'the generate buttons stay available everywhere the IMAGE_DESCRIPTION_PIXIE is'
       end
     end
 
     test 'ImageDescriptionPixie generates in the configured languages, defaulting to the main one' do
-      DESCRIPTION_PIXIE.stub(:configuration, ->(*) { {} }) do
-        assert_equal [I18n.default_locale.to_s], DESCRIPTION_PIXIE.generate_languages
+      IMAGE_DESCRIPTION_PIXIE.stub(:configuration, ->(*) { {} }) do
+        assert_equal [I18n.default_locale.to_s], IMAGE_DESCRIPTION_PIXIE.generate_languages
       end
 
       # every language is a vision call of its own, so an unconfigured feature pays for one
-      DESCRIPTION_PIXIE.stub(:configuration, ->(*) { { 'generate_for' => { 'languages' => ['de', 'en'] } } }) do
-        assert_equal ['de', 'en'], DESCRIPTION_PIXIE.generate_languages
+      IMAGE_DESCRIPTION_PIXIE.stub(:configuration, ->(*) { { 'generate_for' => { 'languages' => ['de', 'en'] } } }) do
+        assert_equal ['de', 'en'], IMAGE_DESCRIPTION_PIXIE.generate_languages
       end
 
       # the languages belong to :generate_for:, so a stray top-level key is not one of them
-      DESCRIPTION_PIXIE.stub(:configuration, ->(*) { { 'languages' => ['de', 'en'] } }) do
-        assert_equal [I18n.default_locale.to_s], DESCRIPTION_PIXIE.generate_languages
+      IMAGE_DESCRIPTION_PIXIE.stub(:configuration, ->(*) { { 'languages' => ['de', 'en'] } }) do
+        assert_equal [I18n.default_locale.to_s], IMAGE_DESCRIPTION_PIXIE.generate_languages
       end
     end
 
@@ -306,7 +307,7 @@ module DataCycleCore
     # content whose universal_classifications hold the given stub classifications
     def content_with_universal_classifications(properties, classifications)
       content = image_content
-      content.define_singleton_method(:allowed_properties_for_user) { |_user| properties }
+      content.define_singleton_method(:allowed_properties_for_user) { |_user, **| properties }
       content.define_singleton_method(:universal_classifications) { classifications }
       content
     end

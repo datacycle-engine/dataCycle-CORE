@@ -4,9 +4,13 @@ json ||= {}
 key_new = attribute_key(key, definition)
 api_property_definition = api_definition(definition)
 
-data_value = {
-  '@id': load_value_object(content, key, value, options[:languages], api_property_definition, options[:expand_language]).try(:id)
-}
+asset = load_value_object(content, key, value, options[:languages], api_property_definition, options[:expand_language])
+
+# An asset is an assets row, not a things row, so no export wave can render it: flat mode routes it
+# through the collector, which raises rather than publish a reference nothing resolves. Unreachable in
+# the shipped schemas (all six `type: asset` properties are api.disabled), so flat_graph_test.rb pins
+# the guard on the one test schema that leaves it enabled.
+data_value = flat_graph? ? graph_node_reference(asset) : { '@id': asset.try(:id) }
 
 json = { key_new.camelize(:lower) => data_value } if data_value.present?
 json

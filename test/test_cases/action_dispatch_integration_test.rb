@@ -28,6 +28,10 @@ module DataCycleCore
         perform_enqueued_jobs
         content
       end
+
+      def auth_headers(user)
+        { Authorization: "Bearer #{user.access_token}" }
+      end
     end
   end
 end

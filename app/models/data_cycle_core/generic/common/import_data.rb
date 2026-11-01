@@ -35,7 +35,7 @@ module DataCycleCore
 
                     logging.phase_finished(step_label, total, Time.current - start_time)
                   rescue StandardError => e
-                    logging.phase_failed(e, utility_object.external_source, step_label, utility_object.step_name, 'import_failed.datacycle')
+                    logging.phase_failed(e, utility_object.external_source, step_label, utility_object.step_name, 'import_failed.datacycle', utility_object.credential_key)
                     raise
                   end
                 end

@@ -117,7 +117,10 @@ module DataCycleCore
         end
       end
 
+      # Every push reaches its receiver through this endpoint - webhook jobs via #send_request, refresh
+      # strategies directly - so this is where a deactivated system is refused.
       def endpoint
+        external_system.ensure_activated!(:export)
         return @endpoint if defined? @endpoint
 
         @endpoint = begin

@@ -701,6 +701,104 @@ module DataCycleCore
         assert_equal 'expensive', resupplied.price_range, 'the conversion importer can re-supply a shared attribute, which sets the new value'
       end
 
+      test '[#52674] the conversion keeps the life-cycle stage the import does not deliver' do
+        target_template = DataCycleCore::ThingTemplate.find_by(template_name: 'TemplateConversionTarget')
+        archived_id = DataCycleCore::Concept.id_for_tree_with_name('Inhaltspools', 'Archiv')
+        source = create_content('TemplateConversionSource', { name: 'Archived Source', mandatory_note: 'x', external_key: 'tc-stage-kept', external_source_id: @external_system.id, data_pool: [archived_id] })
+
+        assert_equal [archived_id], source.data_pool.pluck(:id), 'guard: the source is archived'
+
+        create_or_update_content(
+          utility_object: @utility_object,
+          template: target_template,
+          data: { 'external_key' => 'tc-stage-kept', 'name' => 'Archived Source' }
+        )
+        converted = DataCycleCore::Thing.find(source.id)
+
+        assert_equal 'TemplateConversionTarget', converted.template_name
+        assert_equal [archived_id], converted.data_pool.pluck(:id), 'the stage is neither dropped nor reset to the default'
+      end
+
+      test '[#52674] the conversion keeps the life-cycle stage when only one of the two templates flags it' do
+        plain = DataCycleCore::Thing.new(template_name: 'TemplateConversionPlainPool')
+        flagged = DataCycleCore::Thing.new(template_name: 'TemplateConversionSource')
+
+        assert_not_includes plain.obsolete_property_names_for('TemplateConversionTarget'), 'data_pool', 'only the target flags it'
+        assert_not_includes flagged.obsolete_property_names_for('TemplateConversionPlainPool'), 'data_pool', 'only the source flags it'
+      end
+
+      test '[#52674] the conversion fills in a default the import does not deliver' do
+        target_template = DataCycleCore::ThingTemplate.find_by(template_name: 'TemplateConversionTarget')
+        source = create_content('TemplateConversionSource', { name: 'Source Without Stage', mandatory_note: 'x', external_key: 'tc-default-filled', external_source_id: @external_system.id })
+
+        assert_empty source.data_pool, 'guard: the source has no stage'
+
+        create_or_update_content(
+          utility_object: @utility_object,
+          template: target_template,
+          data: { 'external_key' => 'tc-default-filled', 'name' => 'Source Without Stage' }
+        )
+        converted = DataCycleCore::Thing.find(source.id)
+
+        assert_equal 'TemplateConversionTarget', converted.template_name
+        assert_equal [DataCycleCore::Concept.id_for_tree_with_name('Inhaltspools', 'Aktuelle Inhalte')], converted.data_pool.pluck(:id)
+      end
+
+      test '[#52674] the conversion fills in a translated default in every locale' do
+        target_template = DataCycleCore::ThingTemplate.find_by(template_name: 'TemplateConversionTarget')
+        source = create_content('TemplateConversionSource', { name: 'Bilingual Source', mandatory_note: 'x', external_key: 'tc-default-locales', external_source_id: @external_system.id })
+        I18n.with_locale(:en) { update_content(source, { name: 'Bilingual Source' }) }
+        # every template carries the translated dummy, which defaults to do_not_show
+        dummy_by_locale = -> { [:de, :en].index_with { |locale| I18n.with_locale(locale) { DataCycleCore::Thing.find(source.id).dummy } } }
+
+        assert_equal({ de: 'do_not_show', en: 'do_not_show' }, dummy_by_locale.call, 'guard: creation fills it in for both locales')
+
+        create_or_update_content(
+          utility_object: @utility_object,
+          template: target_template,
+          data: { 'external_key' => 'tc-default-locales', 'name' => 'Bilingual Source' }
+        )
+
+        assert_equal({ de: 'do_not_show', en: 'do_not_show' }, dummy_by_locale.call)
+      end
+
+      test '[#52674] materializing the defaults reports the errors of the locale whose write failed' do
+        content = create_content('TemplateConversionTarget', { name: 'Failing Defaults', external_key: 'tc-default-errors', external_source_id: @external_system.id })
+        I18n.with_locale(:en) { update_content(content, { name: 'Failing Defaults' }) }
+        fail_in_en = lambda do |**|
+          next true unless I18n.locale == :en
+
+          content.errors.add(:name, 'is broken')
+          false
+        end
+
+        content.stub(:set_data_hash, fail_in_en) do
+          # Title is the en label of name, so the error is worded in the locale whose pass failed
+          assert_equal ['Title is broken'], content.send(:materialize_template_default_errors)
+        end
+      end
+
+      test '[#52674] UpdateTemplateDefaultsJob fills in the defaults after a template change outside the import' do
+        source = create_content('TemplateConversionSource', { name: 'Source Changed Directly', mandatory_note: 'x', external_key: 'tc-default-job', external_source_id: @external_system.id })
+        source.update!(template_name: 'TemplateConversionTarget')
+
+        assert_empty DataCycleCore::Thing.find(source.id).data_pool, 'guard: the template change alone leaves the default to the job'
+
+        DataCycleCore::UpdateTemplateDefaultsJob.perform_now(source.id)
+        converted = DataCycleCore::Thing.find(source.id)
+
+        assert_equal [DataCycleCore::Concept.id_for_tree_with_name('Inhaltspools', 'Aktuelle Inhalte')], converted.data_pool.pluck(:id)
+      end
+
+      test '[#52674] UpdateTemplateDefaultsJob fills in the defaults of a content without any translation' do
+        source = DataCycleCore::Thing.create!(template_name: 'TemplateConversionSource', external_key: 'tc-default-untranslated', external_source_id: @external_system.id)
+        source.update!(template_name: 'TemplateConversionTarget')
+
+        DataCycleCore::UpdateTemplateDefaultsJob.perform_now(source.id)
+
+        assert_equal [DataCycleCore::Concept.id_for_tree_with_name('Inhaltspools', 'Aktuelle Inhalte')], DataCycleCore::Thing.find(source.id).data_pool.pluck(:id)
+      end
+
       test 'can_become? treats the target equivalently whether given as a ThingTemplate, a template Thing (as the importer passes it), a String or a Symbol' do
         thing = create_content('POI', { name: 'Poly POI', external_key: 'tc-poly-ok', external_source_id: @external_system.id })
         template_thing = DataCycleCore::Thing.new(template_name: 'Lift') # exactly what the importer's load_template builds

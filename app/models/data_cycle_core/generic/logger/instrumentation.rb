@@ -70,8 +70,8 @@ module DataCycleCore
           # @log.info " -> \"#{title} (\##{id})\" #{@kind}ed (#{num} of #{total || '?'})"
         end
 
-        def phase_failed(exception, external_system, step_label, step_name = '', channel = 'download_failed.datacycle')
-          error_instrument(exception:, external_system:, step_label:, step_name:, channel:, namespace: 'background_jobs')
+        def phase_failed(exception, external_system, step_label, step_name = '', channel = 'download_failed.datacycle', credential_key = nil)
+          error_instrument(exception:, external_system:, step_label:, step_name:, channel:, credential_key:, namespace: 'background_jobs')
         end
 
         # A single item the step could not store, in a step that carries on regardless. Its own channel,
@@ -158,7 +158,8 @@ module DataCycleCore
           exception: nil,
           namespace: 'instrumentation_logging',
           channel: 'instrumentation_logging.datacycle',
-          item_id: nil
+          item_id: nil,
+          credential_key: nil
         )
           ActiveSupport::Notifications.instrument channel, {
             message:,
@@ -169,7 +170,8 @@ module DataCycleCore
             type: @kind,
             severity:,
             exception:,
-            item_id:
+            item_id:,
+            credential_key:
           }
         end
       end

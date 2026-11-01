@@ -242,6 +242,7 @@ module DataCycleCore
           add_inverse_aggregate_properties!
           add_inverse_linked_to_text_properties!
           add_reusable_embedded_properties!
+          add_auto_geocoding_properties!
           disable_original_property_for_overlays!
           check_priorities_for_geographic_properties!
           add_required_properties!
@@ -310,6 +311,10 @@ module DataCycleCore
           Extensions::ReusableEmbedded.append_reusable_props!(@templates)
         end
 
+        def add_auto_geocoding_properties!
+          Extensions::AutoGeocode.append_ownership_props!(@templates)
+        end
+
         def disable_original_property_for_overlays!
           @templates.each do |template|
             Extensions::Overlay.disable_original_properties!(template.dig(:data, :properties))
@@ -338,7 +343,8 @@ module DataCycleCore
             data: transformed_data,
             set: data_template[:set],
             mixins: transformer.mixin_paths,
-            api_schema_types: transformer.api_schema_types
+            api_schema_types: transformer.api_schema_types,
+            pruned_parameters: transformer.pruned_parameters
           }
         end
 

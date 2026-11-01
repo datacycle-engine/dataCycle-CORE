@@ -6,8 +6,7 @@ module DataCycleCore
     PRIORITY = 12
 
     queue_as :default
-    # job priority (lower runs earlier); must not override the +priority+ reader, otherwise
-    # ActiveJob cannot bump it between retries (see JobExtensions::Callbacks)
+    # job priority (lower runs earlier)
     queue_with_priority PRIORITY
     # deduplicate queued jobs per content, which is what UniqueApplicationJob keys its
     # abort_if_queued check on

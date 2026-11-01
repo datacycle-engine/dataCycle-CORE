@@ -1,0 +1,17 @@
+// The AI cockpit's start page (ai_cockpit/show.html.erb), which entrypoints/ai_cockpit.js pulls in.
+// Its classes carry the prefix ac-, its tokens and sizes come from the design handoff of the
+// aiCockpit prototype, and its breakpoints are 640, 768 and 1024 px (_mixins.scss).
+@use "ai_cockpit/tokens";
+@use "ai_cockpit/base";
+@use "ai_cockpit/header";
+@use "ai_cockpit/intro";
+@use "ai_cockpit/composer";
+@use "ai_cockpit/glance";
+@use "ai_cockpit/tiles";
+@use "ai_cockpit/chats";
+@use "ai_cockpit/workflows";
+@use "ai_cockpit/switch";
+@use "ai_cockpit/run";
+@use "ai_cockpit/toasts";
+@use "ai_cockpit/skeletons";
+@use "ai_cockpit/footer";

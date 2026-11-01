@@ -56,7 +56,7 @@ module DataCycleCore
                 items: {
                   type: 'object',
                   properties: {
-                    attribute: { type: 'string', description: argument_description('attribute_condition.attribute', locale:) },
+                    attribute: { type: 'string' },
                     # minProperties: 1 -- "in": {} filters nothing. Without that boundary the
                     # endpoint's total would come back while applied_filters names the attribute
                     # (see Mcp::AttributeFilter#build_filters, which rejects the same case server-side).
@@ -113,17 +113,21 @@ module DataCycleCore
           # LAST: the Sortable scopes rebuild the order through query_without_order (discarding the
           # relevance ordering of a text search along the way) -- applied before a filter, it would
           # be overwritten again by that filter's scope.
-          sort_scope = DataCycleCore::Mcp::SortScope.build(arguments, template_names: scope_template_names(context))
+          sort_scope = DataCycleCore::Mcp::SortScope.build(arguments, template_names: scope_template_names(context), lookup_live_template_names: -> { live_scope_template_names(context) })
           search = sort_scope.apply(search) if sort_scope.present?
 
           limit = limit_from(arguments)
           # count BEFORE the pagination: the real total hit count (not capped by limit), so that
           # "count me ..." requests are reliable. items is the first page of it.
           total = search.count
-          things = search.page(1).per(limit).to_a
+          # The planner expects hits and walks the sort index until it has `limit` of them, so with no
+          # more hits than that the paged query can read every row of things: dc:trailClosed true over
+          # 26,862 tours, none of them closed, read all 1.85M and ran past the statement timeout.
+          # Unpaged, the planner sorts the hits instead, at about the cost of the count.
+          things = total > limit ? search.page(1).per(limit).to_a : search.to_a
 
           description = filter_description(arguments, groups, context:, place_scope:, search:, explain:, sort_scope:)
-          add_warning(unresolved_concepts_warning(description.unresolved_ids), unresolved_place_warning(description.unresolved_place))
+          add_warning(unresolved_concepts_warning(description.unresolved_ids), unresolved_place_warning(description.unresolved_place), place_scope&.ambiguity_warning)
 
           {
             count: total,
@@ -134,6 +138,18 @@ module DataCycleCore
         end
 
         private
+
+        # Enough for an LLM to identify/pick a result without the full get_content payload.
+        def summarize_thing(thing)
+          {
+            id: thing.id,
+            template_name: thing.template_name,
+            title: thing.attribute_to_h(thing.title_property_name),
+            backend_url: DataCycleCore::Mcp.backend_url(thing),
+            created_at: thing.created_at,
+            updated_at: thing.updated_at
+          }
+        end
 
         # A passed id without a concept filters NOTHING, so count is the UNFILTERED set -- reported
         # as an answer that is a plausible and much too high number. applied_filters names the group

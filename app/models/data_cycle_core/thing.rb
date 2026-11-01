@@ -45,7 +45,8 @@ module DataCycleCore
       # :nullify must stay: it runs before the delete and preempts the FK ON DELETE CASCADE
       has_many :thing_history_links, class_name: 'DataCycleCore::ThingHistoryLink', dependent: :nullify, foreign_key: :thing_history_id, inverse_of: :thing_history
       has_many :geometry_histories, class_name: 'DataCycleCore::GeometryHistory', inverse_of: :thing_history
-      has_many :embedding_histories, class_name: 'DataCycleCore::EmbeddingHistory', inverse_of: :thing_history
+      # A version's vectors: :delete_all for the reason Thing's has_many :embeddings gives.
+      has_many :embedding_histories, class_name: 'DataCycleCore::EmbeddingHistory', dependent: :delete_all, inverse_of: :thing_history
       # rubocop:enable Rails/HasManyOrHasOneDependent
 
       def available_locales
@@ -177,9 +178,10 @@ module DataCycleCore
     has_many :full_concept_contents, -> { without_broader }, inverse_of: false, class_name: 'DataCycleCore::CollectedConceptContent'
     has_many :full_concepts, through: :full_concept_contents, class_name: 'DataCycleCore::Concept', source: :concept
     has_many :full_concept_schemes, through: :full_concept_contents, class_name: 'DataCycleCore::ConceptScheme', source: :concept_scheme
-    has_many :content_collection_links, class_name: 'DataCycleCore::ContentCollectionLink'
+    has_many :content_collection_links, class_name: 'DataCycleCore::ContentCollectionLink', autosave: true
     has_many :geometries, class_name: 'DataCycleCore::Geometry', inverse_of: :thing, autosave: true
-    has_many :embeddings, class_name: 'DataCycleCore::Embedding', inverse_of: :thing
+    # Delete, not nullify: embeddings.thing_id is NOT NULL.
+    has_many :embeddings, class_name: 'DataCycleCore::Embedding', dependent: :delete_all, inverse_of: :thing
     has_one :primary_geometry, -> { primary }, class_name: 'DataCycleCore::Geometry', inverse_of: false, foreign_key: :thing_id
 
     has_many :content_content_links_a, -> { with_relation }, class_name: 'DataCycleCore::ContentContent::Link', foreign_key: :content_a_id, inverse_of: :content_a
@@ -207,6 +209,16 @@ module DataCycleCore
         .where(original_id: select(:id).reorder(nil))
         .where(false_positive: false)
         .order(score: :desc)
+    end
+
+    # An id in the spelling the id column stores it in, nil if it spells no uuid. Postgres finds a
+    # content under any spelling of its uuid (upper case, braced, unhyphenated), so an id a request
+    # names matches the ids read back from the database only in this spelling.
+    #
+    # @param id [String, nil]
+    # @return [String, nil]
+    def self.stored_id(id)
+      type_for_attribute(:id).cast(id)
     end
 
     def cache_key

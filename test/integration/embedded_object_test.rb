@@ -126,6 +126,40 @@ module DataCycleCore
       assert_includes @response.body, timeline_item.name
     end
 
+    test 'render existing embedded object readonly with linked collections' do
+      user = User.find_by(email: 'tester@datacycle.at')
+      stored_filter = DataCycleCore::StoredFilter.create!(name: 'readonly embedded filter', user:, language: ['de'])
+      watch_list = DataCycleCore::WatchList.create!(full_path: 'readonly embedded watch list', user:)
+      content = DataCycleCore::TestPreparations.create_content(template_name: 'Entity-With-Collection-And-Table', data_hash: {
+        name: 'readonly parent',
+        embedded_module: [{ name: 'readonly module', collections: [stored_filter.id, watch_list.id] }]
+      })
+      embedded = content.embedded_module.first
+
+      assert_equal [stored_filter.id, watch_list.id], embedded.collections.pluck(:id)
+
+      post remote_render_path, xhr: true, as: :json, params: {
+        partial: 'data_cycle_core/contents/editors/embedded/single_item',
+        options: {
+          content: { class: content.class.name, id: content.id },
+          object: { class: embedded.class.name, id: embedded.id },
+          definition: content.schema.dig('properties', 'embedded_module'),
+          key: 'thing[datahash][embedded_module]',
+          locale: 'de',
+          index: 0,
+          options: { readonly: true }
+        }
+      }, headers: {
+        referer: edit_thing_path(content)
+      }
+
+      assert_response :success
+      html = Nokogiri::HTML.fragment(response.body)
+
+      assert_not_nil html.at_css("select[name$='[collections][]'][disabled]")
+      assert_equal [stored_filter.id, watch_list.id], html.css("input[type=hidden][name$='[collections][]']").pluck('value').compact_blank
+    end
+
     test 'update content -> update nested embedded' do
       content_with_nested_item = DataCycleCore::TestPreparations.create_content(template_name: 'Service', data_hash: {
         name: 'Service mit nested embedded',

@@ -219,15 +219,14 @@ module DataCycleCore
 
     test 'become specific user' do
       sign_in(User.find_by(email: 'admin@datacycle.at'))
+      guest = User.find_by(email: 'guest@datacycle.at')
 
-      post user_become_path(User.find_by(email: 'guest@datacycle.at')), params: {}, headers: {
+      post user_become_path(guest), params: {}, headers: {
         referer: users_path
       }
 
-      assert_redirected_to unauthorized_exception_path
+      assert_redirected_to user_path(guest)
       follow_redirect!
-
-      guest = User.find_by(email: 'guest@datacycle.at')
 
       assert_select 'button.show-sidebar[data-dc-tooltip=?]', guest.email do
         assert_select '> span.user-initials', guest.initials
@@ -268,15 +267,6 @@ module DataCycleCore
 
       assert_response :success
       assert response.parsed_body.key?('valid')
-    end
-
-    def build_throwaway_user(**overrides)
-      attrs = DataCycleCore::TestPreparations.load_dummy_data_hash('users', 'user').merge(
-        'email' => "throwaway_#{Time.now.getutc.to_f}@datacycle.at",
-        'confirmed_at' => 1.day.ago
-      ).merge(overrides.transform_keys(&:to_s))
-
-      DataCycleCore::User.create!(attrs)
     end
 
     test 'destroy removes a user' do

@@ -45,6 +45,13 @@ en:
         instruction_2: If you didn't request this, please ignore this email.
         instruction_3: Your password won't change until you access the link above and create a new one.
         subject: Reset password instructions
+      set_password_instructions:
+        action: Set my password
+        instruction: An account has been created for you to open content that is shared with you. Set your password through the link below, then sign in with your email address and this password.
+        subject: Set your password
+        validity:
+          one: The link is valid for %{count} hour. After that, you can request a new one on the sign-in page with “%{link}”.
+          other: The link is valid for %{count} hours. After that, you can request a new one on the sign-in page with “%{link}”.
       unlock_instructions:
         action: Unlock my account
         greeting: Hello %{recipient}!
@@ -69,6 +76,8 @@ en:
       send_paranoid_instructions: If your email address exists in our database, you will receive a password recovery link at your email address in a few minutes.
       updated: Your password has been changed successfully. You are now signed in.
       updated_not_active: Your password has been changed successfully.
+      user:
+        not_recoverable: The password of external users cannot be reset.
     registrations:
       destroyed: Bye! Your account has been successfully cancelled. We hope to see you again soon.
       edit:

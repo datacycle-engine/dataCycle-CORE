@@ -16,6 +16,18 @@ describe DataCycleCore::MasterData::DataConverter do
     a ? b : true
   end
 
+  describe 'long geometries' do
+    it 'tells a geometry that runs to many points from a point and from text that only looks like WKT' do
+      assert_equal 'LineString', subject.long_geometry('LINESTRING Z (8.18 52.06 70.0, 8.19 52.07 71.0)').geometry_type.type_name
+      assert_equal 'MultiPolygon', subject.long_geometry('MULTIPOLYGON (((0 0, 1 0, 1 1, 0 0)))').geometry_type.type_name
+      # a point stays short, and a title "POLYGON (Live)" does not parse
+      assert_nil subject.long_geometry('POINT (8.18 52.06)')
+      assert_nil subject.long_geometry('POLYGON (Live)')
+      assert_nil subject.long_geometry(nil)
+      assert_nil subject.long_geometry(42)
+    end
+  end
+
   describe 'convert key' do
     it 'does not touch key items' do
       assert_nil(subject.convert_to_type('key', nil))

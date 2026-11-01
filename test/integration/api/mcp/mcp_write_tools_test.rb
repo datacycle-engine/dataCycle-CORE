@@ -40,7 +40,7 @@ module DataCycleCore
           # internal key -- determined dynamically rather than hard-coded, so the test does not hang
           # on a template change.
           @renamed_attribute = DataCycleCore::Mcp::WritableAttributes
-            .new(DataCycleCore::Thing.new(template_name: 'Artikel'))
+            .new(DataCycleCore::Thing.new(template_name: 'Artikel'), user: @user)
             .to_a
             .find { |a| a[:api_name].present? && a[:api_name] != a[:attribute] }
         end
@@ -62,6 +62,30 @@ module DataCycleCore
         test 'list_writable_attributes rejects an unknown template' do
           with_write_enabled do
             body = call_tool_raw('list_writable_attributes', { 'template_name' => 'NotATemplate' })
+
+            assert body.dig('result', 'isError')
+          end
+        end
+
+        # An imported content allows far fewer attributes than its template: listed by template, a
+        # client would retry the very names update_content just refused (Redmine #52726).
+        test 'list_writable_attributes with an id lists what update_content writes on that content' do
+          with_write_enabled do
+            content = create_content('Artikel', { name: 'MCP Write List Imported' }, @user)
+            content.update_column(:external_source_id, DataCycleCore::ExternalSystem.first.id)
+            result = call_tool('list_writable_attributes', { 'id' => content.id })
+
+            assert_equal content.id, result['id']
+            assert_equal 'Artikel', result['template_name']
+            assert_not_includes result['attributes'].pluck('attribute'), 'name'
+            assert_includes call_tool('list_writable_attributes', { 'template_name' => 'Artikel' })['attributes'].pluck('attribute'), 'name'
+          end
+        end
+
+        test 'list_writable_attributes with an id rejects a token that may not update that content' do
+          with_write_enabled do
+            content = create_content('Artikel', { name: 'MCP Write List Denied' }, @user)
+            body = call_tool_raw('list_writable_attributes', { 'id' => content.id }, token: @guest.access_token)
 
             assert body.dig('result', 'isError')
           end
@@ -151,6 +175,7 @@ module DataCycleCore
 
             assert_equal 'Artikel', content.template_name
             assert_equal 'MCP Write Alpha', content.title
+            assert_equal "http://localhost:3000/things/#{content.id}", result['backend_url']
             assert result['created']
             assert_includes result['applied_attributes'], 'name'
             assert_empty result['ignored_attributes']
@@ -277,6 +302,139 @@ module DataCycleCore
           end
         end
 
+        # :update on the content is not enough for an attribute its editor does not let the user
+        # write, here the name of an imported Artikel (Redmine #52726).
+        test 'update_content does not write an attribute the editor refuses' do
+          with_write_enabled do
+            content = create_content('Artikel', { name: 'MCP Write Imported' }, @user)
+            content.update_column(:external_source_id, DataCycleCore::ExternalSystem.first.id)
+            body = call_tool_raw('update_content', { 'id' => content.id, 'data' => { 'name' => 'MCP Write Overwritten' } })
+            detail = body.dig('result', 'structuredContent', 'errors', 0, 'detail').to_s
+
+            assert body.dig('result', 'isError')
+            assert_includes detail, 'ignored: name'
+            assert_includes detail, "list_writable_attributes with id '#{content.id}'"
+            assert_equal 'MCP Write Imported', content.reload.title
+          end
+        end
+
+        # The nested attributes of an embedded go through the same editor-rights filter as the top
+        # level: name and url are writable on an Action, date_modified and dc_mongo_key are not, and
+        # the refused ones come back as dotted ignored paths rather than reaching the embedded
+        # (Redmine #52726).
+        test 'create_content filters the attributes of an embedded item by the user rights' do
+          with_write_enabled do
+            result = call_tool('create_content', {
+              'template_name' => 'Artikel',
+              'data' => { 'name' => 'MCP Embedded Attrs', 'potential_action' => [{ 'name' => 'book', 'url' => 'https://example.com', 'date_modified' => '2020-01-01', 'dc_mongo_key' => 'x' }] }
+            })
+
+            assert_includes result['applied_attributes'], 'potential_action'
+            assert_includes result['ignored_attributes'], 'potential_action.0.date_modified'
+            assert_includes result['ignored_attributes'], 'potential_action.0.dc_mongo_key'
+
+            action = DataCycleCore::Thing.find(result['id']).potential_action.first
+
+            assert_equal 'book', action.name
+            assert_nil action.try(:dc_mongo_key)
+          end
+        end
+
+        # The filter reads an embedded's items from an array only, so it drops any other shape whole
+        # instead of passing it on: a create reads a hash as indexed items ({ '0' => item }) and
+        # wrote every key of them, an update failed on one with a 500 (Redmine #52726).
+        test 'create_content drops an embedded given as an indexed hash' do
+          with_write_enabled do
+            result = call_tool('create_content', {
+              'template_name' => 'Artikel',
+              'data' => { 'name' => 'MCP Embedded Indexed', 'potential_action' => { '0' => { 'template_name' => 'Action', 'name' => 'book', 'dc_mongo_key' => 'x' } } }
+            })
+
+            assert_includes result['ignored_attributes'], 'potential_action'
+            assert_empty DataCycleCore::Thing.find(result['id']).potential_action
+          end
+        end
+
+        test 'update_content drops an embedded given as an indexed hash' do
+          with_write_enabled do
+            content = create_content('Artikel', { name: 'MCP Embedded Indexed Update', potential_action: [{ name: 'kept' }] }, @user)
+            result = call_tool('update_content', {
+              'id' => content.id,
+              'data' => { 'name' => 'MCP Embedded Indexed Updated', 'potential_action' => { '0' => { 'template_name' => 'Action', 'name' => 'book', 'dc_mongo_key' => 'x' } } }
+            })
+
+            assert_includes result['ignored_attributes'], 'potential_action'
+            assert_equal ['kept'], content.reload.potential_action.map(&:name)
+          end
+        end
+
+        test 'create_content drops an embedded of an embedded item given as an indexed hash' do
+          with_write_enabled do
+            result = call_tool('create_content', {
+              'template_name' => 'Strukturierter Artikel',
+              'data' => { 'name' => 'MCP Embedded Indexed Nested', 'content_block' => [{ 'name' => 'block', 'potential_action' => { '0' => { 'template_name' => 'Action', 'name' => 'book', 'dc_mongo_key' => 'x' } } }] }
+            })
+
+            assert_includes result['ignored_attributes'], 'content_block.0.potential_action'
+            assert_empty DataCycleCore::Thing.find(result['id']).content_block.first.potential_action
+          end
+        end
+
+        # nil is the one value besides an array the filter passes on: it clears the embedded.
+        test 'update_content clears an embedded given as null' do
+          with_write_enabled do
+            content = create_content('Artikel', { name: 'MCP Embedded Null', potential_action: [{ name: 'cleared' }] }, @user)
+            result = call_tool('update_content', { 'id' => content.id, 'data' => { 'potential_action' => nil } })
+
+            assert_includes result['changed_attributes'], 'potential_action'
+            assert_empty content.reload.potential_action
+          end
+        end
+
+        # A create cannot reference existing content by id inside an embedded -- the new parent's
+        # embedded are new too -- so an id there is dropped rather than handed to the write path.
+        test 'create_content drops an id inside an embedded item' do
+          with_write_enabled do
+            other = create_content('Artikel', { name: 'MCP Embedded Other' }, @user)
+            result = call_tool('create_content', {
+              'template_name' => 'Artikel',
+              'data' => { 'name' => 'MCP Embedded Id', 'potential_action' => [{ 'id' => other.id, 'name' => 'book' }] }
+            })
+
+            assert_includes result['ignored_attributes'], 'potential_action.0.id'
+            assert_not_equal other.id, DataCycleCore::Thing.find(result['id']).potential_action.first.id
+          end
+        end
+
+        # The core guard, reached through MCP: update_content may not write over an unrelated content
+        # named by id inside an embedded item (Redmine #52726).
+        test 'update_content may not write over another content through an embedded id' do
+          with_write_enabled do
+            victim = create_content('Artikel', { name: 'MCP Embedded Victim' }, @user)
+            parent = create_content('Artikel', { name: 'MCP Embedded Parent' }, @user)
+            body = call_tool_raw('update_content', { 'id' => parent.id, 'data' => { 'potential_action' => [{ 'id' => victim.id, 'name' => 'pwned' }] } })
+
+            assert body.dig('result', 'isError')
+            assert_equal 'MCP Embedded Victim', victim.reload.title
+            assert_empty parent.reload.potential_action
+          end
+        end
+
+        # The guard reached through MCP for an embedded block: taken up by its bare id, the block of
+        # another content would be this content's own on the next update_content (Redmine #52726).
+        test 'update_content may not take up the embedded block of another content' do
+          with_write_enabled do
+            victim = create_content('Artikel', { name: 'MCP Embedded Block Victim', potential_action: [{ name: 'victim action' }] }, @user)
+            block = victim.potential_action.first
+            parent = create_content('Artikel', { name: 'MCP Embedded Block Parent' }, @user)
+            body = call_tool_raw('update_content', { 'id' => parent.id, 'data' => { 'potential_action' => [{ 'id' => block.id }] } })
+
+            assert body.dig('result', 'isError')
+            assert_empty parent.reload.potential_action
+            assert_equal [victim.id], block.content_a.pluck(:id)
+          end
+        end
+
         # internal_name is stored language-neutral, name per translation: proves the flat "data"
         # hash gets split into {datahash:, translations:} instead of being written to one of them.
         test 'update_content writes only the given attributes and leaves the rest untouched' do
@@ -399,19 +557,13 @@ module DataCycleCore
           response.parsed_body.dig('result', 'tools').to_a.pluck('name')
         end
 
-        def call_tool(name, arguments, token: nil, endpoint_id: nil, language: nil)
-          body = call_tool_raw(name, arguments, token:, endpoint_id:, language:)
+        # McpTestHelper#call_tool, failing on an error response rather than returning its nil data.
+        def call_tool(name, arguments, **)
+          body = call_tool_raw(name, arguments, **)
 
           assert_not body.dig('result', 'isError'), "tool #{name} failed: #{body.dig('result', 'structuredContent').inspect}"
 
           body.dig('result', 'structuredContent', 'data')
-        end
-
-        def call_tool_raw(name, arguments, token: nil, endpoint_id: nil, language: nil)
-          jsonrpc_post('tools/call', { 'name' => name, 'arguments' => arguments }, token: token || @user.access_token, endpoint_id:, language:)
-
-          assert_response :success
-          response.parsed_body
         end
       end
     end

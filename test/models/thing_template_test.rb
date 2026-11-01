@@ -129,6 +129,17 @@ module DataCycleCore
       assert_empty(missing_references(rendered), 'a narrowing scope must not make live references look dangling')
     end
 
+    test 'a template cannot be deleted while a content of it remains' do
+      content = create_content('Artikel', { name: 'Template Delete Restricted' })
+
+      assert_raises(ActiveRecord::InvalidForeignKey) do
+        ActiveRecord::Base.transaction(requires_new: true) do
+          DataCycleCore::ThingTemplate.where(template_name: content.template_name).delete_all
+        end
+      end
+      assert DataCycleCore::Thing.exists?(content.id)
+    end
+
     test 'schema_types and schema_ancestors return arrays' do
       assert_kind_of(Array, @template.schema_types)
       assert_kind_of(Array, @template.schema_ancestors)

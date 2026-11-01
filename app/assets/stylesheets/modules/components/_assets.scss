@@ -854,6 +854,23 @@ ul.asset-list>li .inner span.asset-file-links {
     }
   }
 
+  &.missing-metadata {
+    border-color: $alert-color;
+    background: rgba($alert-color, 0.05);
+
+    .file-thumb,
+    .asset-attribute,
+    .file-info-container .file-detail-container {
+      border-color: rgba($alert-color, 0.2);
+    }
+
+    .missing-metadata-hint {
+      width: 100%;
+      color: $alert-color;
+      font-weight: bold;
+    }
+  }
+
   &.creating {
     .file-buttons .button {
       pointer-events: none;
@@ -898,7 +915,8 @@ ul.asset-list>li .inner span.asset-file-links {
     }
   }
 
-  &.error {
+  &.error,
+  &.missing-metadata {
     height: auto;
   }
 }

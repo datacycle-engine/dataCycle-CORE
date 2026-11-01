@@ -39,6 +39,15 @@ module DataCycleCore
           end
         end
 
+        # The query method a filter parameter runs: its type `t`, prefixed by its method `m` -
+        # `{ 't' => 'content_ids', 'm' => 'e' }` runs `not_content_ids`.
+        #
+        # @param filter [Hash] a filter parameter
+        # @return [String]
+        def self.query_method(filter)
+          "#{FILTER_PREFIX[filter['m']]}#{filter['t']}"
+        end
+
         def self.custom_param_transformation(hash, user)
           send("transform_#{hash['t']}", hash, user) if respond_to?("transform_#{hash['t']}")
 
@@ -49,6 +58,24 @@ module DataCycleCore
           hash['n'] = hash.dig('v', 'name') if hash['v'].is_a?(::Hash) && hash.dig('v', 'name').present?
           hash['v'] = Array.wrap(hash['v'].is_a?(::Hash) ? hash.dig('v', 'stored_filter') : hash['v'])
             .map { |s| param_from_definition(s, hash['c'], user) }
+        end
+
+        # A union's value holds one branch per element - a filter, or a list of filters - and a request
+        # may hand either list in as a Hash by index ({ '0' => {...} }), whose elements are its values.
+        # Anything else is no branch and is skipped, an empty filter or list as well: a dashboard request
+        # carrying `f[...][v]=Union_filter_ids` would otherwise raise wherever the string is read as a
+        # filter, and `{}` wherever the cast turns it into nil. Every reader of a union's value asks this
+        # method, so the query and the comparison with a forced user filter agree on what the union holds.
+        #
+        # @param value [Object] a union filter's `v`
+        # @return [Array<Hash, Array<Hash>>] its branches
+        def self.union_branches(value)
+          branches = value.is_a?(::Hash) ? value.values : Array.wrap(value)
+
+          branches.filter_map do |branch|
+            branch = branch.values if branch.is_a?(::Hash) && branch.keys.all?(/\A\d+\z/)
+            branch if Array.wrap(branch).then { |filters| filters.present? && filters.all? { |filter| filter.is_a?(::Hash) && filter.present? } }
+          end
         end
 
         def self.transform_with_classification_aliases_and_treename(hash, _user)

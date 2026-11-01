@@ -25,6 +25,16 @@ module DataCycleCore
       assert_output(/errors were encountered during import/) { importer.render_errors }
     end
 
+    test 'render_warnings is a no-op without warnings and prints the collected warnings otherwise' do
+      importer = build
+
+      assert_nil importer.render_warnings
+
+      importer.instance_variable_set(:@warnings, ['something unresolved'])
+
+      assert_output(/warnings were encountered during import/) { importer.render_warnings }
+    end
+
     # --- append_concept_mappings! -----------------------------------------------------
 
     test 'append_concept_mappings! concatenates array and string values across files' do
@@ -52,6 +62,26 @@ module DataCycleCore
 
       assert(importer.errors.any? { |e| e.include?('error loading YML File') })
       assert(importer.errors.any? { |e| e.include?('error loading mappings YML File') })
+    end
+
+    test 'a classification_mappings.yml without group labels is an error naming the file and the key' do
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, 'classification_mappings.yml')
+        File.write(path, { 'Tags > A' => 'Other > B', 'Tags > C' => ['Other > D'] }.to_yaml)
+        importer = DataCycleCore::MasterData::Concepts::ConceptImporter.new(paths: [dir], import_concepts: false)
+
+        assert_equal ["error loading mappings YML File (#{path}) => 'Tags > A' is no group label: nest the mappings under one"], importer.errors
+      end
+    end
+
+    test 'a group label set to nil drops that group and keeps the others' do
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, 'classification_mappings.yml'), { 'Cleared' => nil, 'Kept' => { 'Tags > A' => 'Other > B' } }.to_yaml)
+        importer = DataCycleCore::MasterData::Concepts::ConceptImporter.new(paths: [dir], import_concepts: false)
+
+        assert_empty importer.errors
+        assert_equal({ 'Tags > A' => 'Other > B' }, importer.concept_mappings)
+      end
     end
 
     # --- append_concept_schemes! (merge + deduplicate) --------------------------------
@@ -95,6 +125,37 @@ module DataCycleCore
       described = concepts.find { |c| c[:description_i18n].present? }
 
       assert_equal({ de: 'eine Beschreibung' }, described[:description_i18n])
+    end
+
+    test 'parse_concept_scheme reads a tree description given as a string or per locale' do
+      importer = build
+      plain = importer.send(:parse_concept_scheme, { 'name' => 'A', 'description' => 'Eine Beschreibung' })
+      per_locale = importer.send(:parse_concept_scheme, { 'name' => 'B', 'description' => { 'de' => 'Deutsch', 'en' => '' } })
+      undescribed = importer.send(:parse_concept_scheme, { 'name' => 'C' })
+
+      assert_equal({ I18n.locale => 'Eine Beschreibung' }, plain[:description_i18n])
+      assert_equal({ de: 'Deutsch' }, per_locale[:description_i18n])
+      assert_not undescribed.key?(:description_i18n)
+    end
+
+    # #52307: like a concept's translations, a tree's description from the YAML only fills what is empty.
+    test 'import describes a new tree and adds only the locales an existing tree lacks' do
+      existing = DataCycleCore::ConceptScheme.create!(name: 'Importer Described', external_key: 'importer-described', description_i18n: { 'de' => 'Gepflegt' })
+
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, 'classifications.yml'), [
+          { 'name' => 'Importer Described', 'external_key' => 'importer-described', 'description' => { 'de' => 'Aus der YAML', 'en' => 'From the YAML' } },
+          { 'name' => 'Importer New', 'description' => 'Neu' }
+        ].to_yaml)
+
+        importer = DataCycleCore::MasterData::Concepts::ConceptImporter.new(paths: dir, import_mappings: false)
+        importer.import
+
+        assert_empty importer.errors
+      end
+
+      assert_equal({ 'de' => 'Gepflegt', 'en' => 'From the YAML' }, existing.reload.description_i18n)
+      assert_equal({ I18n.locale.to_s => 'Neu' }, DataCycleCore::ConceptScheme.find_by(name: 'Importer New').description_i18n)
     end
 
     # --- parse_concept_scheme (legacy form) -------------------------------------------

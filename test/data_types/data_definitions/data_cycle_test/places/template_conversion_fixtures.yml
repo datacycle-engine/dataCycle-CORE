@@ -1,7 +1,8 @@
 ---
 # Minimal, self-contained templates used only by ContentTemplateConversionTest to assert attribute handling
 # during an in-place type conversion: local preservation, removal of obsolete attributes of every
-# storage type, purging of orphaned source-required attributes, and incoming/outgoing relation checks.
+# storage type, purging of orphaned source-required attributes, the life-cycle stage and its default,
+# and incoming/outgoing relation checks.
 - :data:
     :name: TemplateConversionSource
     :type: object
@@ -29,6 +30,16 @@
         :type: classification
         :tree_label: Inhaltstypen
         :default_value: POI
+      # [#52674] no default_value, so a content can enter the conversion without a stage
+      :data_pool:
+        :label: Inhaltspool
+        :type: classification
+        :tree_label: Inhaltspools
+        :features:
+          :life_cycle:
+            :allowed: true
+        :api:
+          :disabled: true
       :local_note:
         :label: Local Note
         :type: string
@@ -153,6 +164,17 @@
         :type: classification
         :tree_label: Inhaltstypen
         :default_value: POI
+      # [#52674] a conversion fills in this default when the content arrives without a stage
+      :data_pool:
+        :label: Inhaltspool
+        :type: classification
+        :tree_label: Inhaltspools
+        :default_value: Aktuelle Inhalte
+        :features:
+          :life_cycle:
+            :allowed: true
+        :api:
+          :disabled: true
       :local_note:
         :label: Local Note
         :type: string
@@ -201,6 +223,36 @@
               :treeLabel: Inhaltstypen
               :aliases:
                 - Lift
+        :api:
+          :disabled: true
+# [#52674] data_pool without the life_cycle flag, so a conversion from or to it has the flag on one side only.
+- :data:
+    :name: TemplateConversionPlainPool
+    :type: object
+    :content_type: entity
+    :schema_ancestors:
+      - Place
+      - TouristAttraction
+    :properties:
+      :id:
+        :label: id
+        :type: key
+      :schema_types:
+        :label: SchemaTypes
+        :type: classification
+        :tree_label: SchemaTypes
+        :visible: false
+      :name:
+        :label: Titel
+        :type: string
+        :storage_location: translated_value
+        :validations:
+          :required: true
+      :data_pool:
+        :label: Inhaltspool
+        :type: classification
+        :tree_label: Inhaltspools
+        :default_value: Aktuelle Inhalte
         :api:
           :disabled: true
 # Two neutral templates (no data_type → not in any Inhaltstypen subtree) with a global outgoing

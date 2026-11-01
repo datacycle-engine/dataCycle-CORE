@@ -85,6 +85,15 @@ module DataCycleCore
           assert_nil(subject.transcode(content:, key: 'video', computed_parameters: {}))
         end
 
+        # [#51679] a create computes every compute, so a video saved without an asset reaches this too
+        test 'transcode enqueues nothing for a video whose asset is empty' do
+          content = Class.new { def id = 'content-id' }.new
+
+          DataCycleCore::VideoTranscodingJob.stub(:perform_later, ->(*) { flunk('no transcoding job for a video without an asset') }) do
+            assert_nil(subject.transcode(content:, key: 'video', computed_parameters: { 'asset' => nil }))
+          end
+        end
+
         test 'preview_url returns the linked thumbnail when present' do
           value = subject.preview_url(
             content: video_content,

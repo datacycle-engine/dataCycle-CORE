@@ -13,15 +13,14 @@ ignoredOptionalDependencies:
   - canvas
   - jsdom
 overrides:
-  # nanoid "custom generators can loop indefinitely when size is zero"
-  # (GHSA-2v37-7h3g-55p8, high, fixed in 3.3.18). It reaches us only transitively, as
-  # vite > postcss > nanoid. postcss declares `nanoid: ^3.3.17`, so the patched release
-  # already satisfies it and pnpm simply keeps the version it locked first — `pnpm update
-  # nanoid --depth Infinity` is a no-op here. This override lifts the floor instead of
-  # pinning a version, so patch releases keep flowing, and it is scoped to the 3.x line so
-  # the direct nanoid@^5 dependency resolves untouched.
-  # Drop it once postcss requires >= 3.3.18 itself.
-  nanoid@3: ^3.3.18
+  # source-map-js "allows event-loop denial of service through indexed source-map section
+  # offsets" (GHSA-68fv-2mgg-jv7q, high, fixed in 1.2.2). It reaches us only transitively,
+  # as sass > source-map-js and vite > postcss > source-map-js. sass declares
+  # `source-map-js: >=0.6.2 <2.0.0`, so the patched release already satisfies it and pnpm
+  # keeps the version it locked first. This override lifts the floor instead of pinning a
+  # version, so patch releases keep flowing.
+  # Drop it once sass requires >= 1.2.2 itself.
+  source-map-js: ^1.2.2
 auditConfig:
   ignoreGhsas:
     # fabric "Stored XSS via SVG Export" — not reachable in our integration and not

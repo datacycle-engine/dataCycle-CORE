@@ -8,10 +8,11 @@ module DataCycleCore
       # extended below, adapts it to the SDK interface.
       class Base
         extend DataCycleCore::Mcp::Tools::Publication
+        extend DataCycleCore::Mcp::BadRequest
 
         class << self
           attr_accessor :tool_name
-          attr_writer :description_key, :record_queries
+          attr_writer :description_key
 
           # Key of the tool description in config/locales/{de,en}.mcp.yml. Default: the tool_name.
           #
@@ -23,13 +24,6 @@ module DataCycleCore
           # It stays settable for the case where several tools share one description.
           def description_key
             @description_key || tool_name
-          end
-
-          # Whether a call of this tool lands in the user's query history (Mcp::QueryLog).
-          # Default true: every tool call IS a query by the user. The only exceptions are tools that
-          # read the history themselves -- they would otherwise clutter it with their own lookups.
-          def record_queries?
-            @record_queries != false
           end
 
           # Declares the input_schema lazily: the block runs at the first actual access (e.g.
@@ -47,7 +41,7 @@ module DataCycleCore
             if block
               @input_schema_block = block
             else
-              input_schemas[locale] ||= enforce_uuid_format(reject_unknown_arguments(@input_schema_block.call(locale)))
+              input_schemas[locale] ||= reject_unknown_arguments(@input_schema_block.call(locale))
             end
           end
 
@@ -66,7 +60,7 @@ module DataCycleCore
           # likelier case, not the exception.
           #
           # Centrally here and not per tool, so a newly added tool cannot get through without the
-          # boundary either (the same argument as for the query history in Publication#to_mcp_tool). Nested
+          # boundary either (the same argument as for the query log in Publication#to_mcp_tool). Nested
           # objects stay the business of the respective schema: for some of them (search_contents'
           # schedule, the free-form data hash of the write tools) an open shape is intended.
           def reject_unknown_arguments(schema)
@@ -76,37 +70,26 @@ module DataCycleCore
             schema.merge(additionalProperties: false)
           end
 
-          # Makes every format: 'uuid' in a schema enforceable by placing Mcp::UUID_CONSTRAINTS
-          # (pattern plus length) beside it -- the mcp gem validates with format: false, so the
-          # keyword alone rejects nothing (rationale and measurement at Mcp::UUID_CONSTRAINTS).
+          # Rejects every value that is not a UUID where the schema declares format: 'uuid'. The mcp
+          # gem validates the arguments with format: false (MCP::Tool::Schema#schemer), so the
+          # declaration alone rejects nothing, and a pattern beside it would go to the model with
+          # every request, once per id parameter. A concept NAME instead of the id ("wandern") is the
+          # likeliest LLM mistake there; unchecked it ran into Mcp::FilterDescription's ::uuid[] cast
+          # and came back as a PG::InvalidTextRepresentation.
           #
-          # Central and recursive rather than at every property, for two reasons. First, the
-          # declarations come from two sources: the path parameters from the OpenAPI document
-          # (#openapi_property), the array parameters from the tool schema itself -- repeated at
-          # every site, the assertion would be spread across 13 id parameters in 11 tools. Second,
-          # the element shape does not sit at the same depth everywhere: for
-          # classification_alias_id_groups (an array of arrays) it is two items levels below the
-          # property, and precisely such an overlooked level is invisible from outside as a missing
-          # check.
-          #
-          # An existing pattern is left untouched: a parameter demanding a NARROWER shape than an
-          # arbitrary UUID should be allowed to keep it.
-          def enforce_uuid_format(node)
-            case node
-            when Hash
-              node = node.reverse_merge(DataCycleCore::Mcp::UUID_CONSTRAINTS) if node[:format] == 'uuid'
-              node.transform_values { |value| enforce_uuid_format(value) }
-            when Array
-              node.map { |value| enforce_uuid_format(value) }
-            else
-              node
-            end
+          # Recursive over the schema, because the element shape sits at different depths: two items
+          # levels below classification_alias_id_groups, an array of arrays.
+          def reject_non_uuids!(arguments)
+            path, value = non_uuids(input_schema, arguments).first
+            return if path.nil?
+
+            bad_request!(path, DataCycleCore::Mcp::Translations.t('errors.not_a_uuid', value: value.truncate(60)))
           end
 
           # Localized tool description from config/locales/{de,en}.mcp.yml
-          # (mcp.tools.<description_key>.description). interpolations e.g. endpoint_name:.
-          def description(locale: I18n.default_locale, **interpolations)
-            DataCycleCore::Mcp::Translations.t("tools.#{description_key}.description", locale:, **interpolations)
+          # (mcp.tools.<description_key>.description).
+          def description(locale: I18n.default_locale)
+            DataCycleCore::Mcp::Translations.t("tools.#{description_key}.description", locale:)
           end
 
           # Localized description of a tool argument from config/locales/{de,en}.mcp.yml
@@ -136,7 +119,7 @@ module DataCycleCore
             # naming only the second sends the search in the wrong direction in the first case.
             raise "OpenAPI operation '#{operation_id}' is unknown or has no path parameter '#{param_name}' (tool: #{tool_name})" if schema.nil?
 
-            # Deep, not shallow: #enforce_uuid_format matches node[:format], so a string-keyed
+            # Deep, not shallow: #reject_non_uuids! matches node[:format], so a string-keyed
             # 'items' => { 'format' => 'uuid' } -- selectThings' uuid[] list, the first array
             # parameter read from OpenAPI -- would pass it by and ship unchecked UUIDs.
             property = schema.deep_symbolize_keys
@@ -148,11 +131,7 @@ module DataCycleCore
           #
           # That puts the value in exactly one place -- the place the client reads it from -- rather
           # than additionally as a literal in #call and a third time as prose ("default 20") in the
-          # description. In suggest/suggest_by_title the literal value in #call was a hand-copied
-          # second version of the OpenAPI default (Parameters.query_integer(default:)): change it
-          # there and the schema derived from OpenAPI keeps naming the new value while the old one is
-          # applied -- the same silent drift openapi_property was introduced against in the first
-          # place.
+          # description.
           #
           # Language-independent although input_schema is not: what is localized are the
           # descriptions, not the default -- so the default language's schema suffices here.
@@ -161,8 +140,8 @@ module DataCycleCore
           end
 
           # One OpenAPI document per language for ALL tools, rather than one per openapi_property
-          # call: every instantiation builds the complete document (DocumentBuilder), and the tools
-          # call openapi_property 16 times between them. The cache deliberately hangs off Base and
+          # call: every instantiation builds the complete document (DocumentBuilder), and several
+          # tools call openapi_property. The cache deliberately hangs off Base and
           # not off the respective subclass, or there would be one per tool. Lifetime as for the
           # schema cache above: one process, no invalidation -- a template change takes effect only
           # after a restart, exactly as before this change.
@@ -173,6 +152,21 @@ module DataCycleCore
           # @return [Hash{Symbol => DataCycleCore::Mcp::Document}] one document per locale, process-wide.
           def openapi_documents
             @openapi_documents ||= {}
+          end
+
+          private
+
+          # [[path, value], ...] for every string below value whose schema node declares format: 'uuid'.
+          def non_uuids(schema, value, path = nil)
+            if schema[:format] == 'uuid'
+              value.is_a?(String) && !value.uuid? ? [[path, value]] : []
+            elsif value.is_a?(Array)
+              value.each_with_index.flat_map { |item, index| non_uuids(schema[:items].to_h, item, "#{path}[#{index}]") }
+            elsif value.is_a?(Hash)
+              schema[:properties].to_h.flat_map { |name, property| value.key?(name) ? non_uuids(property, value[name], [path, name].compact.join('.')) : [] }
+            else
+              []
+            end
           end
         end
 
@@ -193,7 +187,20 @@ module DataCycleCore
           @warnings ||= []
         end
 
+        # When the oldest Mcp::Measurement behind THIS call's numbers was measured, shipped in the
+        # envelope's `measured_at` (Tools::Publication): a cached count can be up to
+        # Mcp::Measurement::STALE_TTL old, and a client can only qualify a number whose age it sees
+        # (see Mcp::ConceptSchemeMetrics). nil for a tool reporting no cached numbers --
+        # search_contents reads the cached template names, but counts live.
+        attr_reader :measured_at
+
         private
+
+        # Runs the block and keeps when the oldest measurement it read was measured as #measured_at.
+        def report_measured_at(&)
+          result, @measured_at = DataCycleCore::Mcp::Measurement.oldest_measured_at(&)
+          result
+        end
 
         # Not #warn: Kernel#warn already means "write to stderr" on every object, and a second
         # meaning on that name is what the same-name-same-meaning rule exists to prevent.
@@ -213,77 +220,51 @@ module DataCycleCore
           limit.to_i
         end
 
-        # Language of a tool argument: the explicit argument, otherwise the mount's language
-        # (Servers::Base puts it into the context), otherwise the instance's default language.
-        #
-        # No 'de' as a fallback in the gem: the language is instance-specific, and a fixed value is a
-        # silent false assumption on every differently configured instance -- the query then runs
-        # against the index of a language the endpoint does not carry at all and returns too few or
-        # no hits without erroring.
-        def locale_from(arguments, context)
-          Array(arguments[:locale].presence || context[:locale] || I18n.default_locale).map(&:to_sym)
-        end
-
         # Template names in the mount's result space (endpoint or instance-wide) -- so that
         # attribute discovery (list_attributes) and the attribute details in search_contents'
-        # applied_filters see the same section (as Mcp::EndpointFacets does for the facets).
+        # applied_filters see the same section (as Mcp::EndpointFacets does for the facets). Read off
+        # the cached template counts, which search_contents would otherwise repeat as a DISTINCT over
+        # the result space with every call, sorted or not.
         def scope_template_names(context)
+          DataCycleCore::Mcp::TemplateCounts.call(context[:base_query]).pluck(:template_name)
+        end
+
+        # The same names as they are now, for a check that must not reject a template the cached ones
+        # do not know yet (Mcp::SortScope#sortable_attribute).
+        def live_scope_template_names(context)
           context[:base_query].query.reorder(nil).reselect(:template_name).distinct.pluck(:template_name)
         end
 
-        # Scheme representations for list_facets/browse_concept_schemes/facet_values: identity,
-        # measured metrics (Mcp::ConceptSchemeMetrics) and the curated definition from
-        # config/locales/{de,en}.mcp.yml.
+        # Scheme representation for list_facets/facet_values: identity, measured metrics
+        # (Mcp::ConceptSchemeMetrics) and the description the instance maintains for the tree, if any.
         #
-        # The plural is the entry point because the metrics are counted in one batch: calling
-        # describe_scheme per tree would be an N+1 on the discovery path an LLM calls first.
-        def describe_schemes(schemes, context)
-          schemes = schemes.to_a
-          metrics = DataCycleCore::Mcp::ConceptSchemeMetrics.new(scheme_ids: schemes.map(&:id), base_query: context[:base_query])
-
-          schemes.map { |scheme| describe_scheme(scheme, metrics:) }
-        end
-
-        # Without a definition a client sees only the tree name and has to guess the dimension from
-        # it -- "Feratel - Infrastrukturklassifizierungen" does not reveal that the dietary
-        # categories hang there, "Regionen Vorarlberg" does not reveal that it is the touristic
-        # rather than the administrative division. The guess is not recognisably wrong: the client
-        # filters on a plausible tree, gets a plausible number and reports it without reservation.
+        # Without a description a client sees only the tree name and has to guess the dimension from
+        # it. The guess is not recognisably wrong: the client filters on a plausible tree, gets a
+        # plausible number and reports it without reservation -- so where the session's language has
+        # no description, the default locale's stands in.
         #
-        # description is absent (rather than empty) when the tree has no definition -- which keeps
-        # "not curated" distinguishable from "curated and empty". The metrics sit beside it and not
-        # inside the text, because a definition cannot state its own age (see
+        # description is absent (rather than empty) when the tree has none -- which keeps
+        # "not described" distinguishable from "described as empty". The metrics sit beside it and not
+        # inside the text, because a description cannot state its own age (see
         # Mcp::ConceptSchemeMetrics).
         def describe_scheme(scheme, metrics:)
           {
             id: scheme.id,
             name: scheme.name,
             **metrics.for(scheme.id),
-            description: DataCycleCore::Mcp::Translations.concept_scheme_description(scheme.name)
+            description: DataCycleCore::Utility::Sanitize::String.plain_text(scheme.description.presence || scheme.description(locale: I18n.default_locale))
           }.compact
         end
 
         # Normalises an ApiRenderer's response to a hash and thins it to a point ceiling -- see
-        # Mcp::SeriesPayload for both. One place for statistics/timeseries/elevation_profile, which
-        # all three take the same route.
+        # Mcp::SeriesPayload for both. One place for timeseries and elevation_profile, which take
+        # the same route.
         def rendered_hash(result)
           payload = DataCycleCore::Mcp::SeriesPayload.new(result)
 
           add_warning(payload.warning)
 
           payload.to_h
-        end
-
-        # Compact thing representation shared by search_contents/select_things -- enough
-        # for an LLM to identify/pick a result without the full get_content payload.
-        def summarize_thing(thing)
-          {
-            id: thing.id,
-            template_name: thing.template_name,
-            title: thing.attribute_to_h(thing.title_property_name),
-            created_at: thing.created_at,
-            updated_at: thing.updated_at
-          }
         end
       end
     end

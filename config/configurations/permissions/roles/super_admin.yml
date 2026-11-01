@@ -7,8 +7,21 @@ manage_subjects:
       - :object_browser
       - :cache
       - :report
-      - DataCycleCore::UserGroup
       - DataCycleCore::Permission
+
+user_group_actions:
+  actions: read
+  segment: SubjectByConditions
+  parameters: DataCycleCore::UserGroup
+
+# as for admins (admin.yml's user_group_edit_actions): only system_admin.yml hands out the AI cockpit
+# without holding it
+user_group_edit_actions:
+  actions: [create, update, destroy]
+  segment: UserGroupsWithinOwnPermissions
+  parameters:
+    - openwebui_chat
+    - n8n_workflows
 
 # whitelist of dash_board actions for super_admin (no :manage so the
 # computed-attribute recompute stays reserved for system_admin, see system_admin.yml)
@@ -29,10 +42,8 @@ dash_board_actions:
   parameters:
     - - :dash_board
 
-# no :manage - it would include auto_login, so opening a data link sent to a super_admin would
-# sign whoever holds the link in as that super_admin (#52010)
 data_link_actions:
-  actions: [read, create, update, destroy, create_editable_links]
+  actions: manage
   segment: SubjectByConditions
   parameters: DataCycleCore::DataLink
 
@@ -370,12 +381,6 @@ download_user_info_activity:
   actions: download_user_info_activity
   segment: SubjectByConditions
   parameters: DataCycleCore::User
-
-translate_feature_api:
-  actions: api_translate_text
-  segment: SubjectByConditions
-  parameters:
-    - - DataCycleCore::Feature::Translate
 
 manage_oauth_apps:
   actions: manage

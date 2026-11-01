@@ -62,6 +62,31 @@ module DataCycleCore
       validate_proxy_urls(DataCycleCore::Feature::ImageProxy.config, content)
     end
 
+    test 'image proxy leaves the format of an svg off the url, only an explicit format rasterizes it' do
+      DataCycleCore.features[:image_proxy][:enabled] = true
+      DataCycleCore::Feature::ImageProxy.reload
+
+      svg = upload_svg_image 'test_transparent.svg'
+      svg_content = DataCycleCore::TestPreparations.create_content(template_name: 'Bild', data_hash: { name: 'Test SVG', asset: svg.id })
+      jpeg_content = DataCycleCore::TestPreparations.create_content(template_name: 'Bild', data_hash: { name: 'Test Bild 1', asset: upload_image('test_rgb.jpeg').id })
+
+      DataCycleCore::Feature::ImageProxy.config.each_key do |variant|
+        next if variant == 'dynamic'
+
+        assert_empty File.extname(DataCycleCore::Feature::ImageProxy.process_image(content: svg_content, variant:))
+      end
+
+      assert_equal '.jpeg', File.extname(DataCycleCore::Feature::ImageProxy.process_image(content: jpeg_content, variant: 'default'))
+
+      png_url = DataCycleCore::Feature::ImageProxy.process_image(
+        content: svg_content,
+        variant: 'dynamic',
+        image_processing: { 'resize_type' => 'fit', 'width' => 100, 'height' => 100, 'enlarge' => 0, 'gravity' => 'ce', 'format' => 'png' }
+      )
+
+      assert_equal '.png', File.extname(png_url)
+    end
+
     def validate_proxy_urls(config, content)
       allowed_schemes = ['http', 'https']
 

@@ -94,7 +94,7 @@ curl --url https://MY_DATACYCLE_URL/api/v4/concept_schemes \
      --header 'Content-Type: application/json'
 ```
 
-Neben den beiden token-basierten Authentifizierungs-Varianten wird auch [Basic Auth](https://datatracker.ietf.org/doc/html/rfc7617) mit Benutzername (bzw. E-Mailadresse) und Passwort unterstützt.
+E-Mail-Adresse und Passwort nimmt nur der Login ```POST /api/v4/auth/login``` entgegen, im Request-Body oder per [Basic Auth](https://datatracker.ietf.org/doc/html/rfc7617), und stellt dafür ein Token aus.
 
 
 #### OAuth 2.0 / OpenID Connect

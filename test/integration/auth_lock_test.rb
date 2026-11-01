@@ -117,7 +117,7 @@ module DataCycleCore
 
     test '/api/v4/auth/login - failed attempts return 401' do
       Devise.maximum_attempts.times do |i|
-        post api_v4_authentication_login_path, params: { email: @user.email, password: "wrong#{i}", warden_strategy: 'email_password' }
+        post api_v4_authentication_login_path, params: { email: @user.email, password: "wrong#{i}" }
 
         assert_response :unauthorized
         assert_equal 401, response.status
@@ -145,10 +145,10 @@ module DataCycleCore
 
     test '/api/v4/auth/login - account is not locked under threshold' do
       (Devise.maximum_attempts - 1).times do |i|
-        post api_v4_authentication_login_path, params: { email: @user.email, password: "wrong#{i}", warden_strategy: 'email_password' }
+        post api_v4_authentication_login_path, params: { email: @user.email, password: "wrong#{i}" }
       end
 
-      post api_v4_authentication_login_path, params: { email: @user.email, password: @user_data[:password], warden_strategy: 'email_password' }
+      post api_v4_authentication_login_path, params: { email: @user.email, password: @user_data[:password] }
 
       assert_response :success
       assert_equal 200, response.status
@@ -166,10 +166,10 @@ module DataCycleCore
 
     test '/api/v4/auth/login - account is locked after threshold' do
       Devise.maximum_attempts.times do |i|
-        post api_v4_authentication_login_path, params: { email: @user.email, password: "wrong#{i}", warden_strategy: 'email_password' }
+        post api_v4_authentication_login_path, params: { email: @user.email, password: "wrong#{i}" }
       end
 
-      post api_v4_authentication_login_path, params: { email: @user.email, password: @user_data[:password], warden_strategy: 'email_password' }
+      post api_v4_authentication_login_path, params: { email: @user.email, password: @user_data[:password] }
 
       assert_response :unauthorized
       assert_equal 401, response.status
@@ -179,18 +179,18 @@ module DataCycleCore
     # either constant has to break this test instead of travelling along with it
     test '/api/v4/auth/login - lockout is reported apart from invalid credentials' do
       (Devise.maximum_attempts - 1).times do |i|
-        post api_v4_authentication_login_path, params: { email: @user.email, password: "wrong#{i}", warden_strategy: 'email_password' }
+        post api_v4_authentication_login_path, params: { email: @user.email, password: "wrong#{i}" }
 
         assert_equal 'invalid combination of email and password', response.parsed_body.dig('errors', 0, 'detail')
       end
 
-      post api_v4_authentication_login_path, params: { email: @user.email, password: 'wrong', warden_strategy: 'email_password' }
+      post api_v4_authentication_login_path, params: { email: @user.email, password: 'wrong' }
 
       assert_predicate @user.reload, :access_locked?
       assert_equal 'account_locked', response.parsed_body.dig('errors', 0, 'detail')
 
       # the correct password while the lock is in effect must not read as a wrong one either
-      post api_v4_authentication_login_path, params: { email: @user.email, password: @user_data[:password], warden_strategy: 'email_password' }
+      post api_v4_authentication_login_path, params: { email: @user.email, password: @user_data[:password] }
 
       assert_response :unauthorized
       assert_equal 'account_locked', response.parsed_body.dig('errors', 0, 'detail')
@@ -208,7 +208,7 @@ module DataCycleCore
 
     test '/api/v4/auth/login - API lockout is shared with browser sign-in (cross-flow blocking)' do
       Devise.maximum_attempts.times do |i|
-        post api_v4_authentication_login_path, params: { email: @user.email, password: "wrong#{i}", warden_strategy: 'email_password' }
+        post api_v4_authentication_login_path, params: { email: @user.email, password: "wrong#{i}" }
       end
 
       post '/users/sign_in', params: { user: { email: @user.email, password: @user_data[:password] } }
@@ -221,7 +221,7 @@ module DataCycleCore
         post '/users/sign_in', params: { user: { email: @user.email, password: "wrong#{i}" } }
       end
 
-      post api_v4_authentication_login_path, params: { email: @user.email, password: 'wrong', warden_strategy: 'email_password' }
+      post api_v4_authentication_login_path, params: { email: @user.email, password: 'wrong' }
 
       assert_response :unauthorized
       assert_equal 401, response.status
@@ -229,16 +229,16 @@ module DataCycleCore
 
     test '/api/v4/auth/login - account unlocks after 1 hour' do
       Devise.maximum_attempts.times do |i|
-        post api_v4_authentication_login_path, params: { email: @user.email, password: "wrong#{i}", warden_strategy: 'email_password' }
+        post api_v4_authentication_login_path, params: { email: @user.email, password: "wrong#{i}" }
       end
 
-      post api_v4_authentication_login_path, params: { email: @user.email, password: @user_data[:password], warden_strategy: 'email_password' }
+      post api_v4_authentication_login_path, params: { email: @user.email, password: @user_data[:password] }
 
       assert_response :unauthorized
       assert_equal 401, response.status
 
       travel Devise.unlock_in + 1.second do
-        post api_v4_authentication_login_path, params: { email: @user.email, password: @user_data[:password], warden_strategy: 'email_password' }
+        post api_v4_authentication_login_path, params: { email: @user.email, password: @user_data[:password] }
 
         assert_response :success
         assert_equal 200, response.status
@@ -263,10 +263,10 @@ module DataCycleCore
 
     test '/api/v4/auth/login - API unlocking is shared with browser sign-in (cross-flow blocking)' do
       Devise.maximum_attempts.times do |i|
-        post api_v4_authentication_login_path, params: { email: @user.email, password: "wrong#{i}", warden_strategy: 'email_password' }
+        post api_v4_authentication_login_path, params: { email: @user.email, password: "wrong#{i}" }
       end
 
-      post api_v4_authentication_login_path, params: { email: @user.email, password: @user_data[:password], warden_strategy: 'email_password' }
+      post api_v4_authentication_login_path, params: { email: @user.email, password: @user_data[:password] }
 
       assert_response :unauthorized
       assert_equal 401, response.status
@@ -288,7 +288,7 @@ module DataCycleCore
       assert_equal I18n.t('devise.failure.locked', locale: DataCycleCore.ui_locales.first), flash[:alert]
 
       travel Devise.unlock_in + 1.second do
-        post api_v4_authentication_login_path, params: { email: @user.email, password: @user_data[:password], warden_strategy: 'email_password' }
+        post api_v4_authentication_login_path, params: { email: @user.email, password: @user_data[:password] }
 
         assert_response :success
         assert_equal 200, response.status

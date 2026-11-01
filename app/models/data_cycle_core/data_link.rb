@@ -3,6 +3,7 @@
 module DataCycleCore
   class DataLink < ApplicationRecord
     after_commit :set_release_status, on: [:create, :update], if: -> { permissions == 'write' }
+    after_create_commit :invite_receiver_to_set_password
 
     belongs_to :item, polymorphic: true, optional: false
     belongs_to :data_link_content_item, foreign_key: 'data_link_id'
@@ -41,12 +42,6 @@ module DataCycleCore
     def is_valid?
       now = Time.zone.now.round
       (valid_from.nil? || valid_from <= now) && (valid_until.nil? || valid_until >= now)
-    end
-
-    # Whatever auto_login grants, a receiver whose role ranks above the creator's is never signed
-    # in, and nobody is once the creator is deleted (#52010).
-    def logs_in_receiver?
-      creator&.has_rank?(receiver&.role&.rank.to_i) && receiver&.can?(:auto_login, self)
     end
 
     def self.valid_stored_filters
@@ -88,6 +83,13 @@ module DataCycleCore
     end
 
     private
+
+    # A receiver created for a link only has a random password, and the link no longer signs them in.
+    # This runs for every link, not only mailed ones: a link saved without sending it can still reach
+    # its receiver through the copy button.
+    def invite_receiver_to_set_password
+      receiver.invite_to_set_password
+    end
 
     def set_release_status
       creator.subscriptions.find_or_create_by(subscribable_id: item.id, subscribable_type: item.class.base_class.name) if item.is_a?(DataCycleCore::Thing) && creator != receiver

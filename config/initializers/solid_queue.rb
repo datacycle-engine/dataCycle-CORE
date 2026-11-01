@@ -18,3 +18,11 @@ SolidQueue.on_worker_start do |worker|
   DataCycleCore.concurrent_job_threads = worker.pool.size
   DataCycleCore::WorkerMemoryGuard.supervise(worker)
 end
+
+# +SolidQueue::Supervisor#start+ runs the start hooks before its maintenance task starts calling
+# +SolidQueue::Process.prune+, which would fail the claims of workers that died before this
+# supervisor started.
+SolidQueue.on_start do |supervisor|
+  DataCycleCore::JobRecovery.release_claims_of_previous_run(supervisor)
+  DataCycleCore::JobRecovery.unlock
+end

@@ -46,5 +46,26 @@ module DataCycleCore
 
       assert_equal ['import', 'download'], types
     end
+
+    # The subscribers log the step error before the repeated-failure check, so a check that raises
+    # (its UPDATE on a statement_timeout, say) cannot cost the step its error line.
+    test 'a raising repeated-failure check still leaves the step error logged' do
+      logged = []
+      log = Object.new
+      log.define_singleton_method(:dc_log) { |severity, _data| logged << severity }
+      external_system = Object.new
+      external_system.define_singleton_method(:check_for_repeated_failure) { |*| raise 'check failed' }
+
+      DataCycleCore::Loggers::InstrumentationLogger.stub(:with_logger, ->(**, &block) { block.call(log) }) do
+        ['import', 'download'].each do |kind|
+          assert_raises(RuntimeError) do
+            DataCycleCore::Generic::Logger::Instrumentation.new(kind)
+              .phase_failed(StandardError.new('boom'), external_system, 'label', 'step', "#{kind}_failed.datacycle")
+          end
+        end
+      end
+
+      assert_equal [:error, :error], logged
+    end
   end
 end

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'rake_helpers/concept_filter_upgrade_helper'
+require 'rake_helpers/translate_feature_upgrade_helper'
 
 namespace :dc do
   namespace :upgrade do
@@ -143,6 +144,23 @@ namespace :dc do
       File.write(file_path, new_text)
       puts AmazingPrint::Colors.green('✔')
     end
+
+    desc 'move the project configs onto datacycle-feature-translate'
+    task move_translate_to_feature_gem: :environment do
+      TranslateFeatureUpgradeHelper.rename_configs(Rails.root).each do |path|
+        puts "moved #{path.relative_path_from(Rails.root)} onto datacycle-feature-translate #{AmazingPrint::Colors.green('✔')}"
+      end
+
+      stale = TranslateFeatureUpgradeHelper.stale_files(Rails.root)
+      if stale.present?
+        puts AmazingPrint::Colors.red("!!! WARNING: these still name core's translate feature or the legacy DeepL endpoint !!!")
+        stale.each { |path| puts "  #{path.relative_path_from(Rails.root)}" }
+      end
+
+      next unless DataCycleCore.features.dig(:translate, :enabled) && DataCycleCore::Feature['Translate'].nil?
+
+      puts AmazingPrint::Colors.red('!!! WARNING: translate is enabled, but datacycle-feature-translate is not installed (guides/overview.md#how-to-add-a-feature) !!!')
+    end
   end
 
   desc 'run all available upgrades'
@@ -164,5 +182,7 @@ namespace :dc do
     Rake::Task['dc:upgrade:rename_classification_filters_to_concept_filters'].reenable
     Rake::Task['dc:upgrade:drop_postgres_version_pin'].invoke
     Rake::Task['dc:upgrade:drop_postgres_version_pin'].reenable
+    Rake::Task['dc:upgrade:move_translate_to_feature_gem'].invoke
+    Rake::Task['dc:upgrade:move_translate_to_feature_gem'].reenable
   end
 end

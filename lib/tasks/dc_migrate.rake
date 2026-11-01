@@ -179,57 +179,19 @@ namespace :dc do
 
       contents.find_each do |content|
         queue.append do
-          I18n.with_locale(content.first_available_locale) do
-            asset_type = content.schema&.dig('properties', 'asset', 'asset_type')
-            if asset_type.blank?
-              logger.warn("missing asset_type for #{content.id}")
-              progressbar.increment
-              next
-            end
-
-            file_url = content.try(:content_url)
-            if file_url.blank?
-              logger.warn("missing content_url for #{content.id}")
-              progressbar.increment
-              next
-              # elsif file_url.split('/').last&.starts_with?('.')
-              #   # add dummy filename if missing
-              #   file_url = file_url.split('/').tap { |a| a[-1] = "dummy.#{file_url.split('.').last}" }.join('/')
-            end
-
-            asset_model = DataCycleCore.asset_objects
-              .find { |a| a == "DataCycleCore::#{asset_type.classify}" }
-              &.safe_constantize
-            asset = asset_model&.new(name: content.title, remote_file_url: file_url)
-
-            unless asset&.save
-              logger.error("asset for #{content.id} not saved: #{asset.errors&.full_messages}")
-              progressbar.increment
-              next
-            end
-
-            content.external_source_to_external_system_syncs(DataCycleCore::ExternalSystemSync::SYNC_TYPES[:duplicate])
-
-            valid = content.set_data_hash(
-              data_hash: {
-                asset: asset.id,
-                url: nil
-              },
-              prevent_history: true,
-              update_search_all: false
-            )
-
-            if valid
-              logger.info("Successfully loaded asset for #{content.id} from #{file_url}")
-            else
-              logger.error("Error saving content: #{content.errors.messages}")
-            end
-
-            progressbar.increment
-          rescue DataCycleCore::Error::Asset::RemoteFileDownloadError
-            progressbar.increment
-            logger.error("Error downloading asset for #{content.id} from #{file_url}")
+          file_url = content.try(:content_url)
+          if file_url.blank?
+            logger.warn("missing content_url for #{content.id}")
+            next progressbar.increment
           end
+
+          content.download_external_asset
+          content.external_source_to_external_system_syncs(DataCycleCore::ExternalSystemSync::SYNC_TYPES[:duplicate])
+          logger.info("Successfully loaded asset for #{content.id} from #{file_url}")
+          progressbar.increment
+        rescue DataCycleCore::Error::Asset::RemoteFileDownloadError, ActiveRecord::RecordInvalid => e
+          progressbar.increment
+          logger.error("asset for #{content.id} not saved: #{e.message}")
         end
       end
 

@@ -104,17 +104,13 @@ module DataCycleCore
       data_set.updated_at = save_time
       data_set.save
 
-      data_set_place = DataCycleCore::Thing.new(template_name: 'testPlace')
-      data_set_place.created_at = save_time
-      data_set_place.updated_at = save_time
-      data_set_place.save
-      data_set_place.set_data_hash(data_hash: { 'name' => 'Das it ein testPlace!' }, save_time: save_time + 2.seconds)
-      data_set_place.save
-
-      data_hash = { 'name' => 'Dies ist ein Test!', 'test_place' => [{ 'id' => data_set_place.id }] }
+      # the place is created through the slot: testPlace is an entity template, and an entity
+      # named by id is never taken up into an embedded slot (Content::EmbeddedReferenceGuard)
+      data_hash = { 'name' => 'Dies ist ein Test!', 'test_place' => [{ 'name' => 'Das it ein testPlace!' }] }
       data_set.set_data_hash(data_hash:, save_time: save_time + 4.seconds)
       data_set.save
 
+      data_set_place = data_set.test_place.first
       returned_data_hash = data_set.get_data_hash
       expected_hash = data_hash
       expected_hash['test_place'][0] = data_set_place.get_data_hash

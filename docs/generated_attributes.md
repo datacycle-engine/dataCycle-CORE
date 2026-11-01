@@ -62,7 +62,15 @@ deklariert nichts davon, und die Begründung je injizierter Zeile steht an der K
   `ArtificialIntelligenceAgent`. Die Kennzeichnung wird unter `contributor` an die bestehenden
   Mitwirkenden angehängt, nicht daneben ausgespielt, und das nur in v4: die
   `append`-Transformation ist ausschließlich in den v4-Partials implementiert, unter v2/v3 wäre
-  daraus ein eigener Key `contributorGenerated` geworden.
+  daraus ein eigener Key `contributorGenerated` geworden;
+- an jeder Berechnung, deren `:parameters:` `contributor_generated` nennen (etwa
+  `dc_ai_degree_of_involvement` aus dem `ai_involvement`-Mixin), `compute.async: true` (#51679): sie
+  kann die Kennzeichnung erst lesen, wenn der Job sie berechnet hat. In Templates ohne
+  Companion-Attribut entfällt der Parameter beim Import, und die Berechnung bleibt, wie deklariert,
+  inline. Nur die Kennzeichnung braucht das, weil sie das einzige verschobene Attribut ist, das der
+  Transformer injiziert. Eine Berechnung, die ein Companion-Attribut liest, deklariert ihre
+  Verschiebung selbst: das Template nennt das Companion-Attribut beim Namen, und die Validierung
+  lehnt eine zu frühe Berechnung ab.
 
 `blocked_by` nennt das Basisattribut und, wo dieses ein Overlay trägt, dessen `_override` — die
 beiden redaktionellen Attribute, die leer sein müssen, damit generiert wird. Nicht

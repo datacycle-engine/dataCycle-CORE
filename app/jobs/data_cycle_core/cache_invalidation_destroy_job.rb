@@ -10,24 +10,23 @@ module DataCycleCore
     # Sorted before hashing so the key identifies the set rather than the row order: every caller but
     # ConceptScheme's batching plucks without an ORDER BY, so the same contents can arrive
     # in any order — two such enqueues must not look like two jobs.
-    limits_concurrency key: ->(*args) { "#{args[2]}/#{args[1]}/#{Digest::SHA256.hexdigest(Array.wrap(args[3]).sort.join(','))}" }
+    # args[4], the receivers, is part of it as it is for RelatedWebhooksJob: a queued job for fewer of
+    # them must not swallow an enqueue meant for more.
+    limits_concurrency key: ->(*args) { "#{args[2]}/#{args[1]}/#{Digest::SHA256.hexdigest(Array.wrap(args[3]).sort.join(','))}/#{Array.wrap(args[4]).sort.join(',')}" }
 
-    def perform(_class_name, _id, method_name, things_ids)
+    def perform(_class_name, _id, method_name, things_ids, _system_names = nil)
       send(method_name, things_ids)
     end
 
     private
 
-    # This path carries the invalidation because no caller does:
-    # Concept#invalidate_things_cache hangs off after_update, and every path reaching
-    # this one — a destroyed alias, a mapping delta, ConceptScheme's hidden-mapping
-    # batches — enqueues update_things_search beside it and nothing else. A payload is cached under
-    # the timestamps of the content it belongs to, which a classification change never moves, so the
-    # re-export would ship what the receiver already has.
+    # This path carries the invalidation because no caller does: a payload is cached under the timestamps
+    # of the content it belongs to, which neither a classification change (Concept#invalidate_things_cache
+    # hangs off after_update) nor an unlink moves, so the re-export would ship what the receiver already has.
     def execute_things_webhooks_destroy(things_ids)
       return if things_ids.blank?
 
-      DataCycleCore::Content::RelatedWebhooks.fan_out(DataCycleCore::Thing.where(id: things_ids), invalidate_related_cache: true)
+      DataCycleCore::Content::RelatedWebhooks.fan_out(DataCycleCore::Thing.where(id: things_ids), invalidate_related_cache: true, system_names:)
     end
 
     def update_things_search(things_ids)
@@ -80,14 +79,19 @@ module DataCycleCore
       @changed_alias = DataCycleCore::Concept.find_by(id: arguments[1])
     end
 
-    # The changed alias's tree, or the scheme itself where ConceptScheme#refresh_hidden_mappings enqueued
-    # the job, with "<scheme id>:<batch index>" as arguments[1].
+    # The changed alias's tree, or the scheme itself where a ConceptScheme enqueued the job - from
+    # refresh_hidden_mappings or concepts_changed, with "<scheme id>:<batch index>" as arguments[1].
     #
     # @return [String, nil] the name of the tree the change happened in
     def changed_tree_label
       return changed_alias&.concept_scheme&.name unless arguments[0] == DataCycleCore::ConceptScheme.name
 
       DataCycleCore::ConceptScheme.find_by(id: arguments[1].to_s.split(':').first)&.name
+    end
+
+    # @return [Array<String>, nil] the receivers the caller restricted the re-export to, nil where it passed none
+    def system_names
+      arguments[4]
     end
   end
 end

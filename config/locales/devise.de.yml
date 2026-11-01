@@ -46,6 +46,13 @@ de:
         instruction_2: Bitte ignorieren Sie dieses E-Mail, wenn Sie kein neues Passwort angefordert haben.
         instruction_3: Das Passwort wird nicht geändert bis Sie den untenstehenden Link aufrufen und ein neues Passwort festlegen!
         subject: Anleitung für das Zurücksetzen Ihres Passworts
+      set_password_instructions:
+        action: Passwort festlegen
+        instruction: Für Sie wurde ein Zugang angelegt, über den Sie Inhalte öffnen können, die mit Ihnen geteilt werden. Legen Sie über den folgenden Link Ihr Passwort fest und melden Sie sich danach mit Ihrer E-Mail-Adresse und diesem Passwort an.
+        subject: Legen Sie Ihr Passwort fest
+        validity:
+          one: Der Link ist %{count} Stunde gültig. Danach können Sie auf der Anmeldeseite über „%{link}“ einen neuen anfordern.
+          other: Der Link ist %{count} Stunden gültig. Danach können Sie auf der Anmeldeseite über „%{link}“ einen neuen anfordern.
       unlock_instructions:
         action: Mein Konto entsperren
         greeting: Hallo %{recipient}!
@@ -71,7 +78,7 @@ de:
       updated: Ihr Passwort wurde geändert. Sie sind jetzt angemeldet.
       updated_not_active: Ihr Passwort wurde geändert.
       user:
-        not_recoverable: Das Passwort von externen Benutzern oder Gastbenutzern kann nicht zurückgesetzt werden.
+        not_recoverable: Das Passwort von externen Benutzern kann nicht zurückgesetzt werden.
     registrations:
       destroyed: Ihr Account wurde gelöscht.
       edit:

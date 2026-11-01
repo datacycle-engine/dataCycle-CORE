@@ -95,10 +95,28 @@ class MaplibreDrawControl {
 				.querySelector(`.dc-map-control-button.${key}`)
 				?.classList.add("active");
 	}
+	/**
+	 * Deletes the selected vertices, or the selected feature when no vertex is selected.
+	 *
+	 * After deleting vertices the editor stays in direct_select on the same route, so the next
+	 * click selects further vertices; resetting to simple_select would leave the whole route
+	 * selected, and a second trash click would then delete the entire route.
+	 *
+	 * @param {MouseEvent} e the click on the trash button
+	 */
 	trashControl(e) {
 		e.preventDefault();
 		e.stopPropagation();
+
+		const deletesVertices =
+			this.editor.draw.getMode() === "direct_select" &&
+			this.editor.draw.getSelectedPoints().features.length > 0;
+
 		this.editor.draw.trash();
+
+		if (deletesVertices && this.editor.draw.getMode() === "direct_select")
+			return;
+
 		this.editor.changeDrawMode();
 	}
 	drawModeControl(m, e) {

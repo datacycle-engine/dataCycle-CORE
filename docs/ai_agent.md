@@ -74,6 +74,15 @@ Gefiltert wird über den bestehenden Filter **Verlinkte Inhalte in** mit dem Att
 Modus *gleich* mit einem konkreten KI-Agenten trennt die Erzeuger. Der Mechanismus dahinter steht in
 `docs/generated_attributes.md`.
 
+## Symbolbilder des stockPixie
+
+Ein Bild, das die Redaktion im stockPixie übernimmt, ist zur Gänze KI-generiert. Hat das
+Bild-Template das Feld **Mitwirkende**, verknüpft dataCycle das Bild beim Anlegen dort mit dem
+KI-Agenten **stockPixie** (Grad *KI-generiert*) und legt diesen Agenten bei Bedarf selbst an. Fehlt
+das Feld, schreibt dataCycle eine Warnung ins Log, und das Bild ist nur über das externe System
+gekennzeichnet. Zu diesem externen System, **dataPixies**, gehört jedes übernommene Bild. Darüber
+lässt es sich im Filter **Externes System** (Typ *Duplikat*) finden.
+
 ## Datenschnittstelle
 
 Über die Datenschnittstelle kommt die Kennzeichnung beim verknüpften KI-Agenten: unter `contributor`, dort der Grad als `odta:aiDegreeOfInvolvement` mit der URI der Klassifizierung (`odta:AIGenerated`). Am Inhalt selbst wird der Grad standardmäßig über `dc:classification` ausgespielt, wie jede Klassifizierung aus einem für die Datenschnittstelle sichtbaren Baum. Ein eigenes Feld **Grad der KI-Beteiligung** gibt es in der Antwort nicht.

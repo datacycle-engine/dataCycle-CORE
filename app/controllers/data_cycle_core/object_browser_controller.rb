@@ -10,7 +10,7 @@ module DataCycleCore
       authorize! :show, :object_browser
 
       @content = content_by_id_or_template
-      @parent = DataCycleCore::Thing.find(permitted_params[:parent_id]) if permitted_params[:parent_id].present?
+      @parent = parent_by_id_or_template
 
       I18n.with_locale(permitted_params[:locale] || I18n.locale) do
         @definition = permitted_params[:definition]
@@ -21,18 +21,20 @@ module DataCycleCore
         attribute_key = attribute_key_params[:key]&.attribute_name_from_key
         @language = Array(@definition[:linked_language] == 'same' ? permitted_params.fetch(:locale) { current_user.default_locale } : 'all')
 
+        # User filters select contents by properties a block does not carry, such as a channel or a
+        # region, and would hide every block: the embedded browser asks for a scope no filter has by default.
         filter = DataCycleCore::StoredFilter.new(include_embedded: reusable_embedded)
           .parameters_from_hash(stored_filter)
           .apply_user_filter(current_user, {
-            scope: 'object_browser',
-            content: @content,
+            scope: reusable_embedded ? 'object_browser_embedded' : 'object_browser',
+            content: [@parent, @content].compact,
             attribute_key:,
             template_name: stored_filter.blank? ? template_names : nil
           })
         filter.language = @language
         filters = sanitize_request_filters(permitted_params.dig(:filter, :f)&.values)
         filter.parameters.concat(filters)
-        filter.apply_sorting_from_parameters(filters: filters, sort_params: Array.wrap(permitted_params.dig(:filter, :s, :v)))
+        filter.apply_sorting_from_parameters(filters: filters, sort_params: DataCycleCore::StoredFilter.without_similarity_sorts(permitted_params.dig(:filter, :s, :v)))
 
         query = filter.apply
         query = DataCycleCore::Feature::ReusableEmbedded.reusable_only(query, @content, attribute_key) if reusable_embedded
@@ -92,7 +94,7 @@ module DataCycleCore
       return if permitted_params[:ids].blank?
 
       @content = content_by_id_or_template
-      @parent = DataCycleCore::Thing.find(permitted_params[:parent_id]) if permitted_params[:parent_id].present?
+      @parent = parent_by_id_or_template
 
       I18n.with_locale(permitted_params[:locale]) do
         @objects = if permitted_params[:external]
@@ -132,6 +134,18 @@ module DataCycleCore
       end
     end
 
+    # The embedded whose attribute is browsed, e.g. a WidgetsBannersImage while `@content` is the
+    # Webpage carrying it. A user filter's `object_browser_restriction` may name the embedded template,
+    # so it is matched against this one as well as `@content`. An embedded added in the open form has
+    # no id yet, and a copied one names a row rolled back after rendering
+    # (EmbeddedObjectRenderer#render_embedded_copy), so both fall back to the template name.
+    def parent_by_id_or_template
+      parent = DataCycleCore::Thing.find_by(id: permitted_params[:parent_id]) if permitted_params[:parent_id].present?
+      return parent if parent.present?
+
+      DataCycleCore::Thing.new(template_name: permitted_params[:parent_template_name]) if permitted_params[:parent_template_name].present?
+    end
+
     def permitted_params
       return @permitted_params if defined? @permitted_params
 
@@ -139,7 +153,7 @@ module DataCycleCore
     end
 
     def permitted_parameter_keys
-      [:per, :page, :id, :locale, :external, :parent_id, { filter_ids: [], ids: [], definition: {}, filter: {}, excluded: [] }]
+      [:per, :page, :id, :locale, :external, :parent_id, :parent_template_name, { filter_ids: [], ids: [], definition: {}, filter: {}, excluded: [] }]
     end
 
     def attribute_key_params

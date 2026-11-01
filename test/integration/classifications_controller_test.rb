@@ -34,15 +34,6 @@ module DataCycleCore
       end
     end
 
-    # builds a standalone concept, named in every locale, mirroring ClassificationsController#create,
-    # for the move/merge/download fixtures.
-    def build_concept(concept_scheme, name, parent_concept: nil)
-      concept = DataCycleCore::Concept.new(concept_scheme:, parent_concept:)
-      I18n.available_locales.each { |l| I18n.with_locale(l) { concept.name = name } }
-      concept.save!
-      concept.reload
-    end
-
     # #50677 hides a mapping of a flagged scheme, and a mapping is a `related` link: it attaches its
     # parent concept to every content its child classifies. Returns that link.
     def create_mapping_link(parent_concept, name)
@@ -535,10 +526,10 @@ module DataCycleCore
       assert_not_predicate @tags_label.reload, :hidden_mappings?
     end
 
-    # #50677: the form only renders the checkbox for holders of :update_hidden_mappings, and update
-    # authorizes nothing by itself — so the parameter has to be dropped for everyone else. An admin
-    # (rank 10) has :update on the tree label but not :update_hidden_mappings: the rest of the payload
-    # applies, the flag does not.
+    # #50677: the form only renders the checkbox for holders of :update_hidden_mappings, while update
+    # authorizes only :edit on the tree label — so the parameter has to be dropped for everyone else. An
+    # admin (rank 10) has :update on the tree label but not :update_hidden_mappings: the rest of the
+    # payload applies, the flag does not.
     test 'update ignores hidden_mappings without the update_hidden_mappings ability' do
       editor = DataCycleCore::User.find_by(email: 'tester@datacycle.at') # role: admin (rank 10)
 
@@ -559,7 +550,7 @@ module DataCycleCore
     end
 
     # #50677: hidden_mappings is not the only attribute of these two forms whose field is gated on an
-    # ability of its own — ClassificationsController::GATED_ATTRIBUTES drops every one of them that the
+    # ability of its own — ClassificationParams::GATED_ATTRIBUTES drops every one of them that the
     # current user may not write. `internal`, `mappable` and `change_behaviour` are rendered under
     # :update_internal / :update_mappable / :update_change_behaviour, none of which any role yml grants:
     # only system_admin reaches them through :manage.
@@ -603,26 +594,167 @@ module DataCycleCore
       assert_equal 'Cov Alias Gated', @tags_concept.description # the rest of the payload still applied
     end
 
-    # :set_color is the one of these gates the shipped roles do hold — but on SubjectNotInternal, so an
-    # internal concept is where the drop is observable at all. ui_configs is dropped whole: :color is its
-    # only permitted sub-key.
-    test 'update ignores the concept color without the set_color ability' do
-      internal_concept = build_concept(@tags_label, 'Cov Gated Color')
-      internal_concept.update!(internal: true, ui_configs: { 'color' => '#aabbcc' })
+    # ---------- create/update for a role without classification rights (#52324) ----------
+    # The routes only require sign-in, so these requests are what a hand-crafted call of any signed-in
+    # user sends; the concept uri, for example, is served by the API as an image's license url.
+    test 'create of a tree label or concept requires the create ability' do
+      editor = standard_role_user
 
-      # the premise: the gate is granted, and closed only because this concept is internal
-      assert @admin.ability.can?(:set_color, @tags_concept)
-      assert_not @admin.ability.can?(:set_color, internal_concept)
+      assert_not editor.ability.can?(:create, DataCycleCore::ConceptScheme)
+      assert_not editor.ability.can?(:create, @tags_label)
 
-      patch classifications_path, xhr: true, params: {
-        concept: { id: internal_concept.id, ui_configs: { color: '#ff0000' }, description: 'Cov Color Gated' }
-      }
+      sign_in(editor)
+
+      assert_no_difference -> { DataCycleCore::ConceptScheme.count } do
+        post classifications_path(format: :json), params: { concept_scheme: { name: 'COV DENIED LABEL', visibility: ['show'] } }
+      end
+      assert_response :unauthorized
+
+      assert_no_difference -> { DataCycleCore::Concept.count } do
+        post classifications_path(format: :json), params: { concept_scheme_id: @tags_label.id, parent_concept_id: '', concept: { translation: { de: { name: 'Cov Denied Alias' } } } }
+      end
+      assert_response :unauthorized
+    end
+
+    test 'update rejects concept changes without update or map permission on the concept' do
+      editor = standard_role_user
+      target = build_concept(@tags_label, 'Cov Denied Mapping Target')
+      name_before = @tags_concept.name
+      uri_before = @tags_concept.uri
+      assignable_before = @tags_concept.assignable
+
+      assert_not editor.ability.can?(:update, @tags_concept)
+      assert_not editor.ability.can?(:map_classifications, @tags_concept)
+
+      sign_in(editor)
+
+      assert_no_enqueued_jobs(only: DataCycleCore::ClassificationMappingJob) do
+        patch classifications_path, xhr: true, params: {
+          concept: {
+            id: @tags_concept.id,
+            name: 'Cov Hijacked',
+            uri: 'javascript:alert(1)',
+            assignable: !assignable_before,
+            translation: { de: { name: 'Cov Gekapert' } },
+            mapped_concept_ids: [target.id]
+          }
+        }
+      end
+
+      assert_response :unauthorized
+      @tags_concept.reload
+
+      assert_equal name_before, @tags_concept.name
+      assert_equal uri_before, @tags_concept.uri
+      assert_equal assignable_before, @tags_concept.assignable
+    end
+
+    test 'update rejects tree label changes without scheme edit permission' do
+      editor = standard_role_user
+
+      assert_not editor.ability.can?(:edit, @tags_label)
+
+      sign_in(editor)
+      patch classifications_path, xhr: true, params: { concept_scheme: { id: @tags_label.id, name: 'Cov Tags Hijacked' } }
+
+      assert_response :unauthorized
+      assert_equal 'Tags', @tags_label.reload.name
+    end
+
+    ['standard', 'guest', 'external_user'].product([:description, :translated_description, :visibility]).each do |role_name, attribute|
+      test "update rejects #{attribute} for #{role_name} without permission on the tree or concept" do
+        editor = standard_role_user
+        editor.update!(role: DataCycleCore::Role.find_by!(name: role_name))
+
+        assert_not editor.ability.can?(:edit, @tags_label)
+        assert_not editor.ability.can?(:update, @tags_concept)
+        assert_not editor.ability.can?(:map_classifications, @tags_concept)
+        sign_in(editor)
+
+        concept_before = @tags_concept.reload.attributes
+        scheme_before = @tags_label.reload.attributes
+        payload = case attribute
+                  when :description
+                    { concept: { id: @tags_concept.id, description: 'Unauthorized description' } }
+                  when :translated_description
+                    { concept: { id: @tags_concept.id, translation: { de: { description: 'Unauthorized translation' } } } }
+                  when :visibility
+                    { concept_scheme: { id: @tags_label.id, visibility: ['api'] } }
+                  end
+
+        assert_no_enqueued_jobs(only: DataCycleCore::ClassificationMappingJob) do
+          patch classifications_path, xhr: true, params: payload
+        end
+
+        assert_equal concept_before, @tags_concept.reload.attributes
+        assert_equal scheme_before, @tags_label.reload.attributes
+        assert_response :unauthorized
+      end
+    end
+
+    ['admin', 'super_admin'].each do |role_name|
+      test "update permits descriptions and visibility for #{role_name}" do
+        editor = standard_role_user
+        editor.update!(role: DataCycleCore::Role.find_by!(name: role_name))
+
+        assert editor.ability.can?(:edit, @tags_label)
+        assert editor.ability.can?(:update, @tags_concept)
+        sign_in(editor)
+
+        patch classifications_path, xhr: true, params: {
+          concept: { id: @tags_concept.id, description: 'Allowed description' }
+        }
+
+        assert_response :success
+        assert_equal 'Allowed description', @tags_concept.reload.description
+
+        patch classifications_path, xhr: true, params: {
+          concept: { id: @tags_concept.id, translation: { de: { description: 'Allowed translation' } } }
+        }
+
+        assert_response :success
+        assert_equal 'Allowed translation', I18n.with_locale(:de) { @tags_concept.reload.description }
+
+        patch classifications_path, xhr: true, params: {
+          concept_scheme: { id: @tags_label.id, visibility: ['api'] }
+        }
+
+        assert_response :success
+        assert_equal ['api'], @tags_label.reload.visibility
+      end
+    end
+
+    # @admin (super_admin) maps external concepts without :update on them: forged changes to the
+    # :update-gated fields (the per-locale name included) are dropped while the permitted mapping applies.
+    test 'update still maps an external concept for a role that may map but not update it' do
+      external_concept = build_concept(@tags_label, 'Cov External Mapped')
+      external_concept.update!(external_system_id: DataCycleCore::ExternalSystem.first.id, external_key: 'COV-EXTERNAL-MAPPED', uri: 'https://example.com/cov-external')
+      target = build_concept(@tags_label, 'Cov External Mapping Target')
+      assignable_before = external_concept.assignable
+
+      assert_not @admin.ability.can?(:update, external_concept)
+      assert @admin.ability.can?(:map_classifications, external_concept)
+
+      assert_enqueued_jobs(1, only: DataCycleCore::ClassificationMappingJob) do
+        patch classifications_path, xhr: true, params: {
+          concept: {
+            id: external_concept.id,
+            name: 'Cov External Renamed',
+            uri: 'https://example.com/unauthorized-change',
+            assignable: !assignable_before,
+            translation: { de: { name: 'Cov External Umbenannt' } },
+            mapped_concept_ids: [target.id]
+          }
+        }
+      end
 
       assert_response :success
-      internal_concept.reload
+      external_concept.reload
 
-      assert_equal '#aabbcc', internal_concept.color
-      assert_equal 'Cov Color Gated', internal_concept.description # the rest of the payload still applied
+      assert_equal 'https://example.com/cov-external', external_concept.uri
+      assert_equal assignable_before, external_concept.assignable
+      assert_equal 'Cov External Mapped', external_concept.name
+      assert_equal 'Cov External Mapped', I18n.with_locale(:de) { external_concept.name }
     end
 
     # a mapping group of a flagged tree does not attach its concept to a content any more

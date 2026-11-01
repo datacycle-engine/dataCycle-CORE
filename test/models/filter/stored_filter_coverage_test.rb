@@ -57,6 +57,18 @@ module DataCycleCore
       assert_not filter.filter_type_equal?(f1, f2)
     end
 
+    test 'filter_equal? tells filters apart by the query method they run' do
+      filter = subject.new
+      inner = { 't' => 'content_ids', 'c' => 'uf', 'n' => 'N', 'v' => ['id'] }
+      union = { 't' => 'union', 'c' => 'uf', 'n' => 'U', 'v' => [inner] }
+
+      # no method and 'i' both run content_ids
+      assert filter.filter_equal?(inner, inner.merge('m' => 'i'), consider_context: false)
+      assert_not filter.filter_equal?(inner, inner.merge('m' => 'e'), consider_context: false)
+      assert_not filter.filter_equal?(union, union.merge('m' => 'e'), consider_context: false)
+      assert_not filter.filter_equal?(union, union.merge('v' => [inner.merge('m' => 'e')]), consider_context: false)
+    end
+
     test 'filter_equal? recurses into union filters' do
       filter = subject.new
       inner = { 't' => 'concept_ids', 'c' => 'a', 'n' => 'N', 'q' => 'Q', 'v' => ['id'] }
@@ -66,6 +78,32 @@ module DataCycleCore
       assert filter.filter_equal?(union1, union2)
       # differing nested size short-circuits to false
       assert_not filter.filter_equal?(union1, { 't' => 'union', 'c' => 'a', 'n' => 'N', 'q' => 'Q', 'v' => [] })
+    end
+
+    test 'filter_equal? compares unions by their branches, whatever shape a request gives the value' do
+      filter = subject.new
+      inner = { 't' => 'concept_ids', 'c' => 'a', 'n' => 'N', 'q' => 'Q', 'v' => ['id'] }
+      union = { 't' => 'union', 'c' => 'a', 'n' => 'N', 'q' => 'Q', 'v' => [inner] }
+
+      assert filter.filter_equal?(union, union.merge('v' => { '0' => inner.dup }))
+      assert filter.filter_equal?(union, union.merge('v' => [[inner.dup]]))
+      # a one-character string has the size of a one-branch union, so a size check alone would read it as one
+      assert_not filter.filter_equal?(union.merge('v' => 'x'), union)
+    end
+
+    test 'narrows_nothing? counts a union by its branches' do
+      assert subject.narrows_nothing?({ 't' => 'union', 'v' => 'Union_filter_ids' })
+      assert_not subject.narrows_nothing?({ 't' => 'union', 'v' => { '0' => { 't' => 'content_ids', 'v' => ['id'] } } })
+    end
+
+    test 'a union runs the branches its value holds, whatever shape a request gives it' do
+      branch = { 't' => 'content_ids', 'm' => 'i', 'c' => 'a', 'n' => 'x', 'v' => ['00000000-0000-0000-0000-000000000000'] }
+      sql = ->(value) { subject.new(language: ['de'], parameters: [{ 't' => 'union', 'm' => 'i', 'c' => 'a', 'n' => 'U', 'v' => value }]).things.to_sql }
+
+      assert_equal sql.call([branch]), sql.call({ '0' => branch })
+      assert_equal sql.call([branch]), sql.call({ '0' => { '0' => branch } })
+      assert_equal sql.call([branch]), sql.call([{}, branch])
+      assert_equal subject.new(language: ['de']).things.to_sql, sql.call('Union_filter_ids')
     end
 
     test 'to_select_option renders a select option for a named and an unnamed filter' do

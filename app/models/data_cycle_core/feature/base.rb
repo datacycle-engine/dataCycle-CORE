@@ -45,8 +45,8 @@ module DataCycleCore
         # holds it to #enabled? alone.
         #
         # :enabled is for a feature whose #allowed? cannot answer "is this available here?" from a
-        # content -- Feature::Translate#allowed?(content, locale, source_locale, user) is the one in
-        # tree, and generated_translation declares it, so asking it with a content alone would raise
+        # content -- datacycle-feature-translate's #allowed?(content, locale, source_locale, user) is
+        # one, and generated_translation declares it, so asking it with a content alone would raise
         # ArgumentError rather than answer. #dependency_allowed? has established #enabled? by then,
         # which is why :enabled needs nothing further asked.
         #
@@ -162,20 +162,23 @@ module DataCycleCore
 
         def configuration(content = nil, attribute_key = nil)
           @configuration ||= Hash.new do |h, key|
-            schema = key[2]
-            properties = key[3]
-
             config = ActiveSupport::HashWithIndifferentAccess.new
             config.merge!(DataCycleCore.features[feature_key.to_sym] || {})
-            config.merge!(schema&.dig('features', feature_key) || {})
-            config.merge!(properties&.filter_map { |k|
-              schema&.dig('properties', *k, 'features', feature_key).presence&.merge({ attribute_keys: (k.is_a?(Array) ? [k.last] : [k]), tree_label: schema&.dig('properties', *k, 'tree_label') })
-            }&.reduce({}) { |old, new| old.deep_merge(new) { |_, v1, v2| v1.is_a?(Array) && v2.is_a?(Array) ? v1 | v2 : v2 } } || {})
+            config.merge!(own_configuration_for(key))
 
             h[key] = config.compact
           end
 
           @configuration[memoize_key(content, attribute_key)]
+        end
+
+        # What the template of +content+ and its attributes set themselves, which #configuration
+        # merges over the feature-wide configuration: for a feature that puts a layer of its own
+        # between the two (Feature::DescriptionPixie's :types:).
+        #
+        # @return [ActiveSupport::HashWithIndifferentAccess]
+        def own_configuration(content = nil, attribute_key = nil)
+          own_configuration_for(memoize_key(content, attribute_key))
         end
 
         def content_module # rubocop:disable Naming/PredicateMethod
@@ -200,6 +203,7 @@ module DataCycleCore
 
         def reload
           remove_instance_variable(:@configuration) if instance_variable_defined?(:@configuration)
+          remove_instance_variable(:@own_configuration) if instance_variable_defined?(:@own_configuration)
           remove_instance_variable(:@enabled) if instance_variable_defined?(:@enabled)
           self
         end
@@ -219,6 +223,29 @@ module DataCycleCore
 
         def model_name
           FeatureBaseModel.new(self)
+        end
+
+        private
+
+        # #own_configuration by its #memoize_key, which holds the schema and the properties read.
+        # Not compacted: a template's +nil+ removes a feature-wide value in #configuration.
+        #
+        # @return [ActiveSupport::HashWithIndifferentAccess]
+        def own_configuration_for(key)
+          @own_configuration ||= Hash.new do |h, memo_key|
+            schema = memo_key[2]
+            properties = memo_key[3]
+
+            config = ActiveSupport::HashWithIndifferentAccess.new
+            config.merge!(schema&.dig('features', feature_key) || {})
+            config.merge!(properties&.filter_map { |k|
+              schema&.dig('properties', *k, 'features', feature_key).presence&.merge({ attribute_keys: (k.is_a?(Array) ? [k.last] : [k]), tree_label: schema&.dig('properties', *k, 'tree_label') })
+            }&.reduce({}) { |old, new| old.deep_merge(new) { |_, v1, v2| v1.is_a?(Array) && v2.is_a?(Array) ? v1 | v2 : v2 } } || {})
+
+            h[memo_key] = config
+          end
+
+          @own_configuration[key]
         end
       end
     end

@@ -118,7 +118,7 @@ namespace :dc do
 
       begin
         total = cleanup.stale.count
-      rescue DataCycleCore::Export::StaleCleanup::Error => e
+      rescue DataCycleCore::Export::StaleCleanup::Error, DataCycleCore::Error::ExternalSystemDeactivatedError => e
         abort(e.message)
       end
 
@@ -131,6 +131,39 @@ namespace :dc do
 
       puts "#{total} of #{cleanup.exported.count} exported contents are no longer contained in the endpoints of #{external_system.name}"
       puts 'Re-run with execute=true to send the delete webhooks.' unless execute
+    end
+
+    desc 'remove duplicate syncs that repeat the primary source or an import sync of their content, optionally only for the contents of a stored filter or watch list; ' \
+         'a primary source deleting with Generic::Common::DeleteContents then destroys a content left without duplicate syncs instead of handing it over'
+    task :cleanup_duplicates, [:collection_id_or_slug, :execute] => :environment do |_, args|
+      execute = args.execute.to_s == 'true'
+      syncs = DataCycleCore::ExternalSystemSync.redundant_duplicates.where(syncable_type: 'DataCycleCore::Thing')
+
+      if args.collection_id_or_slug.present?
+        collection = DataCycleCore::Collection.by_id_or_slug(args.collection_id_or_slug).first
+        abort('collection not found!') if collection.nil?
+
+        syncs = syncs.where(syncable_id: collection.things_nested.select(:id))
+      end
+
+      rows = syncs.pluck(:id, :syncable_id)
+      thing_ids = rows.map(&:last).uniq
+
+      puts "#{rows.size} duplicate syncs on #{thing_ids.size} contents repeat the primary source or an import sync"
+      next if rows.empty?
+
+      syncs.joins(:external_system).group('external_systems.name').order('external_systems.name').count.each { |name, count| puts "  #{name}: #{count}" }
+      next puts('Re-run with execute=true to remove them.') unless execute
+
+      removed = ActiveRecord::Base.transaction do
+        # scoped again, so a duplicate stays if the import sync or primary source it repeats changed since the read
+        count = DataCycleCore::ExternalSystemSync.redundant_duplicates.where(id: rows.map(&:first)).delete_all
+        # the api identifier lists every sync, and parents embedding or linking a content cache it inline
+        DataCycleCore::Thing.where(id: thing_ids).with_cached_related_contents.invalidate_all
+        count
+      end
+
+      puts "Removed #{removed} duplicate syncs."
     end
 
     desc 'delete all syncs at the external system from a given filter'

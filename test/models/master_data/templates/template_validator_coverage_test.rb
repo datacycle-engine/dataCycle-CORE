@@ -116,6 +116,32 @@ module DataCycleCore
           end
         end
 
+        # [#51679] a compute nothing can trigger: no attribute it reads can ever show up in a save's diff.
+        # The hint names the parameters the import removed, which the transformer hands over.
+        test 'validate_compute_parameters! flags a compute nothing can trigger' do
+          no_trigger = 'no save can trigger a compute without a parameter or content condition naming an attribute of the template'
+
+          [
+            [{ 'module' => 'Common', 'method' => 'copy' }, [], no_trigger, 'no parameters declared'],
+            [{ 'module' => 'Common', 'method' => 'copy', 'parameters' => [] }, ['asset', 'content_location.location'], "the import removes every parameter naming an attribute the template does not have: 'asset', 'content_location.location'", 'every parameter removed on import'],
+            [{ 'module' => 'String', 'method' => 'value', 'condition' => [{ 'type' => 'content', 'name' => 'template_name', 'method' => 'exists?' }] }, [], no_trigger, 'a condition on a column']
+          ].each do |compute, pruned, hint, label|
+            subject = validator
+            subject.validate_compute_parameters!({ 'compute' => compute }, ['name'], ['base', 'Template', :data, :properties, :marker], pruned)
+
+            assert_equal(["base.Template.data.properties.marker.compute.parameters => is empty (HINT: #{hint})"], subject.errors, label)
+          end
+        end
+
+        test 'validate_compute_parameters! accepts a compute a parameter or a content condition triggers' do
+          subject = validator
+          subject.validate_compute_parameters!({ 'compute' => { 'module' => 'Common', 'method' => 'copy', 'parameters' => ['name'] } }, ['name'], ['base', 'Template'])
+          subject.validate_compute_parameters!({ 'compute' => { 'module' => 'String', 'method' => 'value', 'condition' => [{ 'type' => 'content', 'name' => 'name', 'method' => 'not_exists?' }] } }, ['name'], ['base', 'Template'])
+          subject.validate_compute_parameters!({ 'type' => 'string' }, ['name'], ['base', 'Template'])
+
+          assert_empty(subject.errors)
+        end
+
         test 'validate_overlay_properties flags overlay properties missing from the original template' do
           subject = validator
           subject.instance_variable_set(:@templates, [

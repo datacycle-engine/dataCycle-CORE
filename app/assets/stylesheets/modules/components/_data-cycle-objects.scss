@@ -654,7 +654,8 @@
       }
 
       .union-filter,
-      .relation-filter {
+      .relation-filter,
+      .concept-filter {
         min-width: 200px;
         max-width: 360px;
         height: 2.5rem;
@@ -686,6 +687,38 @@
             .select2-selection__arrow {
               height: 100%;
             }
+
+            &.select2-selection--multiple {
+              min-height: 2.5rem;
+
+              .select2-selection__rendered {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 0.3rem;
+                padding: 0.3rem 0.3rem 0.3rem 15px;
+
+                .select2-selection__choice,
+                .select2-selection__clear,
+                .select2-search--inline,
+                .select2-search__field {
+                  float: none;
+                  margin: 0;
+                }
+
+                .select2-search--inline {
+                  flex: 1;
+                  min-width: 4rem;
+                }
+
+                // Foundation sizes the inline search like a form input (2.44rem high plus 1rem below)
+                .select2-search__field {
+                  height: auto;
+                  padding: 0;
+                  box-shadow: none;
+                }
+              }
+            }
           }
         }
 
@@ -702,6 +735,11 @@
             }
           }
         }
+      }
+
+      .concept-filter {
+        height: auto;
+        min-height: 2.5rem;
       }
 
       .filter-sortable {
@@ -998,7 +1036,7 @@
   }
 
   .items {
-    padding: 5rem 1rem 7rem 1rem;
+    padding: calc(var(--dc-object-browser-header-height, 3.7rem) + 1.3rem) 1rem 7rem 1rem;
     margin-right: 400px;
     max-height: calc(100% - 7.9rem);
     overflow-y: scroll;
@@ -1182,7 +1220,7 @@
     right: 0;
     top: 0;
     bottom: 0;
-    padding: 5rem 1.5rem 1.5rem 1.5rem;
+    padding: calc(var(--dc-object-browser-header-height, 3.7rem) + 1.3rem) 1.5rem 1.5rem 1.5rem;
     height: calc(100% - 7.9rem);
     overflow-y: auto;
     backface-visibility: hidden;

@@ -168,6 +168,21 @@ module DataCycleCore
 
             assert_api_count_result(1)
 
+            # #49708: a relative bound resolves against now
+            post api_v4_concept_schemes_path({
+              filter: {
+                attribute: {
+                  'dct:modified': {
+                    in: {
+                      min: { n: 5, unit: 'day', mode: 'p' }
+                    }
+                  }
+                }
+              }
+            })
+
+            assert_api_count_result(1)
+
             params = {
               filter: {
                 attribute: {

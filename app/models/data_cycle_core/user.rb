@@ -4,6 +4,7 @@ module DataCycleCore
   class User < ApplicationRecord
     include Content::ExternalData
     include DataCycleCore::UserExtensions::Filters
+    include DataCycleCore::UserExtensions::Recoverable
 
     devise :database_authenticatable, :recoverable, :rememberable, :trackable, :validatable, :lockable, :omniauthable, omniauth_providers: Devise.omniauth_configs.keys
     devise :registerable if Feature::UserRegistration.enabled?
@@ -119,10 +120,6 @@ module DataCycleCore
       user_api_feature.user_mailer_from
     end
 
-    def recoverable?
-      !(external? || is_rank?(0))
-    end
-
     def forward_to_url_with_token(tokens)
       return if forward_to_url.blank?
       return unless user_api_feature.allowed_redirect_url?(forward_to_url)
@@ -197,12 +194,12 @@ module DataCycleCore
       user_groups.any? { |ug| ug.name == group_name }
     end
 
+    # Answered from the loaded user groups like #has_user_group?, as every UsersByUserGroupPermission
+    # condition asks it whenever an ability is built.
+    #
+    # @param permission_key [String, Symbol] a key of DataCycleCore::UserGroup#permissions
     def has_user_group_permission?(permission_key)
-      user_groups_by_permission(permission_key).exists?
-    end
-
-    def user_groups_by_permission(permission_key)
-      user_groups.user_groups_with_permission(permission_key)
+      user_groups.any? { |ug| Array.wrap(ug.permissions).include?(permission_key.to_s) }
     end
 
     def organization?

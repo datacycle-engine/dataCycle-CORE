@@ -44,12 +44,22 @@ module DataCycleCore
       @adapters.each { |klass, adapter| klass.enable_test_adapter(adapter) }
     end
 
-    # Claims everything ready on this test's queue and runs it, the way a worker's thread would.
+    # Claims everything ready on this test's queue, the way a worker's poll does: from here on those
+    # jobs count as running.
+    def claim
+      SolidQueue::ReadyExecution.claim([BlockingJob.test_queue], 10, @process.id)
+    end
+
+    # Runs what this test's worker has claimed, the way its threads would.
+    # @return [Integer] number of jobs performed
+    def perform_claimed
+      SolidQueue::ClaimedExecution.where(process_id: @process.id).to_a.each(&:perform).size
+    end
+
     # @return [Integer] number of jobs performed
     def work_off
-      SolidQueue::ReadyExecution.claim([BlockingJob.test_queue], 10, @process.id)
-
-      SolidQueue::ClaimedExecution.where(process_id: @process.id).to_a.each(&:perform).size
+      claim
+      perform_claimed
     end
 
     def queue_row(job)
@@ -62,12 +72,43 @@ module DataCycleCore
 
     test 'a second job for the same key waits behind the first instead of running with it' do
       first = BlockingJob.perform_later('a')
+      claim
       second = BlockingJob.perform_later('a')
+
+      assert_predicate queue_row(first), :claimed?
+      assert_predicate queue_row(second), :blocked?
+      assert_equal 1, perform_claimed
+      assert_equal ['a'], BlockingJob.performed
+    end
+
+    # the first reads what it works on only once it starts, so the second would repeat it (#52182)
+    test 'a second job for the same key is not enqueued while the first has not started' do
+      first = BlockingJob.perform_later('a')
+
+      assert_predicate queue_row(first), :ready?
+      assert_not BlockingJob.perform_later('a')
+      assert_equal 1, enqueued_count
+    end
+
+    # [#51679] Keyed by its content alone, and no UniqueApplicationJob: the async compute jobs of one
+    # content wait behind each other whatever their keys or locale, and none is dropped.
+    test 'the async compute jobs of one content wait behind each other, and a job of another is ready' do
+      job_class = DataCycleCore::UpdateAsyncComputedPropertiesJob
+      adapter = job_class.queue_adapter
+      job_class.enable_test_adapter(ActiveJob::QueueAdapters::SolidQueueAdapter.new)
+      content_id, other_id = Array.new(2) { SecureRandom.uuid }
+
+      first = job_class.perform_later(content_id, ['a'], 'de')
+      second = job_class.perform_later(content_id, ['b'], 'en')
+      third = job_class.perform_later(content_id, ['c'], 'de')
+      other = job_class.perform_later(other_id, ['a'], 'de')
 
       assert_predicate queue_row(first), :ready?
       assert_predicate queue_row(second), :blocked?
-      assert_equal 1, work_off
-      assert_equal ['a'], BlockingJob.performed
+      assert_predicate queue_row(third), :blocked?
+      assert_predicate queue_row(other), :ready?
+    ensure
+      job_class.enable_test_adapter(adapter)
     end
 
     test 'jobs for different keys are both ready and run alongside each other' do
@@ -82,6 +123,7 @@ module DataCycleCore
 
     test 'a third job for the same key is not enqueued at all' do
       BlockingJob.perform_later('a')
+      claim
       BlockingJob.perform_later('a')
 
       assert_not BlockingJob.perform_later('a')
@@ -90,9 +132,10 @@ module DataCycleCore
 
     test 'finishing a job releases the duplicate blocked behind it' do
       BlockingJob.perform_later('a')
+      claim
       blocked = BlockingJob.perform_later('a')
 
-      assert_equal 1, work_off
+      assert_equal 1, perform_claimed
       assert_predicate queue_row(blocked), :ready?
 
       assert_equal 1, work_off

@@ -2,6 +2,19 @@
 
 module DataCycleCore
   module ApiV4Helper
+    # A forced api_linked user filter for the admin role that lets only POIs through as linked
+    # contents: the image a tour links drops out of the tour's render.
+    def self.poi_only_linked_user_filter
+      {
+        tmp_api_linked: {
+          'segments' => [{ 'name' => 'DataCycleCore::Abilities::Segments::UsersByRole', 'parameters' => ['admin'] }],
+          'force' => true,
+          'scope' => ['api_linked'],
+          'stored_filter' => [{ 'with_classification_aliases_and_treename' => { 'treeLabel' => 'Inhaltstypen', 'aliases' => ['POI'] } }]
+        }
+      }
+    end
+
     def full_header_attributes
       ['@id', '@type', 'name']
     end

@@ -22,41 +22,57 @@ module DataCycleCore
         # Decided from the template's asset property rather than from a template name list, so a
         # project's own image templates are covered too.
         #
+        # Also answered by the module itself (Concerns::ImageContent.image_content?), for a feature
+        # that needs this rule without the image-only #allowed? that comes with extending the
+        # module - the generic embedding feature asks it to tell an image template, whose
+        # representation is the image URL, from one that configures :fields: (#49844).
+        #
         # @param content [DataCycleCore::Thing, nil]
         # @return [Boolean]
-        def image_content?(content)
+        def self.image_content?(content)
           asset_key = content.try(:asset_property_names)&.first
           return false if asset_key.blank?
 
           content.properties_for(asset_key)&.dig('asset_type') == IMAGE_ASSET_TYPE
         end
 
+        # @see .image_content?
+        # Fully qualified: the module is extended into the feature classes, so a bare :ImageContent
+        # would be resolved in their namespace and raise NameError.
+        delegate :image_content?, to: 'DataCycleCore::Feature::Concerns::ImageContent'
+
         # The URL the annotation service is asked to fetch, always derived here and never taken from
         # a request: a client-supplied URL would turn a suggestion endpoint into a fetch proxy.
         #
+        # The service is sent a web version, at most 2048 px, rather than the original, which
+        # OpenRouter refuses above 10 MB -- a photographer's original is often larger, a 22 MB JPEG
+        # or a 40 MB TIFF (#52685). The imgproxy one comes first, as in the computed ALT label
+        # (:parameters: [virtual_web_url, content_url] in datacycle-feature-embedding), so a wand and
+        # a recompute send the same url. The asset's own web version (Image#web_url) stands in where
+        # imgproxy is off, and in the upload mask: its content is not saved yet, so it has no stored
+        # urls, and imgproxy fetches the file from things/<id>/asset/content.
+        #
         # An imported image has no asset: Wikidata's and Canto's (#49225) Bild contents carry the
         # file's url instead, and asking the asset answers nil -- which made both wands fail with
-        # "no data" on every imported image. The order is the computed ALT label's
-        # (:parameters: [virtual_web_url, content_url] in datacycle-feature-embedding), so a wand
-        # and a recompute of the same imported image read one annotation rather than paying twice.
+        # "no data" on every imported image.
         #
         # A url without a host is skipped rather than sent -- the service could never fetch it, and
-        # the empty answer would be cached for three days. Asset#public_url always carries one now,
-        # so what this still guards is an imported content whose own url property holds a
-        # path-relative value (e.g. media/foo.jpg), which a source feed may deliver.
+        # the empty answer would be cached for three days. Image#web_url always carries one, so what
+        # this still guards is an imported content whose own url property holds a path-relative
+        # value (e.g. media/foo.jpg), which a source feed may deliver.
         #
         # @param content [DataCycleCore::Thing]
         # @param asset [DataCycleCore::Asset, nil]
         # @return [String, nil]
         def image_url(content, asset = nil)
-          [asset&.public_url, content.try(:virtual_web_url), content.try(:content_url)]
+          [content.try(:virtual_web_url), asset.try(:web_url), content.try(:content_url)]
             .detect { |url| url.to_s.start_with?('http') }
         end
 
         # The annotations of an embedding result. Not a Hash for any answer a pixie can read, so
         # every consumer is spared the type guard.
         #
-        # @param result [Object] what Feature['Embedding'].embedding answered
+        # @param result [Object] what Feature['Embedding'].annotate answered
         # @return [Hash]
         def annotation_data(result)
           data = result.to_h['data']

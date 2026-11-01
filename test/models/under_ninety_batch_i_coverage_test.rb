@@ -64,16 +64,27 @@ module DataCycleCore
     test 'ImportObject concept lookups and source_steps_successful?' do
       import_object = DataCycleCore::Generic::ImportObject.allocate
       import_object.instance_variable_set(:@concepts_cache, {})
+      import_object.instance_variable_set(:@options, {})
 
       assert_kind_of Array, import_object.concepts_by_path(['Tags > Tag 3'])
       assert_nothing_raised { import_object.concept_by_path('Tags > Tag 3') }
 
       external_source = Object.new
-      external_source.define_singleton_method(:source_steps_successful?) { |_name, _phase| true }
+      calls = []
+      external_source.define_singleton_method(:source_steps_successful?) do |name, phase, credential_key:, step_names:|
+        calls << [name, phase, credential_key, step_names]
+        true
+      end
       import_object.instance_variable_set(:@external_source, external_source)
       import_object.instance_variable_set(:@source_name, 'poi')
 
       assert_predicate import_object, :source_steps_successful?
+      assert_equal [['poi', :download, nil, nil]], calls
+
+      import_object.instance_variable_set(:@options, { credential_key: 'credential-a', download_names: ['poi-download'] })
+
+      assert_predicate import_object, :source_steps_successful?
+      assert_equal ['poi', :download, 'credential-a', ['poi-download']], calls.last
     end
 
     # --- Generic::DownloadObject -----------------------------------------------

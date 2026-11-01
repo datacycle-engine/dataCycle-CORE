@@ -15,10 +15,10 @@ module DataCycleCore
         event
       end
 
-      def overlay_filter_ids(value)
-        DataCycleCore::Filter::Search.new(locale: :de)
-          .template_names('EventNewOverlay')
-          .advanced_attributes(value, 'boolean', 'overlay_present')
+      def overlay_filter_ids(value, locale: :de, filter: :advanced_attributes, template_names: 'EventNewOverlay')
+        DataCycleCore::Filter::Search.new(locale:)
+          .template_names(template_names)
+          .send(filter, value, 'boolean', 'overlay_present')
           .map(&:id)
       end
 
@@ -36,10 +36,10 @@ module DataCycleCore
         assert_includes(definition.dig('compute', 'parameters'), 'image_override')
       end
 
-      test 'overlay_present defaults to false without overlay values' do
+      test 'a content created without overlay values computes overlay_present false' do
         event = create_overlay_event('No Overlay Event')
 
-        assert_not(event.overlay_present)
+        assert_kind_of(FalseClass, event.reload.overlay_present)
       end
 
       test 'overlay_present flips to true after setting a JSONB (translated) inline overlay and back to false after removing it' do
@@ -85,6 +85,49 @@ module DataCycleCore
         set_overlay(event, { overlay: [] })
 
         assert_not(event.overlay_present)
+      end
+
+      # [#51679] A create computes overlay_present like every computed property, and a locale added
+      # with an overlay value computes it in that locale.
+      test 'a content created with an overlay value is marked overlay_present' do
+        event = DataCycleCore::TestPreparations.create_content(template_name: 'EventNewOverlay', data_hash: { name: 'Created With Overlay', name_override: 'Overridden Name' })
+
+        assert(event.reload.overlay_present)
+      end
+
+      test 'a locale added with an overlay value is marked overlay_present in that locale' do
+        event = create_overlay_event('Locale Added With Overlay')
+
+        I18n.with_locale(:en) { event.set_data_hash(data_hash: { name: 'Locale Added With Overlay', name_override: 'Overridden Name' }, partial_update: true, prevent_history: true) }
+
+        assert(I18n.with_locale(:en) { event.reload.overlay_present })
+        assert_not(I18n.with_locale(:de) { event.reload.overlay_present })
+      end
+
+      # [#51679] A locale added without an overlay value computes nothing its diff does not reach, so
+      # its flag stays blank, and the filter reads a blank flag as false.
+      test 'a locale added without an overlay value is found under "without overlay"' do
+        event = create_overlay_event('Locale Added Without Overlay')
+
+        I18n.with_locale(:en) { event.set_data_hash(data_hash: { name: 'Locale Added Without Overlay' }, partial_update: true, prevent_history: true) }
+        event.reload.update_search('en')
+
+        assert_nil(I18n.with_locale(:en) { event.overlay_present })
+        assert_includes(overlay_filter_ids('false', locale: :en), event.id)
+        assert_not_includes(overlay_filter_ids('true', locale: :en), event.id)
+        assert_includes(overlay_filter_ids('true', locale: :en, filter: :not_advanced_attributes), event.id)
+        assert_not_includes(overlay_filter_ids('false', locale: :en, filter: :not_advanced_attributes), event.id)
+      end
+
+      # A template without overlays generates no overlay_present, so its contents lack the flag too,
+      # and the filter reads a blank flag as false only where the template has one.
+      test 'a content whose template has no overlay flag is under neither filter' do
+        article = DataCycleCore::TestPreparations.create_content(template_name: 'Artikel', data_hash: { name: 'Article Without Overlay Flag' })
+        article.reload.update_search('de')
+
+        [:advanced_attributes, :not_advanced_attributes].product(['true', 'false']).each do |filter, value|
+          assert_not_includes(overlay_filter_ids(value, filter:, template_names: 'Artikel'), article.id, "#{filter} #{value}")
+        end
       end
 
       test 'overlay_present advanced filter returns only contents with an inline overlay' do

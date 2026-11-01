@@ -9,22 +9,27 @@ module DataCycleCore
   # stubbed so the branch logic runs without real external systems or background jobs.
   class UnderNinetyBatchGCoverageTest < DataCycleCore::TestCases::ActiveSupportTestCase
     # --- ExternalSystemExtensions::Status --------------------------------------
-    test 'ExternalSystem#fail_running_steps! only ends steps still running' do
+    test 'ExternalSystem#fail_running_steps! only ends steps still running, and writes once' do
       external_system = DataCycleCore::ExternalSystem.new
       step_info = {
         'step-1' => { 'status' => 'running', 'last_try' => Time.zone.now.iso8601 },
         'step-2' => { 'status' => 'finished' }
       }
       ended = []
+      broadcasts = 0
 
       external_system.stub(:last_import_step_time_info, step_info) do
-        external_system.stub(:update_step_timestamp_end, ->(*args) { ended << args }) do
-          external_system.fail_running_steps!
+        external_system.stub(:set_import_step_time_info, ->(*args, **) { ended << args }) do
+          external_system.stub(:broadcast_step_update, -> { broadcasts += 1 }) do
+            external_system.fail_running_steps!
+          end
         end
       end
 
       assert_equal 1, ended.size
-      assert_equal 'step-1', ended.first[1]
+      assert_equal 'step-1', ended.first.first
+      # The batch produces one dashboard update.
+      assert_equal 1, broadcasts
     end
 
     test 'ExternalSystem#last_status maps aggregated step statuses' do

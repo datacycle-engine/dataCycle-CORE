@@ -50,14 +50,15 @@
         :ui:
           :show:
             :content_area: header
+      # [#51679] translation_type and translated_classification start as manual by default values, not
+      # by constant computes without :parameters:, which the import rejects. Manual is what
+      # Feature::DataHash::AutoTranslation#destroy_auto_translations looks for; the feature's own writes
+      # set 'imported' and 'automatic' and skip a locale marked manual.
       :translation_type:
         :label: Typ der Übersetzung (pro Sprache)
         :type: string
         :storage_location: translated_value
-        :compute:
-          :module: Utility::Compute::String
-          :method: value
-          :value: manual
+        :default_value: manual
         :advanced_search: true
         :api:
           :disabled: true
@@ -86,11 +87,7 @@
         :label: Typ der Übersetzung (gesamter Datensatz)
         :type: classification
         :tree_label: Übersetzungstyp
-        :compute:
-          :module: Utility::Compute::Classification
-          :method: value
-          :tree: Übersetzungstyp
-          :value: Manuell
+        :default_value: Manuell
         :ui:
           :edit:
             :disabled: true

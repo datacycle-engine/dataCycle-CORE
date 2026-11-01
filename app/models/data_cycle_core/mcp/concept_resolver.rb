@@ -14,6 +14,7 @@ module DataCycleCore
     # single variant.
     class ConceptResolver
       DEFAULT_LIMIT = 25
+      MAX_LIMIT = 200
 
       # An empty group is the most dangerous answer this tool can give: passed to search_contents it
       # filters NOTHING, the request returns the endpoint's total, and that looks like a result.
@@ -45,17 +46,34 @@ module DataCycleCore
       # number you would compute from this is not the one you want"), not a field of its result.
       attr_reader :warnings
 
+      # Warns about the cut only where it dropped a match the group would take: in 49 of 97 cut calls
+      # on the open-data-cycle development database (40 endpoints, terms Sommer, Ski, Winter and
+      # Wandern) it dropped only empty matches, and group and count were complete.
+      #
       # @param term [String] the user's term, e.g. "vegan"
       # @param include_empty [Boolean] also take variants without contents into the group
+      # @param limit [Integer] how many of the ranked name matches are listed and grouped (see #ranked)
       def call(term:, include_empty: false, limit: DEFAULT_LIMIT)
-        variants = variants_for(term, limit)
-        selected, redundant = split_redundant(variants.reject { |v| !include_empty && v[:thing_count_with_subtree].zero? })
+        matches = name_matches(term)
+        match_count = matches.count
+        concepts = ranked(matches, term).limit(limit).to_a
+        variants = concepts.map { |concept| variant_for(concept) }
+        eligible = variants.reject { |v| !include_empty && v[:thing_count_with_subtree].zero? }
+        eligible_count = include_empty ? match_count : (concepts.first&.populated_match_count || 0)
+        selected, redundant = split_redundant(eligible)
         ids = selected.pluck(:id)
-        @warnings = ids.blank? ? [self.class.empty_group_warning] : []
+        @warnings = [
+          (self.class.empty_group_warning if ids.blank?),
+          (DataCycleCore::Mcp::Translations.t('warnings.truncated_concepts', returned: variants.size, total: match_count) if eligible.size < eligible_count)
+        ].compact
 
         {
           term: term,
-          searched_concept_schemes: @concept_schemes.map { |s| { id: s.id, name: s.name } },
+          # Only to explain an empty group, as resolve_place does for an unresolved place: otherwise
+          # every concept names its tree, and the full list repeated every tree of the scope per call.
+          searched_concept_schemes: (@concept_schemes.map(&:name) if ids.blank?),
+          match_count:,
+          concepts_truncated: variants.size < match_count,
           concepts: variants.map { |v| annotate(v, ids, redundant) },
           classification_alias_id_group: ids,
           count: union_count(ids),
@@ -78,22 +96,17 @@ module DataCycleCore
 
       private
 
-      def variants_for(term, limit)
-        return [] if term.blank?
+      def name_matches(term)
+        return DataCycleCore::Concept.none if term.blank?
 
-        matches = concepts_in_schemes
-          .where(
-            '(concepts.name_i18n ->> :locale) ILIKE :q OR concepts.internal_name ILIKE :q',
-            locale: I18n.locale.to_s, q: "%#{ilike_pattern(term)}%"
-          )
-          .limit(limit.to_i.clamp(1, 200))
-          .to_a
-
-        with_counts(matches).sort_by { |v| -v[:thing_count_with_subtree] }
+        concepts_in_schemes.where(
+          '(concepts.name_i18n ->> :locale) ILIKE :q OR concepts.internal_name ILIKE :q',
+          locale: I18n.locale.to_s, q: "%#{ilike_pattern(term)}%"
+        )
       end
 
       # The term comes from an LLM and is placed into an ILIKE pattern. Substring matching is wanted
-      # here, UNLIKE in GeoScope#anchor_in (it is what collects the name variants) -- the user term's
+      # here, UNLIKE in GeoScope.anchors_named (it is what collects the name variants) -- the user term's
       # wildcards are not: term "%" matched every concept of the endpoint and returned a group with
       # a plausible union count nobody had asked for.
       # Escape first, then turn the gaps between words into wildcards (multi-word terms should still
@@ -109,26 +122,42 @@ module DataCycleCore
         DataCycleCore::Concept.where(concept_scheme_id: @concept_schemes.map(&:id))
       end
 
-      # Counts per scheme, because thing_counts_for_tree counts per scheme. Endpoint-scoped (unlike
-      # list_concepts, which counts instance-wide): a variant that is populated instance-wide can be
-      # empty in this endpoint, and then it does not belong in the group.
-      def with_counts(concepts)
-        concepts.group_by(&:concept_scheme_id).flat_map do |concept_scheme_id, scheme_concepts|
-          counts = DataCycleCore::Concept
-            .thing_counts_for_tree(concept_scheme_id:, query: @base_query.query, min_count_with_subtree: 0)
-            .where(id: scheme_concepts.map(&:id))
-            .to_h { |c| [c.id, c.thing_count_with_subtree] }
+      # Exact names first (the six concepts "Ski" before "Skischule"), then the most contents, then
+      # tree order: the limit cuts this order, and in tree order "Sommer" lost "Features/Sommer" with
+      # 1,306 contents. In SQL, because "ort" matches 79,403 concepts on the open-data-cycle
+      # development database. IS TRUE: a concept without a name in the session language compares as
+      # NULL, which DESC puts first.
+      #
+      # Counted within the endpoint, where a variant populated instance-wide can be empty, and only
+      # the matched concepts: Concept.thing_counts_for_tree counts every concept of a tree, which took
+      # 8 s for the 19 matches of "Wandern" on Rheinland-Pfalz against 0.6 s this way.
+      #
+      # populated_match_count, the matches with contents, is a window over all matches, counted
+      # before the limit cuts.
+      def ranked(matches, term)
+        counts = DataCycleCore::CollectedConceptContent
+          .without_hidden
+          .where(concept_id: matches.reorder(nil).select(:id))
+          .for_things_in(@base_query.query)
+          .group(:concept_id)
+          .select('collected_concept_contents.concept_id, COUNT(DISTINCT collected_concept_contents.thing_id) AS thing_count')
+        name = term.to_s.squish
 
-          scheme_concepts.map do |concept|
-            {
-              id: concept.id,
-              name: concept.name,
-              concept_scheme_id:,
-              concept_scheme: @scheme_names[concept_scheme_id],
-              thing_count_with_subtree: counts[concept.id].to_i
-            }
-          end
-        end
+        matches
+          .joins("LEFT JOIN (#{counts.to_sql}) counts ON counts.concept_id = concepts.id")
+          .select('concepts.*', 'COALESCE(counts.thing_count, 0) AS thing_count_with_subtree', 'COUNT(counts.concept_id) OVER () AS populated_match_count')
+          .reorder([Arel.sql('(lower(concepts.name_i18n ->> ?) = lower(?) OR lower(concepts.internal_name) = lower(?)) IS TRUE DESC'), I18n.locale.to_s, name, name])
+          .order(Arel.sql('COALESCE(counts.thing_count, 0) DESC'), :order_a, :id)
+      end
+
+      def variant_for(concept)
+        {
+          id: concept.id,
+          name: DataCycleCore::Mcp::Translations.concept_name(concept),
+          concept_scheme_id: concept.concept_scheme_id,
+          concept_scheme: @scheme_names[concept.concept_scheme_id],
+          thing_count_with_subtree: concept.thing_count_with_subtree.to_i
+        }
       end
 
       # A concept whose ancestor is in the group as well is redundant: the filter pulls the subtree

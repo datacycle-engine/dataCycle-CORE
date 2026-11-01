@@ -45,6 +45,7 @@ module DataCycleCore
     validate :validate_color_format
 
     before_validation :set_internal_name
+    before_save :sanitize_description
     after_create :create_parent_link
     after_find :set_thing_counts
 
@@ -169,6 +170,21 @@ module DataCycleCore
       DataCycleCore::ConceptPolygon.where(concept_id: pluck(:id))
     end
 
+    # #52577: API v4 delivers a description as stored, so a concept keeps only the tags of
+    # DataConverter::SANITIZE_TAGS[:default], like a content's string without a data-size: an
+    # <img onerror> from a hand-crafted form request or an import is dropped. With StringSanitizer
+    # disabled, the description is stored as given. ConceptSchemeExtensions::BulkImport writes past
+    # the model and calls this itself. A blank value stays as it is: sanitize_html_string would turn a
+    # stored "" into nil and so change every such concept on its next save.
+    #
+    # @param description_i18n [Hash{String => String}, nil] locale => description
+    # @return [Hash{String => String}, nil]
+    def self.sanitized_description_i18n(description_i18n)
+      description_i18n&.transform_values do |description|
+        description.blank? ? description : DataCycleCore::MasterData::DataConverter.sanitize_html_string(description)
+      end
+    end
+
     # Every external key this concept answers to for a reader: its own, plus the keys of the concepts
     # it maps to - a mapping makes the target's contents reachable under this concept.
     def external_keys
@@ -231,6 +247,12 @@ module DataCycleCore
       return if available_translation.blank?
 
       self.internal_name = DataCycleCore::MasterData::DataConverter.string_to_string(name(locale: available_translation.first)&.to_s)
+    end
+
+    # Runs on every save, not only on one that changes the description, so a concept's next save
+    # also sanitizes a description stored before #52577.
+    def sanitize_description
+      self.description_i18n = self.class.sanitized_description_i18n(description_i18n)
     end
 
     def set_thing_counts

@@ -3,6 +3,8 @@
 module DataCycleCore
   module MasterData
     module DataConverter
+      extend Geographic
+
       # Safe fallback mode used when a field has no explicit ``data-size``.
       # Keeps basic inline formatting (e.g. from importers) while still
       # stripping scripts, event handlers and other dangerous markup.
@@ -136,42 +138,6 @@ module DataCycleCore
         else
           value&.to_f
         end
-      end
-
-      # Converts a geographic object to a string.
-      #
-      # @param value [Object] Geographic object or string
-      # @return [String, nil] String representation
-      # @raise [RGeo::Error::ParseError] If input is invalid
-      def self.geographic_to_string(value)
-        return nil if value.blank?
-        return value if value.is_a?(::String) && string_to_geographic(value).methods.include?(:geometry_type)
-        raise RGeo::Error::ParseError, 'expected a geographic object of some sorts' unless value.methods.include?(:geometry_type)
-
-        value.to_s
-      end
-
-      # Converts a string into a geographic object.
-      #
-      # @param value [String, Object] Input value
-      # @return [Object, nil] Geographic object
-      # @raise [RGeo::Error::ParseError] If input is invalid
-      def self.string_to_geographic(value)
-        return if value.blank?
-        return value if value.try(:is_3d?)
-
-        value = value.to_s
-        raise RGeo::Error::ParseError, 'expected a string containing geographic data of some sorts' unless value.is_a?(::String)
-
-        factory_options = {
-          srid: 4326,
-          has_z_coordinate: true,
-          uses_lenient_assertions: true,
-          wkt_parser: { support_wkt12: true },
-          wkt_generator: { convert_case: :upper, tag_format: :wkt12 }
-        }
-
-        RGeo::Geographic.spherical_factory(**factory_options).parse_wkt(value)
       end
 
       def self.boolean_to_string(value)

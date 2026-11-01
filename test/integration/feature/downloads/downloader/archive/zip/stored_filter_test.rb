@@ -88,6 +88,31 @@ module DataCycleCore
                 assert_equal('application/zip', response.headers['Content-Type'])
               end
 
+              test 'downloads controller rejects stored filter collections while zip is disabled' do
+                assert_not DataCycleCore::Feature::Download.allowed?(@stored_filter, [:archive, :zip])
+
+                get "/downloads/stored_filter_collections/#{@stored_filter.id}", params: { serialize_format: 'gpx' }
+
+                assert_equal(302, response.status)
+              end
+
+              test 'downloads controller rejects a stored filter collection the user may not read' do
+                DataCycleCore.features[:serialize][:serializers][:asset] = true
+                DataCycleCore.features[:download][:downloader][:archive][:zip][:enabled] = true
+                DataCycleCore.features[:download][:downloader][:archive][:zip][:stored_filter][:enabled] = true
+                DataCycleCore.features[:download][:downloader][:archive][:zip][:stored_filter][:serializers] = { asset: true }
+                guest = User.find_by(email: 'guest@datacycle.at')
+
+                assert_not DataCycleCore::Ability.new(guest).can?(:read, @stored_filter)
+
+                sign_out(@current_user)
+                sign_in(guest)
+
+                get "/downloads/stored_filter_collections/#{@stored_filter.id}", params: { serialize_format: 'asset' }
+
+                assert_equal(302, response.status)
+              end
+
               def teardown
                 DataCycleCore.features[:serialize][:serializers] = @serialize_config[:serializers].deep_dup
                 DataCycleCore.features[:download][:downloader] = @download_config[:downloader].deep_dup

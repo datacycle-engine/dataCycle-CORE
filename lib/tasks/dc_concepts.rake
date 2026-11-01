@@ -8,6 +8,7 @@ namespace :dc do
       puts 'importing new concepts'
       importer = DataCycleCore::MasterData::Concepts::ConceptImporter.new
       importer.import
+      importer.render_warnings
       importer.render_errors
 
       importer.valid? ? puts(AmazingPrint::Colors.green("[✔] ... looks good 🚀 (Duration: #{(Time.zone.now - before_import).round} sec, #{format('%+d', importer.counts[:concept_schemes])}/#{format('%+d', importer.counts[:concepts])}/#{format('%+d', importer.counts[:concept_mappings])})")) : exit(-1)
@@ -24,6 +25,7 @@ namespace :dc do
       puts "importing new concept_mappings from #{full_path}"
       importer = DataCycleCore::MasterData::Concepts::ConceptImporter.new(paths: full_path, import_concepts: false)
       importer.import
+      importer.render_warnings
       importer.render_errors
 
       importer.valid? ? puts(AmazingPrint::Colors.green("[✔] ... looks good 🚀 (Duration: #{(Time.zone.now - before_import).round} sec, #{format('%+d', importer.counts[:concept_mappings])})")) : exit(-1)

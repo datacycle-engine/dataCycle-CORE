@@ -14,9 +14,15 @@ const MAX_SUGGESTIONS = 50;
 const suggestionKey = (url, body) =>
 	`${url} ${JSON.stringify(body, Object.keys(body).sort())}`;
 
+// how every suggestion endpoint is asked, shared and cached or not; +retries+ as
+// DataCycle.httpRequest takes them, its default when undefined
+const postSuggestion = (url, body, retries) =>
+	DataCycle.httpRequest(url, { method: "POST", body }, retries);
+
 /**
  * Shared plumbing of the pixie components (#47879, #47881): they all fill an editor from a
- * suggestion endpoint and report failures in a callout next to it.
+ * suggestion endpoint and report failures in a callout next to it, or at the top of the window
+ * (the descriptionPixie, TextPixie).
  */
 const PixieHelpers = {
 	/**
@@ -37,7 +43,7 @@ const PixieHelpers = {
 		const pending = suggestions.get(key);
 		if (pending) return pending;
 
-		const request = DataCycle.httpRequest(url, { method: "POST", body })
+		const request = postSuggestion(url, body)
 			.then((payload) => {
 				if (payload?.error) suggestions.delete(key);
 
@@ -79,30 +85,50 @@ const PixieHelpers = {
 	 * reach and a fourth pixie would have copied it again. What actually differs is passed in.
 	 *
 	 * @param request [Array(String, Object)] url and body, i.e. what PIXIES[...].request answered
+	 * @param cached [Boolean] false to ask anew on every click, for a pixie whose second answer is
+	 *   meant to differ from the first (descriptionPixie); #suggestion's shared answer otherwise.
+	 *   Every such request that reaches the model is billed, so it is sent once, without the three
+	 *   retries DataCycle.httpRequest makes after a 5xx (e.g. while a deploy restarts puma).
 	 * @param extract [Function] payload -> the values to apply; an empty array means the service
 	 *   found nothing, which is an answer and not a failure
 	 * @param apply [Function] called with those values
-	 * @param report [Function] (text, type) -> void
+	 * @param report [Function] (text, type) -> void, which has to keep +text+ from being read as
+	 *   markup (#renderMessage, or an escaped toast)
 	 * @param hold [Function] () -> release, called before the request
 	 * @param emptyKey [String] i18n key for "the service found nothing"
+	 * @param emptyType [String] callout type of that message: "warning" where nothing found means
+	 *   the content lacks what to write from (descriptionPixie)
 	 * @param failedKey [String] i18n key for a request that failed
 	 */
-	async run({ request, extract, apply, report, hold, emptyKey, failedKey }) {
+	async run({
+		request,
+		cached = true,
+		extract,
+		apply,
+		report,
+		hold,
+		emptyKey,
+		emptyType = "info",
+		failedKey,
+	}) {
 		const release = hold();
 
 		try {
-			const payload = await PixieHelpers.suggestion(...request);
+			const [url, body] = request;
+			const payload = cached
+				? await PixieHelpers.suggestion(url, body)
+				: await postSuggestion(url, body, 0);
 
-			if (payload.error) return report(payload.error);
+			if (payload.error) return report(payload.error, "alert");
 
 			const values = extract(payload);
 
 			if (!values?.length)
-				return report(await I18n.translate(emptyKey), "info");
+				return report(await I18n.translate(emptyKey), emptyType);
 
 			apply(values);
 		} catch (error) {
-			report(await PixieHelpers.errorMessage(error, failedKey));
+			report(await PixieHelpers.errorMessage(error, failedKey), "alert");
 		} finally {
 			release();
 		}

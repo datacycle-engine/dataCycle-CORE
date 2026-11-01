@@ -99,7 +99,10 @@ module DataCycleCore
           end
 
           def aspect_ratio(computed_parameters:, **_args)
-            computed_parameters['width'].to_f / computed_parameters['height'].to_f # rubocop:disable Style/FloatDivision
+            width = computed_parameters['width'].to_f
+            height = computed_parameters['height'].to_f
+
+            width / height
           end
 
           def aspect_ratio_classification(computed_parameters:, computed_definition:, **_args)
@@ -125,9 +128,7 @@ module DataCycleCore
           end
 
           def web_url(computed_parameters:, **_args)
-            DataCycleCore::ActiveStorageService.with_current_options do
-              DataCycleCore::Image.find_by(id: computed_parameters.values.first)&.web&.url
-            end
+            DataCycleCore::Image.find_by(id: computed_parameters.values.first)&.web_url
           rescue StandardError
             nil
           end

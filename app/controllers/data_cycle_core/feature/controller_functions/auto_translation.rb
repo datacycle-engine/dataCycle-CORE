@@ -7,6 +7,8 @@ module DataCycleCore
         extend ActiveSupport::Concern
 
         def auto_translations
+          authorize! :create, :auto_translate
+
           @content = DataCycleCore::Thing.find_by(id: params[:id])
           source_locale = param_source_locale || DataCycleCore::Feature::AutoTranslation.configuration['source_lang'] || I18n.locale
           render(plain: { error: I18n.t('validation.warnings.no_data', data: 'Normalisierung', locale: helpers.active_ui_locale) }.to_json, content_type: 'application/json') && return if @content.blank?

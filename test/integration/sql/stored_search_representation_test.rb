@@ -299,6 +299,24 @@ module DataCycleCore
         assert_equal(ruby_ids, sql_ids, 'expected generated SQL representation to match Ruby query')
       end
 
+      test 'SQL representation of a geo filter follows a polygon that grows after the save' do
+        concept_id = DataCycleCore::Concept.for_tree('Tags').with_name('Tag 1').pick(:id)
+        factory = RGeo::Cartesian.factory(srid: 4326)
+        polygon = DataCycleCore::ConceptPolygon.create!(concept_id:, geom: factory.parse_wkt('MULTIPOLYGON (((9 9, 25 9, 25 25, 9 25, 9 9)))'))
+        place = create_content('Örtlichkeit', { name: 'SQL Geo Place', location: RGeo::Geographic.spherical_factory(srid: 4326).point(30, 30) })
+        stored_filter = DataCycleCore::StoredFilter.create!(
+          name: 'sql_geo_within_classification',
+          user_id: DataCycleCore::User.find_by(email: 'tester@datacycle.at').id,
+          language: ['de'],
+          parameters: [{ 'c' => 'a', 'm' => 'i', 'n' => 'Lage', 'q' => 'geo_within_classification', 't' => 'geo_filter', 'v' => [concept_id] }],
+          api: true
+        )
+
+        polygon.update!(geom: factory.parse_wkt('MULTIPOLYGON (((9 9, 35 9, 35 35, 9 35, 9 9)))'))
+
+        assert_equal([place.id], function_ids(stored_filter.sql_representation_name))
+      end
+
       test 'relative_date(jsonb) matches relative_to_absolute_date' do
         use_app_time_zone_in_session
 

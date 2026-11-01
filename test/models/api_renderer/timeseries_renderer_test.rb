@@ -57,9 +57,8 @@ module DataCycleCore
       end
 
       test 'legacy group_by without an aggregate prefix is accepted' do
-        # 'day' is a legacy group → prefixed with sum_ internally (the renderer
-        # mutates the string via #prepend, so it must not be frozen)
-        assert_nothing_raised { renderer(group_by: +'day').render(:json) }
+        # 'day' is a legacy group → prefixed with sum_ internally, without touching the caller's (frozen) string
+        assert_nothing_raised { renderer(group_by: 'day').render(:json) }
       end
     end
   end

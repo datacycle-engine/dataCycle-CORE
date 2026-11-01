@@ -8,6 +8,12 @@ module DataCycleCore
     # endpoint contains it (DataCycleCore::Export::Generic::Filter.filter_endpoints).
     class RelatedWebhooks
       ACTION = 'update'
+      # Up to this many linking contents, #candidates asks the endpoints about each content by id, at
+      # about 1 ms a content, instead of matching the set against everything an endpoint contains in
+      # one query: on Rheinland-Pfalz's DZT endpoint, whose content-score filter scans all of searches,
+      # that query took 4 s to 83 s whether the set held 1 content or 1,936. The limit holds a job to
+      # about a second and covered 94% of the 465,000 jobs queued there on 2026-10-05 (#52276).
+      CONTAINMENT_BY_ID_LIMIT = 1_000
 
       attr_reader :related, :sources, :system_names, :invalidate
 
@@ -41,10 +47,9 @@ module DataCycleCore
           .select { |_, relation| relation&.exists? }
 
         candidates_by_system.each do |external_system, relation|
-          # #candidates narrowed the relation to what this receiver's endpoints contain, in one query
-          # for the whole fan-out. The id tells DataCycleCore::Export::Generic::Filter.filter_endpoints
-          # so, which would otherwise put that same question to the same endpoints once more per
-          # content, from inside this one job.
+          # #candidates narrowed the relation to what this receiver's endpoints contain. The id tells
+          # DataCycleCore::Export::Generic::Filter.filter_endpoints so, which would otherwise put that
+          # same question to the same endpoints once more per content, from inside this one job.
           filter_checked_for = external_system.id if endpoints[external_system].present?
 
           # not execute_update_webhooks: that one fans out again, from every content re-exported here
@@ -84,9 +89,10 @@ module DataCycleCore
 
       # Narrowing to the endpoint's own contents up front is what keeps a hub content — a venue
       # linked by thousands of events — from enqueueing a webhook job per link only for the export
-      # filter to discard it again. A relation rather than the ids: those of a hub are too many to
-      # carry through Ruby and back into an IN list per batch. Systems filtering by something other
-      # than endpoints keep the full set and are filtered per content as before.
+      # filter to discard it again. A hub's set stays a relation: its ids are too many to carry
+      # through Ruby and back into an IN list per batch. A set of up to CONTAINMENT_BY_ID_LIMIT is
+      # asked about by id instead. Systems filtering by something other than endpoints keep the full
+      # set and are filtered per content as before.
       # @return [ActiveRecord::Relation, nil]
       def candidates(external_system)
         configured_endpoints = endpoints[external_system]
@@ -95,8 +101,26 @@ module DataCycleCore
         # endpoints that resolve to nothing is the case it rejects every content on
         return related if configured_endpoints.nil?
         return if configured_endpoints.blank?
+        return contained_by_id(configured_endpoints) if few_related_ids
 
         configured_endpoints.map { |endpoint| related.where(id: DataCycleCore::Export::Generic::Filter.endpoint_things(endpoint).select(:id)) }.reduce(:or)
+      end
+
+      # @return [ActiveRecord::Relation] the linking contents any of the endpoints contains
+      def contained_by_id(configured_endpoints)
+        ids = few_related_ids.select { |id| DataCycleCore::Export::Generic::Filter.endpoints_contain?(configured_endpoints, id) }
+
+        DataCycleCore::Thing.where(id: ids)
+      end
+
+      # Resolved once for every receiver #candidates narrows the set for.
+      # @return [Array<String>, nil] the ids of the linking contents, nil where there are more than
+      #   CONTAINMENT_BY_ID_LIMIT
+      def few_related_ids
+        return @few_related_ids if defined?(@few_related_ids)
+
+        ids = related.limit(CONTAINMENT_BY_ID_LIMIT + 1).pluck(:id)
+        @few_related_ids = (ids if ids.size <= CONTAINMENT_BY_ID_LIMIT)
       end
     end
   end

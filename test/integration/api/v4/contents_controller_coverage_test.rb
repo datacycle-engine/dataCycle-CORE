@@ -98,6 +98,32 @@ module DataCycleCore
           assert_equal [{ 'x' => day.iso8601, 'y' => 1 }], response.parsed_body['data']
         end
 
+        test 'statistics json reads groupBy, time and filter from a POST body' do
+          day = Date.new(Date.current.year + 1, 3, 1)
+          schedule = { 'start_time' => { 'time' => day.in_time_zone.change(hour: 10), 'zone' => 'Europe/Vienna' }, 'duration' => 1.hour.to_i }
+          event = DataCycleCore::TestPreparations.create_content(template_name: 'Event', data_hash: { name: 'Event', event_schedule: [schedule] }, prevent_history: true)
+          DataCycleCore::TestPreparations.create_content(template_name: 'Event', data_hash: { name: 'Other event', event_schedule: [schedule] }, prevent_history: true)
+
+          post api_v4_statistics_path(id: @endpoint.id, attribute: 'eventSchedule', format: 'json'), params: { groupBy: 'day', dataFormat: 'object', time: { in: { min: day.iso8601, max: day.end_of_month.iso8601 } }, filter: { contentId: { in: [event.id] } } }, as: :json
+
+          assert_response :success
+          assert_equal [{ 'x' => day.iso8601, 'y' => 1 }], response.parsed_body['data']
+        end
+
+        test 'statistics json responds bad_request for a numeric groupBy in a POST body' do
+          post api_v4_statistics_path(id: @endpoint.id, attribute: 'dct:created', format: 'json'), params: { groupBy: 1 }, as: :json
+
+          assert_response :bad_request
+          assert_equal [{ 'source' => { 'parameter' => 'groupBy' }, 'title' => 'Invalid Query Parameter', 'detail' => 'must be a string' }], response.parsed_body['errors']
+        end
+
+        test 'statistics json responds bad_request for a numeric time bound in a POST body' do
+          post api_v4_statistics_path(id: @endpoint.id, attribute: 'dct:created', format: 'json'), params: { time: { in: { min: 2026 } } }, as: :json
+
+          assert_response :bad_request
+          assert_equal [{ 'source' => { 'parameter' => 'time[in][min]' }, 'title' => 'Invalid Query Parameter', 'detail' => 'must be a string' }], response.parsed_body['errors']
+        end
+
         test 'statistics json responds bad_request for a schedule attribute without time range' do
           get api_v4_statistics_path(id: @endpoint.id, attribute: 'eventSchedule', format: 'json'), params: { groupBy: 'day' }
 

@@ -14,6 +14,10 @@ if Rails.env.development?
     DataCycleCore::Abilities::PermissionsList.reload
   end
 
+  # Rails reloads only when one of app.reloaders reports a change, and before_class_unload runs only
+  # then: without this entry, a yml-only edit would wait for the next Ruby change to be read.
+  Rails.application.reloaders << config_for_reloader
+
   Rails.application.reloader.before_class_unload do
     config_for_reloader.execute_if_updated
   end

@@ -83,46 +83,41 @@ module DataCycleCore
           assert_not_includes response.parsed_body.dig('result', 'prompts').pluck('name'), 'write_content'
         end
 
-        test 'get_content returns the full content for a known id' do
+        test 'get_content returns a known content by id' do
           result = call_tool('get_content', { 'id' => @content1.id })
 
-          assert_equal @content1.id, result['id']
-        end
-
-        test 'select_things returns exactly the requested contents' do
-          result = call_tool('select_things', { 'ids' => [@content1.id, @content2.id] })
-
-          assert_equal [@content1.id, @content2.id].sort, result['items'].pluck('id').sort
-        end
-
-        # select_things' `ids` was not called `*_ids` and was therefore the parameter neither the
-        # declaration nor the contract test caught -- it accepted any string and answered with 0 hits
-        # (Rails casts the non-UUID to NULL), i.e. with "does not exist" to an input that was never
-        # an id.
-        test 'select_things rejects ids that are not uuids' do
-          body = call_tool_raw('select_things', { 'ids' => ['wandern'] })
-
-          assert body.dig('result', 'isError')
-          assert_includes body.dig('result', 'content', 0, 'text'), 'ids'
-        end
-
-        test 'universal_lookup resolves a known content id to a thing descriptor' do
-          result = call_tool('universal_lookup', { 'id' => @content1.id })
-
-          assert_equal 'thing', result['type']
-          assert_equal @content1.id, result['id']
-        end
-
-        test 'universal_lookup returns an error descriptor for an unknown id' do
-          result = call_tool('universal_lookup', { 'id' => SecureRandom.uuid })
-
-          assert_predicate result['error'], :present?
+          assert_equal @content1.id, result['@id']
         end
 
         test 'list_endpoints lists the api:true endpoint created by the calling user' do
-          result = call_tool('list_endpoints', {})
+          result = call_tool('list_endpoints', { 'search' => @endpoint.name })
 
           assert_includes result['endpoints'].pluck('id'), @endpoint.id
+        end
+
+        test 'list_endpoints omits a stored filter without api, even for a super admin who may query it' do
+          admin = DataCycleCore::User.find_by(email: 'admin@datacycle.at')
+          admin.update!(access_token: SecureRandom.hex) if admin.access_token.blank?
+          saved_search = DataCycleCore::StoredFilter.create!(name: 'mcp global tools saved search', user_id: admin.id, api: false)
+
+          assert DataCycleCore::Ability.new(admin).can?(:api, saved_search)
+          assert_empty call_tool('list_endpoints', { 'search' => saved_search.name }, token: admin.access_token)['endpoints']
+        end
+
+        # An instance can publish hundreds of endpoints; unpaged, every call put all of them into the
+        # client's context. count keeps the total visible beside the page.
+        test 'list_endpoints pages by limit, narrows by search and reports the total' do
+          other = DataCycleCore::StoredFilter.create!(name: 'mcp global tools other', user_id: @user.id, api: true, language: ['de'])
+
+          paged = call_tool('list_endpoints', { 'limit' => 1 })
+
+          assert_equal 1, paged['endpoints'].size
+          assert_operator paged['count'], :>=, 2
+
+          found = call_tool('list_endpoints', { 'search' => 'mcp global tools other' })
+
+          assert_equal [other.id], found['endpoints'].pluck('id')
+          assert_equal 1, found['count']
         end
 
         # On the global mount the endpoint is the only choice a client makes before it knows anything
@@ -132,7 +127,7 @@ module DataCycleCore
         # empty", or a client reads the empty facet list as "this endpoint has no facets" -- it has
         # them, list_facets merely derives them there).
         test 'list_endpoints delivers the maintained description and curation, and omits what is unmaintained' do
-          bare = call_tool('list_endpoints', {})['endpoints'].detect { |e| e['id'] == @endpoint.id }
+          bare = call_tool('list_endpoints', { 'search' => @endpoint.name })['endpoints'].detect { |e| e['id'] == @endpoint.id }
 
           assert_not bare.key?('description'), 'an unmaintained description must not produce a field'
           assert_not bare.key?('concept_schemes'), 'uncurated facets must not produce a field'
@@ -141,18 +136,17 @@ module DataCycleCore
             name: 'mcp global tools test described',
             user_id: @user.id,
             api: true,
-            description: '<p>Touren und Wanderwege des Landes.</p>',
+            description: '<p>Touren &amp; Wanderwege</p><p>des Landes.</p>',
             language: ['de'],
             concept_scheme_ids: [@concept_scheme.id],
             parameters: [{ 'c' => 'd', 't' => 'template_names', 'v' => ['Artikel'] }]
           )
 
-          entry = call_tool('list_endpoints', {})['endpoints'].detect { |e| e['id'] == described.id }
+          entry = call_tool('list_endpoints', { 'search' => described.name })['endpoints'].detect { |e| e['id'] == described.id }
 
-          assert_equal 'Touren und Wanderwege des Landes.', entry['description'], 'markup does not belong in the response'
+          assert_equal 'Touren & Wanderwege des Landes.', entry['description'], 'markup does not belong in the response'
           assert_equal ['de'], entry['language']
-          assert_equal [@concept_scheme.id], entry['concept_schemes'].pluck('id')
-          assert_equal [@concept_scheme.name], entry['concept_schemes'].pluck('name')
+          assert_equal [@concept_scheme.name], entry['concept_schemes']
         end
 
         test 'get_schema returns the real schema of a known template' do
@@ -165,58 +159,6 @@ module DataCycleCore
           result = call_tool('get_schema', {})
 
           assert_includes result['templates'], 'Artikel'
-        end
-
-        test 'browse_concept_schemes lists a known concept scheme and narrows it via search' do
-          all_result = call_tool('browse_concept_schemes', {})
-
-          assert_includes all_result['schemes'].pluck('id'), @concept_scheme.id
-
-          matching_result = call_tool('browse_concept_schemes', { 'search' => @concept_scheme.name })
-
-          assert_includes matching_result['schemes'].pluck('id'), @concept_scheme.id
-
-          no_match_result = call_tool('browse_concept_schemes', { 'search' => 'no-such-scheme-zzz' })
-
-          assert_empty no_match_result['schemes']
-        end
-
-        test 'browse_concept_schemes separates a tree structure from its coverage in the caller scope' do
-          # The case the separated metrics are built for (see Mcp::ConceptSchemeMetrics): 'Tags' is
-          # seeded but carries not a single content here -- no content of this test is tagged.
-          # concept_count > 0 with thing_count 0 says exactly that. Were only one number to come
-          # back, the tree would look like a usable filter candidate that then returns 0 hits -- which
-          # until now stood as "carries 0 contents and has no effect" in the hand-written definition
-          # and went stale with every import.
-          scheme = call_tool('browse_concept_schemes', {})['schemes'].detect { |s| s['id'] == @concept_scheme.id }
-
-          assert_operator scheme['concept_count'], :>, 0
-          assert_equal 0, scheme['thing_count']
-          assert_operator scheme['depth'], :>=, 1
-        end
-
-        test 'list_concepts lists the root concepts of a concept scheme' do
-          result = call_tool('list_concepts', { 'concept_scheme_id' => @concept_scheme.id })
-
-          assert_kind_of Array, result['concepts']
-          assert_equal @concept_scheme.concepts.roots.count, result['concepts'].size
-        end
-
-        test 'list_concepts reports a content count per concept, so an unpopulated variant is distinguishable' do
-          # A search for a user term often returns several concepts (the same thing from different
-          # import sources). Without a number beside them a client takes the first match and reports a
-          # plausible but far too low figure -- 17 instead of 81 in the vegan case.
-          used = @concept_scheme.concepts.first
-          unused = @concept_scheme.concepts.where.not(id: used.id).first
-          skip 'tree needs two aliases' if unused.blank?
-
-          create_content('Artikel', { name: 'MCP Concept Count', tags: [used.id] }, @user)
-
-          counts = call_tool('list_concepts', { 'concept_scheme_id' => @concept_scheme.id })['concepts']
-            .to_h { |c| [c['id'], c['thing_count']] }
-
-          assert_equal 1, counts[used.id]
-          assert_equal 0, counts[unused.id]
         end
 
         # The shared base_query tools on the global mount: the same code as on the endpoint server,
@@ -250,78 +192,17 @@ module DataCycleCore
           assert_includes result['templates'].pluck('template_name'), 'Artikel'
         end
 
-        # The query history (Mcp::QueryLog): the transport runs stateless, and without this log a
-        # follow-up call cannot pick up on an earlier query.
-        test 'recent_queries returns the previous tool call with its arguments and count' do
+        # Mcp::QueryLog through the transport of both mounts: an activity per call, hung off the
+        # endpoint on the endpoint mount as the REST logging does.
+        test 'a tool call is logged as an activity of the calling user' do
           call_tool('search_contents', { 'query' => 'Alpha' })
-
-          result = call_tool('recent_queries', {})
-          entry = result['queries'].first
-
-          assert_equal 'search_contents', entry['tool']
-          assert_equal({ 'query' => 'Alpha' }, entry['arguments'])
-          assert_equal 1, entry['count']
-        end
-
-        test 'recent_queries reports no endpoint for a query made on the global mount' do
-          call_tool('search_contents', {})
-
-          entry = call_tool('recent_queries', { 'tool' => 'search_contents' })['queries'].first
-
-          assert_nil entry['endpoint']
-        end
-
-        # The history is the USER's, not a mount's: they ask their question on the endpoint server and
-        # pick up on the global one (or the other way round).
-        test 'recent_queries also contains queries made on an endpoint mount, with the endpoint named' do
           jsonrpc_post('tools/call', { 'name' => 'search_contents', 'arguments' => {} }, token: @user.access_token, endpoint_id: @endpoint.id)
 
-          assert_response :success
+          endpoint_entry, global_entry = @user.activities.where(activity_type: DataCycleCore::Mcp::QueryLog::ACTIVITY_TYPE).order(created_at: :desc).first(2)
 
-          entry = call_tool('recent_queries', { 'tool' => 'search_contents' })['queries'].first
-
-          assert_equal @endpoint.id, entry.dig('endpoint', 'id')
-        end
-
-        test 'recent_queries narrows the history to a single tool' do
-          call_tool('search_contents', {})
-          call_tool('list_templates', {})
-
-          result = call_tool('recent_queries', { 'tool' => 'search_contents' })
-
-          assert_equal ['search_contents'], result['queries'].pluck('tool').uniq
-        end
-
-        test 'recent_queries logs a failed call too, so it is not repeated blindly' do
-          call_tool('get_content', { 'id' => SecureRandom.uuid })
-
-          entry = call_tool('recent_queries', { 'tool' => 'get_content' })['queries'].first
-
-          assert_predicate entry['error'], :present?
-        end
-
-        # The boundary of the history, pinned rather than assumed: the mcp gem validates the
-        # input_schema BEFORE tool.call, so a call rejected at the schema never reaches the tool block
-        # (and therefore Mcp::QueryLog). Anyone relying on recent_queries to avoid repeating a failed
-        # attempt does not see precisely the likeliest LLM mistake -- the mistyped parameter name.
-        # Changing that would only be possible at the transport, not in the tool.
-        test 'a call rejected by the input schema does not appear in the history' do
-          jsonrpc_post('tools/call', { 'name' => 'search_contents', 'arguments' => { 'template_name' => 'Artikel' } }, token: @user.access_token)
-
-          assert_response :success
-          assert_predicate response.parsed_body.dig('result', 'isError'), :present?
-
-          entries = call_tool('recent_queries', { 'tool' => 'search_contents' })['queries']
-
-          assert_empty(entries.select { |entry| entry.dig('arguments', 'template_name').present? })
-        end
-
-        test 'recent_queries does not record itself' do
-          call_tool('recent_queries', {})
-
-          result = call_tool('recent_queries', {})
-
-          assert_empty(result['queries'].select { |query| query['tool'] == 'recent_queries' })
+          assert_equal({ 'tool' => 'search_contents', 'arguments' => { 'query' => 'Alpha' }, 'count' => 1 }, global_entry.data.slice('tool', 'arguments', 'count'))
+          assert_nil global_entry.activitiable
+          assert_equal @endpoint.id, endpoint_entry.activitiable_id
         end
 
         test 'resources/read returns the schema of a template via the schema_template resource' do
@@ -397,13 +278,14 @@ module DataCycleCore
         end
 
         # list_facets is the discovery for facet_values, which demands the tree under the name
-        # classification_tree_label_id (from the OpenAPI route). Both keys name the same identifier --
-        # previously it was called merely "id" in the response.
-        test 'list_facets names the id the way facet_values asks for it' do
+        # classification_tree_label_id (from the OpenAPI route); the argument's description names
+        # list_facets' id as its source instead of the response carrying the id twice.
+        test 'facet_values takes the id list_facets names' do
           scheme = call_tool('list_facets', {})['schemes'].first
 
-          assert_equal scheme['id'], scheme['classification_tree_label_id']
-          assert_predicate call_tool('facet_values', { 'classification_tree_label_id' => scheme['classification_tree_label_id'] })['values'], :present?
+          assert_not scheme.key?('classification_tree_label_id')
+          assert_predicate call_tool('facet_values', { 'classification_tree_label_id' => scheme['id'] })['values'], :present?
+          assert_includes DataCycleCore::Mcp::Tools::FacetValues.input_schema.dig(:properties, :classification_tree_label_id, :description), 'list_facets'
         end
 
         # On the global mount there is no endpoint describe_endpoint could describe -- the result
@@ -431,19 +313,29 @@ module DataCycleCore
           assert_equal @endpoint.id, result.dig('endpoint', 'id')
           assert_not result.dig('endpoint', 'queryable_here')
           assert_equal ['Artikel'], result['templates'].pluck('template_name')
+          assert_not result.key?('instructions'), 'the instructions belong to this mount, not to the described endpoint'
         end
 
-        private
+        # Open WebUI drops the initialize result, so this call is the only way the server instructions
+        # -- instance notes included -- reach its model.
+        test 'describe_endpoint carries the server instructions initialize delivers' do
+          jsonrpc_post(
+            'initialize',
+            { 'protocolVersion' => '2025-06-18', 'capabilities' => {}, 'clientInfo' => { 'name' => 'mcp-test-client', 'version' => '1' } },
+            token: @user.access_token
+          )
 
-        def call_tool(name, arguments)
-          call_tool_raw(name, arguments).dig('result', 'structuredContent', 'data')
+          assert_equal response.parsed_body.dig('result', 'instructions'), call_tool('describe_endpoint', {})['instructions']
         end
 
-        def call_tool_raw(name, arguments)
-          jsonrpc_post('tools/call', { 'name' => name, 'arguments' => arguments }, token: @user.access_token)
+        test 'search_contents sorts by an attribute of a template that entered the scope after the template counts were measured' do
+          call_tool('list_templates', {})
+          create_content('Audio', { name: 'MCP Global Test Audio' }, @user)
 
-          assert_response :success
-          response.parsed_body
+          result = call_tool_envelope('search_contents', { 'sort' => { 'attribute' => 'contentSize' } })
+
+          assert_nil result['errors']
+          assert result['ok']
         end
       end
     end

@@ -36,7 +36,7 @@ module DataCycleCore
     end
 
     test 'statistics for dct:created with stored_filter and group_by day' do
-      renderer = DataCycleCore::ApiRenderer::StatisticsRenderer.new(query: @query, attribute: 'dct:created', group_by: +'day')
+      renderer = DataCycleCore::ApiRenderer::StatisticsRenderer.new(query: @query, attribute: 'dct:created', group_by: 'day')
       json_data = JSON.parse(renderer.render(:json))
 
       assert_equal 5, json_data['data'].size
@@ -48,7 +48,7 @@ module DataCycleCore
     end
 
     test 'statistics for dct:created with stored_filter and group_by day and filter from date' do
-      renderer = DataCycleCore::ApiRenderer::StatisticsRenderer.new(query: @query, attribute: 'dct:created', group_by: +'day', time: { in: { min: 2.days.ago.beginning_of_day.iso8601 } })
+      renderer = DataCycleCore::ApiRenderer::StatisticsRenderer.new(query: @query, attribute: 'dct:created', group_by: 'day', time: { in: { min: 2.days.ago.beginning_of_day.iso8601 } })
       json_data = JSON.parse(renderer.render(:json))
 
       assert_equal 3, json_data['data'].size
@@ -58,7 +58,7 @@ module DataCycleCore
     end
 
     test 'statistics for dct:created with stored_filter and group_by day and filter to date' do
-      renderer = DataCycleCore::ApiRenderer::StatisticsRenderer.new(query: @query, attribute: 'dct:created', group_by: +'day', time: { in: { max: 2.days.ago.beginning_of_day.iso8601 } })
+      renderer = DataCycleCore::ApiRenderer::StatisticsRenderer.new(query: @query, attribute: 'dct:created', group_by: 'day', time: { in: { max: 2.days.ago.beginning_of_day.iso8601 } })
       json_data = JSON.parse(renderer.render(:json))
 
       assert_equal 2, json_data['data'].size
@@ -81,7 +81,7 @@ module DataCycleCore
     end
 
     test 'statistics for dct:created with stored_filter and group_by day and data_format object' do
-      renderer = DataCycleCore::ApiRenderer::StatisticsRenderer.new(query: @query, attribute: 'dct:created', group_by: +'day', data_format: +'object')
+      renderer = DataCycleCore::ApiRenderer::StatisticsRenderer.new(query: @query, attribute: 'dct:created', group_by: 'day', data_format: 'object')
       json_data = JSON.parse(renderer.render(:json))
 
       assert_equal 5, json_data['data'].size

@@ -417,6 +417,60 @@ module DataCycleCore
       assert_not(template.dig(:data, :properties).key?(:contributor_generated))
     end
 
+    # [#51679] declaring a superset and taking what each template has is the intended pattern, so the
+    # parameters a template lacks are dropped without a word
+    test 'compute parameters naming attributes the template lacks are removed silently' do
+      template_importer = subject.new(template_paths: [import_path_compute_parameters])
+      template = template_importer.templates.find { |t| t[:name] == 'ComputeParameters-Superset' }
+
+      assert_empty(template_importer.errors)
+      assert_equal(['name', 'subject.name'], template.dig(:data, :properties, :superset_copy, :compute, :parameters))
+    end
+
+    # The pruning is the transformer's last step, so it sees every property the steps before it inject -
+    # contributor_generated, for example, exists only once Extensions::Generated has injected it for
+    # description_generated.
+    test 'compute parameters naming a property the transformer injects survive the pruning' do
+      template_importer = subject.new(template_paths: [import_path_compute_parameters])
+      template = template_importer.templates.find { |t| t[:name] == 'ComputeParameters-Superset' }
+
+      assert_equal(['contributor_generated'], template.dig(:data, :properties, :marking_degree, :compute, :parameters))
+    end
+
+    # contributor_generated is computed by the async job, so a compute reading it has to wait for that
+    # job as well - TemplateValidator#validate_compute_deferral_order! rejects anything earlier
+    test 'a compute naming contributor_generated is async where the transformer injects it' do
+      template_importer = subject.new(template_paths: [import_path_compute_parameters])
+      template = template_importer.templates.find { |t| t[:name] == 'ComputeParameters-Superset' }
+
+      assert(template.dig(:data, :properties, :marking_degree, :compute, :async))
+    end
+
+    test 'a compute naming contributor_generated stays as declared where no companion injects it' do
+      template_importer = subject.new(template_paths: [import_path_compute_parameters])
+      template = template_importer.templates.find { |t| t[:name] == 'ComputeParameters-NoCompanion' }
+
+      assert_equal(['contributor'], template.dig(:data, :properties, :marking_degree, :compute, :parameters))
+      assert_not(template.dig(:data, :properties, :marking_degree, :compute).key?(:async))
+    end
+
+    test 'a compute nothing can trigger is an import error' do
+      template_importer = subject.new(template_paths: [import_path_compute_parameters])
+      template_importer.validate
+
+      no_trigger = 'no save can trigger a compute without a parameter or content condition naming an attribute of the template'
+
+      assert_equal(
+        [
+          "creative_works.ComputeParameters-Empty.data.properties.condition_on_column.compute.parameters => is empty (HINT: #{no_trigger})",
+          "creative_works.ComputeParameters-Empty.data.properties.only_unknown.compute.parameters => is empty (HINT: the import removes every parameter naming an attribute the template does not have: 'asset')",
+          "creative_works.ComputeParameters-Empty.data.properties.unresolved_path.compute.parameters => is empty (HINT: #{no_trigger})",
+          "creative_works.ComputeParameters-Empty.data.properties.without_parameters.compute.parameters => is empty (HINT: #{no_trigger})"
+        ],
+        template_importer.errors.grep(/compute\.parameters/).sort
+      )
+    end
+
     test 'gives error for a generated attribute without its base attribute' do
       template_importer = subject.new(template_paths: [import_path_generated_missing_base])
 
@@ -1063,6 +1117,10 @@ module DataCycleCore
 
     def import_path_generated
       Rails.root.join('..', 'data_types', 'master_data', 'generated_set')
+    end
+
+    def import_path_compute_parameters
+      Rails.root.join('..', 'data_types', 'master_data', 'compute_parameters_set')
     end
 
     def import_path_generated_missing_base

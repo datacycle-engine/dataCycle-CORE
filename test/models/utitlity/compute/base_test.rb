@@ -52,8 +52,13 @@ module DataCycleCore
             @definitions.keys
           end
 
-          def computed_property_names
-            @definitions.select { |_, definition| definition.key?('compute') }.keys
+          # Content#flat_computed_parameters over the stand-in definitions, with its positional signature
+          def flat_computed_parameters(key, datahash = {}, nested = false) # rubocop:disable Style/OptionalBooleanParameter
+            definition = properties_for(key)
+            return nested ? [key] : [] unless definition&.key?('compute') && !datahash.key?(key)
+
+            names = Array.wrap(definition.dig('compute', 'parameters')).flat_map { |parameter| flat_computed_parameters(parameter, datahash, true) }.uniq
+            nested ? [key, *names] : names
           end
 
           def attribute_to_h(key)
@@ -67,7 +72,8 @@ module DataCycleCore
 
         # [#51643] 'contributor_generated' lists the companion attribute among its parameters, and
         # the companion declines to compute while the editorial attribute has a value - the marking
-        # still has to be computed, from the value the companion has stored.
+        # still has to be computed, from the value the companion has stored. [#51679] Both in one
+        # pass, as in the async job, so the companion is one the pass computes rather than reads.
         test 'a compute depending on a conditionally skipped compute sees its stored value' do
           definitions = {
             'description' => {},
@@ -84,32 +90,56 @@ module DataCycleCore
           content = ContentDouble.new(definitions:, stored: { 'name' => 'Titel', 'description' => 'Redaktionell', 'description_generated' => 'Generiert' })
           data_hash = {}
 
-          subject.compute_values('marker', data_hash, content, nil, true)
+          subject.compute_values('marker', data_hash, content, nil, true, ['marker', 'description_generated'])
 
           assert_equal('Generiert', data_hash['marker'])
+          assert_not(data_hash.key?('description_generated'), 'the declined companion is read, not written by the pass')
         end
 
-        # The stored value stands in for a compute its :condition: declined, and only for that one:
-        # a compute #skip_compute_value? declined could not resolve its own parameters, so running
-        # the depending compute against whatever it stored earlier would be a guess.
-        test 'condition_blocked? holds for a compute its condition declined alone' do
+        # [#51679] a parameter the running pass computes anyway lands in the pass's data hash, where
+        # the pass finds it instead of computing it a second time
+        test 'a compute keeps the parameter it computed for the pass' do
           definitions = {
-            'description' => {},
-            'description_generated' => {
-              'compute' => {
-                'module' => 'Common',
-                'method' => 'copy',
-                'parameters' => ['name'],
-                'condition' => [{ 'type' => 'content', 'name' => 'description', 'method' => 'not_exists?' }]
-              }
-            }
+            'name' => {},
+            'chain_parameter' => { 'compute' => { 'module' => 'Common', 'method' => 'copy', 'parameters' => ['name'] } },
+            'chain' => { 'compute' => { 'module' => 'Common', 'method' => 'copy', 'parameters' => ['chain_parameter'] } }
           }
-          blocked = ContentDouble.new(definitions:, stored: { 'description' => 'Redaktionell' })
-          free = ContentDouble.new(definitions:, stored: { 'description' => nil })
+          content = ContentDouble.new(definitions:, stored: { 'name' => 'Titel', 'chain_parameter' => 'Veraltet' })
+          data_hash = { 'name' => 'Neu' }
 
-          assert(subject.condition_blocked?(blocked, 'description_generated', nil))
-          assert_not(subject.condition_blocked?(free, 'description_generated', nil))
-          assert_not(subject.condition_blocked?(blocked, 'description', nil))
+          subject.compute_values('chain', data_hash, content, nil, true, ['chain', 'chain_parameter'])
+
+          assert_equal({ 'name' => 'Neu', 'chain_parameter' => 'Neu', 'chain' => 'Neu' }, data_hash)
+        end
+
+        # [#51679] second_link is not asked for, but its input first_link is: the pass computes it along
+        test 'a compute computes the parameter whose input the running pass computes' do
+          definitions = {
+            'name' => {},
+            'first_link' => { 'compute' => { 'module' => 'Common', 'method' => 'copy', 'parameters' => ['name'] } },
+            'second_link' => { 'compute' => { 'module' => 'Common', 'method' => 'copy', 'parameters' => ['first_link'] } },
+            'third_link' => { 'compute' => { 'module' => 'Common', 'method' => 'copy', 'parameters' => ['second_link'] } }
+          }
+          content = ContentDouble.new(definitions:, stored: { 'name' => 'Neu', 'first_link' => 'Alt', 'second_link' => 'Alt' })
+          data_hash = {}
+
+          subject.compute_values('third_link', data_hash, content, nil, true, ['third_link', 'first_link'])
+
+          assert_equal({ 'first_link' => 'Neu', 'second_link' => 'Neu', 'third_link' => 'Neu' }, data_hash)
+        end
+
+        test 'a compute reads the parameter the running pass does not compute' do
+          definitions = {
+            'name' => {},
+            'chain_parameter' => { 'compute' => { 'module' => 'Common', 'method' => 'copy', 'parameters' => ['name'] } },
+            'chain' => { 'compute' => { 'module' => 'Common', 'method' => 'copy', 'parameters' => ['chain_parameter', 'name'] } }
+          }
+          content = ContentDouble.new(definitions:, stored: { 'name' => 'Titel', 'chain_parameter' => 'Gespeichert' })
+          data_hash = { 'name' => 'Neu' }
+
+          subject.compute_values('chain', data_hash, content, nil, true)
+
+          assert_equal({ 'name' => 'Neu', 'chain' => 'Gespeichert' }, data_hash)
         end
 
         test 'condition_satisfied? reads from the external source default options' do

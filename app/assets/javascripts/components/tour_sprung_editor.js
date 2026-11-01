@@ -1,5 +1,6 @@
 import isEmpty from "lodash/isEmpty";
 import pick from "lodash/pick";
+import { withMaptoolkitApiKey } from "../helpers/maptoolkit_api_key";
 import MtkAdditionalValuesFilterControl from "./map_controls/mtk_additional_values_filter_control";
 import UndoRedoControl from "./map_controls/mtk_maplibre_undo_redo_control";
 import MapLibreGlEditor from "./maplibre_gl_editor";
@@ -96,7 +97,10 @@ class TourSprungEditor extends MapLibreGlEditor {
 		const controlConfig = {};
 
 		if (this.mapOptions.maptypes)
-			controlConfig.maptypes = this.mapOptions.maptypes;
+			controlConfig.maptypes = this.mapOptions.maptypes.map((v) => ({
+				...v,
+				image: withMaptoolkitApiKey(v.image, this.credentials?.api_key),
+			}));
 		if (this.mapOptions.maplayers)
 			controlConfig.layers = this.mapOptions.maplayers.map((v) => {
 				v.value = new MTK.StyleLayer(v.value);

@@ -99,6 +99,7 @@ module DataCycleCore
         '/users/{id}',
         '/users/password',
         '/users/resend_confirmation',
+        '/users/search',
         '/users/update'
       ].to_set.freeze
 

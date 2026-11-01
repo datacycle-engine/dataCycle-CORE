@@ -36,17 +36,30 @@ module DataCycleCore
         }
       end
 
+      # Marks orphaned running entries as failed and persists/broadcasts the batch once.
       def fail_running_steps!
-        last_import_step_time_info&.each do |step_key, info|
-          next unless info['status'] == 'running'
-
-          timestamp = info['last_try']&.in_time_zone
-
-          update_step_timestamp_end(timestamp, step_key, false)
+        failed = last_import_step_time_info&.sum do |step_key, info|
+          fail_running_step_entry(step_key, info) +
+            info['credentials'].to_h.sum { |credential_key, entry| fail_running_step_entry(step_key, entry, credential_key:) }
         end
+
+        return if failed.to_i.zero?
+
+        save if persisted?
+        invalidate_last_download_and_import
+        broadcast_step_update
       end
 
       private
+
+      # Marks one running entry as failed without persisting it.
+      # @return [Integer] 1 if the entry was running, 0 otherwise, so the caller can count
+      def fail_running_step_entry(step_key, info, credential_key: nil)
+        return 0 unless info['status'] == 'running'
+
+        set_import_step_time_info(step_key, step_end_info(info['last_try']&.in_time_zone, false, info['failing_since']&.in_time_zone), credential_key:)
+        1
+      end
 
       def invalidate_last_download_and_import
         remove_instance_variable(:@last_import_status) if instance_variable_defined?(:@last_import_status)

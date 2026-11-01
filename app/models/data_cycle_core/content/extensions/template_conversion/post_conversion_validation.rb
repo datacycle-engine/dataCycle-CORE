@@ -18,19 +18,16 @@ module DataCycleCore
             post_conversion_incoming_relation_errors + post_conversion_outgoing_relation_errors
           end
 
-          # Materializes data_type/schema_types defaults synchronously (UpdateTemplateDefaultsJob's work),
-          # so the StoredFilter re-check can join on the new content-type classifications.
+          # Materializes the template defaults synchronously (UpdateTemplateDefaultsJob's work), so the
+          # StoredFilter re-check can join on the new content-type classifications.
           #
           # NB: Intentionally overlaps the async after_update :update_template_defaults callback (Content) -
           # the post-check needs the classifications NOW, not eventually; do not "dedupe" the two.
           def materialize_template_default_errors
-            I18n.with_locale(first_available_locale) do
-              data_hash = {}
-              add_default_values(data_hash:, force: true, keys: DataCycleCore::UpdateTemplateDefaultsJob::TEMPLATE_DEFAULT_KEYS)
-              next [] if set_data_hash(data_hash:, template_changed: true)
+            return [] if set_template_default_values
 
-              errors.full_messages.presence || ["materializing template defaults failed for '#{template_name}'"]
-            end
+            # errors are kept per locale, and the pass of any locale may have failed
+            i18n_errors.flat_map { |locale, e| I18n.with_locale(locale) { e.full_messages } }.presence || ["materializing template defaults failed for '#{template_name}'"]
           end
 
           # Each surviving incoming link must still be admitted by its relation's stored_filter.

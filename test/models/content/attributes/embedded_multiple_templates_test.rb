@@ -94,10 +94,13 @@ module DataCycleCore
           assert_equal ['Embedded-Multiple-Templates-2', 'Embedded-Multiple-Templates-1'], data_set.embedded_creative_work.pluck(:template_name)
         end
 
-        # Embedded content may hang on more than one parent, and a reference is the only way to
-        # get there. Dropping it from one parent has to leave the other intact -- set_embedded
-        # destroys with check_ancestors, which spares content another parent still holds.
+        # Embedded content may hang on more than one parent: the APIv4 push references a block of
+        # its system that another of its contents holds, which a write as that system may take up
+        # (Content::EmbeddedReferenceGuard). Dropping it from one parent has to leave the other
+        # intact -- set_embedded destroys with check_ancestors, which spares content another parent
+        # still holds.
         test 'reference embedded content another entity already holds' do
+          external_system = DataCycleCore::ExternalSystem.first
           owner = DataCycleCore::TestPreparations.create_content(
             template_name: 'Embedded-Multiple-Templates-Entity-1',
             data_hash: {
@@ -113,6 +116,8 @@ module DataCycleCore
             template_name: 'Embedded-Multiple-Templates-Entity-1',
             data_hash: { name: 'borrower' }
           )
+          [owner, owner.embedded_creative_work.first, borrower].each { |content| content.update_column(:external_source_id, external_system.id) }
+          borrower.webhook_source = external_system.name
 
           borrower.set_data_hash(data_hash: { embedded_creative_work: [{ id: shared_id }] }, current_user: tester)
 

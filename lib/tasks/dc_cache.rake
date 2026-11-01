@@ -44,6 +44,9 @@ namespace :dc do
           location = content.try(DataCycleCore::Feature['Geocode'].target_key(content))
 
           next progressbar.increment unless location.present? && address_hash.values_at('postal_code', 'street_address', 'address_locality').all?(&:present?)
+          # an auto-geocoded position is a provider's answer, not a known one: seeded, it would come
+          # back as the answer to the revalidation that re-asks the provider (dc:geocode:auto_geocode)
+          next progressbar.increment if content.try(:auto_geocoded?)
 
           geocode_cache_key = DataCycleCore::Feature['Geocode'].geocode_cache_key(address_hash)
           Rails.cache.write(geocode_cache_key, location, expires_in: 7.days) unless Rails.cache.exist?(geocode_cache_key)

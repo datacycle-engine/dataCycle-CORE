@@ -64,6 +64,15 @@ module DataCycleCore
           ordered_classifications(content)&.dig(active_name(content, stage_name))&.[](:id)
         end
 
+        # The relation through which the contents LifeCycleSync keeps in sync link their venues (e.g.
+        # content_location), which then follow them into the archive and back. Unset, the sync
+        # leaves venues alone: archiving a place reaches beyond the events that link it.
+        #
+        # @return [String, nil] relation name from the `sync: venue_relation` configuration
+        def venue_relation(content = nil)
+          configuration(content).dig('sync', 'venue_relation').presence
+        end
+
         def creatable_stages(content = nil)
           ordered_classifications(content)
             .except('Archiv')

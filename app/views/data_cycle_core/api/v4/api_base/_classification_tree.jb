@@ -21,6 +21,7 @@ attributes = {
   'dc:translation' => -> { I18n.available_locales },
   'dc:entityUrl' => -> { uri },
   'skos:prefLabel' => -> { value_data },
+  'dct:description' => -> { render_description(content, options[:languages]) },
   'dc:hasConcept' => -> { classifications_api_v4_concept_scheme_url(api_subversion: @api_subversion, id: content.id, language: serialize_language(@language)) },
   'dct:created' => -> { content.created_at },
   'dct:modified' => -> { content.updated_at },

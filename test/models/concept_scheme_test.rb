@@ -61,5 +61,19 @@ module DataCycleCore
       assert_kind_of Array, ConceptScheme.to_select_options
       assert_kind_of Array, ConceptScheme.to_sync_data
     end
+
+    test 'the description is translated, and a deleted scheme keeps it' do
+      scheme = ConceptScheme.new(name: 'Described Scheme')
+      I18n.with_locale(:de) { scheme.description = 'Beschreibung' }
+      I18n.with_locale(:en) { scheme.description = 'Description' }
+      scheme.save!
+
+      assert_equal [:de, :en], scheme.translated_locales.sort
+      assert_equal 'Description', scheme.description(locale: :en)
+
+      scheme.destroy
+
+      assert_equal 'Beschreibung', ConceptScheme::History.find(scheme.id).description(locale: :de)
+    end
   end
 end

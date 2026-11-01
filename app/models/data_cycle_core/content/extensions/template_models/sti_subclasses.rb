@@ -32,6 +32,8 @@ module DataCycleCore
           class_methods do
             include Attributes::GeographicAttributes
             include Attributes::ClassificationAttributes
+            include Attributes::CollectionAttributes
+            include Attributes::TableAttributes
 
             # AR picks the STI subclass from the attributes it is handed, before initialize runs.
             # Content#initialize derives template_name from thing_template too late for that, so
@@ -200,6 +202,8 @@ module DataCycleCore
 
               define_geo_attributes_for(subclass, template, geometry_association_name:)
               define_classification_attributes_for(subclass, template)
+              define_collection_attributes_for(subclass, template)
+              define_table_attributes_for(subclass, template)
 
               subclass
             end

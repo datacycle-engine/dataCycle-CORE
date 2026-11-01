@@ -4,8 +4,13 @@ json = {}
 json['@id'] = @content.id
 
 if @content.is_a?(DataCycleCore::Thing)
+  # contents/show renders here as a template nested in this one, so its shape depends on jb:
+  #
+  # Up to jb 0.8.2 a nested template came back as a JSON string. jb 0.9.0 hands back the object it
+  # built, on which JSON.parse would raise TypeError; to_json gives it the string's shape again.
   api_v4_json = begin
-    JSON.parse(render(template: 'data_cycle_core/api/v4/contents/show'))
+    rendered = render(template: 'data_cycle_core/api/v4/contents/show')
+    JSON.parse(rendered.is_a?(String) ? rendered : rendered.to_json)
   rescue JSON::ParserError
     {}
   end

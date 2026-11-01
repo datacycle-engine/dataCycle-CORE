@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require 'mini_exiftool_vendored'
-
 namespace :dc do
   namespace :assets do
     namespace :images do
@@ -293,13 +291,15 @@ namespace :dc do
       puts "--> ELAPSED TIME: #{((Time.zone.now - temp) / 60).to_i} min"
     end
 
-    desc 'rebuild checksums for blobs'
-    task rebuild_blob_checksums: :environment do
+    desc 'rebuild checksums for blobs, all or only those whose content type starts with the given prefix, e.g. image/'
+    task :rebuild_blob_checksums, [:content_type_prefix] => [:environment] do |_, args|
       puts 'Rebuilding checksums for blobs...'
 
       updated_count = 0
+      blobs = ActiveStorage::Blob.all
+      blobs = blobs.where('content_type LIKE ?', "#{args[:content_type_prefix]}%") if args[:content_type_prefix].present?
 
-      ActiveStorage::Blob.find_each do |blob|
+      blobs.find_each do |blob|
         io = StringIO.new(blob.download)
         digest = blob.send(:compute_checksum_in_chunks, io)
         io.close

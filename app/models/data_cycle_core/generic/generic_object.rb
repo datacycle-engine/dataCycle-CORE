@@ -72,12 +72,16 @@ module DataCycleCore
         label.join(' ')
       end
 
+      def credential_key
+        options[:credential_key]
+      end
+
       def last_try
-        external_source.last_try(step_name, type)
+        external_source.last_try(step_name, type, credential_key: options[:credential_key])
       end
 
       def last_successful_try
-        external_source.last_successful_try(step_name, type)
+        external_source.last_successful_try(step_name, type, credential_key: options[:credential_key])
       end
     end
   end

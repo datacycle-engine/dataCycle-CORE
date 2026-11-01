@@ -85,6 +85,17 @@ module DataCycleCore
         assert_equal(asset2.id, data.asset.id)
       end
 
+      test 'save asset in data_hash that another content holds raises the unique violation' do
+        asset = upload_image('test_rgb.gif')
+        DataCycleCore::TestPreparations.create_content(template_name: 'Asset-Template-1', data_hash: data_hash(asset))
+
+        error = assert_raises(ActiveRecord::RecordNotUnique) do
+          DataCycleCore::TestPreparations.create_content(template_name: 'Asset-Template-1', data_hash: data_hash(asset).merge('name' => 'other name'))
+        end
+
+        assert_includes(error.message, 'index_asset_contents_on_asset_id')
+      end
+
       test 'dont delete asset, when translation of content is destroyed' do
         asset_name = 'test_rgb.gif'
         asset = upload_image(asset_name)
@@ -148,28 +159,20 @@ module DataCycleCore
       end
 
       test 'remote_file_url allows allowed local import paths' do
-        source_file = File.join(DataCycleCore::TestPreparations::ASSETS_PATH, 'images', 'test_rgb.jpeg')
         import_dirs = [
           Rails.root.join('private', 'import'),
           Rails.root.join('private', 'import', 'local_assets')
         ]
 
-        temp_files = []
-
         import_dirs.each do |import_dir|
-          FileUtils.mkdir_p(import_dir)
-          tmp_file = Tempfile.new(['allowed', '.jpeg'], import_dir)
-          FileUtils.cp(source_file, tmp_file.path)
-          temp_files << tmp_file
+          with_local_import_file(import_dir:) do |path|
+            asset = DataCycleCore::Image.new(remote_file_url: path)
+            asset.creator_id = @current_user.try(:id)
 
-          asset = DataCycleCore::Image.new(remote_file_url: tmp_file.path)
-          asset.creator_id = @current_user.try(:id)
-
-          assert asset.save
-          assert_predicate asset.file, :attached?
+            assert asset.save
+            assert_predicate asset.file, :attached?
+          end
         end
-      ensure
-        temp_files&.each(&:close!)
       end
 
       test 'remote_file_url rejects local paths outside allowed import dir' do

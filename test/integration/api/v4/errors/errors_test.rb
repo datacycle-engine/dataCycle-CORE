@@ -225,7 +225,7 @@ module DataCycleCore
                 'parameter' => 'filter[linked][contentLocation][attribute][dct:modified][in][min]'
               },
               'title' => 'Invalid Query Parameter',
-              'detail' => 'must be a string or must be an integer or must be a float'
+              'detail' => 'must be a string or must be a hash'
             }
 
             assert_equal(error_object, json_data['errors'].first)
@@ -467,6 +467,42 @@ module DataCycleCore
             assert_equal(error_object, json_data['errors'].first)
           end
 
+          # #49708: relative bounds are validated per field, and only date attributes accept them
+          test 'api/v4/things with invalid relative date bounds responds with bad request' do
+            [
+              [
+                { schedule: { in: { min: { n: 7, unit: 'fortnight' } } } },
+                'filter[schedule][in][min][unit]',
+                'must be one of: minute, hour, day, week, month, year'
+              ],
+              [
+                { attribute: { eventSchedule: { in: { max: { unit: 'day', mode: 'p' } } } } },
+                'filter[attribute][eventSchedule][in][max][n]',
+                'is missing'
+              ],
+              [
+                { attribute: { 'dct:modified': { notIn: { min: { n: 1, mode: 'x' } } } } },
+                'filter[attribute][dct:modified][notIn][min][mode]',
+                'must be one of: p, m'
+              ],
+              [
+                { attribute: { width: { in: { min: { n: 1 } } } } },
+                'filter[attribute][width][in][min][n]',
+                'is not allowed'
+              ]
+            ].each do |filter, parameter, detail|
+              post api_v4_things_path({ filter: })
+
+              assert_response :bad_request
+              assert_equal(1, response.parsed_body['errors'].size, filter.to_json)
+              assert_equal({
+                'source' => { 'parameter' => parameter },
+                'title' => 'Invalid Query Parameter',
+                'detail' => detail
+              }, response.parsed_body['errors'].first)
+            end
+          end
+
           # Nothing constrains the shape of a request parameter, so a scalar can land where
           # ApiService#validate_api_filters walks a hash or an array. Every row below answered with a
           # 500 before it reported a bad request: the wrapper rows raised NoMethodError on String#each,
@@ -523,6 +559,39 @@ module DataCycleCore
             }
 
             assert_equal(error_object, json_data['errors'].first)
+          end
+
+          # See ApiService#reject_dotted_keys!. The first row is the request from AppSignal incident 244:
+          # it and the next three passed the contract and answered 500, while the last one was reported
+          # as filter[foo][bar], a path the request never sent.
+          test 'api/v4/things with a dotted filter key responds with bad request' do
+            concept_id = SecureRandom.uuid
+
+            [
+              [{ 'classifications.in.withSubtree': [concept_id] }, 'filter[classifications.in.withSubtree]'],
+              [{ 'classifications.in': [concept_id] }, 'filter[classifications.in]'],
+              [{ classifications: { 'in.withSubtree': [concept_id] } }, 'filter[classifications][in.withSubtree]'],
+              [{ union: [{ 'classifications.in.withSubtree': [concept_id] }] }, 'filter[union][0][classifications.in.withSubtree]'],
+              [{ 'foo.bar': 'x' }, 'filter[foo.bar]']
+            ].each do |filter, parameter|
+              post api_v4_things_path(filter: filter)
+
+              assert_response :bad_request
+              assert_equal('application/json; charset=utf-8', response.content_type)
+              json_data = response.parsed_body
+
+              assert_equal(1, json_data.size)
+              assert_equal(1, json_data['errors'].size)
+              error_object = {
+                'source' => {
+                  'parameter' => parameter
+                },
+                'title' => 'Invalid Query Parameter',
+                'detail' => 'is not allowed'
+              }
+
+              assert_equal(error_object, json_data['errors'].first)
+            end
           end
 
           test 'api/v4/things detail error for expired items' do
@@ -677,6 +746,32 @@ module DataCycleCore
             assert_equal(1, json_data['errors'].size)
             assert_equal(error_object, json_data['errors'].first)
             sign_in(User.find_by(email: 'tester@datacycle.at'))
+          end
+
+          test 'api/v4/things rejects the include mode the JSON-LD export reserves' do
+            error_object = {
+              'source' => { 'parameter' => 'include' },
+              'title' => 'Invalid Query Parameter',
+              'detail' => 'full.recursive is reserved for the JSON-LD export'
+            }
+
+            [api_v4_things_path(include: 'full.recursive'), api_v4_thing_path(id: @content.id, include: 'full.recursive'),
+             # not only in the first position: subtree_for hands the mode down to image, and everything
+             # below that expands recursively even though the top level looks harmless
+             api_v4_things_path(include: 'name,image.full.recursive')].each do |path|
+              get path
+
+              assert_response :bad_request
+              assert_equal('application/json; charset=utf-8', response.content_type)
+              assert_equal([error_object], response.parsed_body['errors'])
+            end
+          end
+
+          test 'api/v4/things still serves full and recursive as two separate includes' do
+            get api_v4_things_path(include: 'full,recursive')
+
+            assert_response :success
+            assert_predicate(response.parsed_body['@graph'], :present?)
           end
         end
       end

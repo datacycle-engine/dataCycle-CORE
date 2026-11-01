@@ -1,16 +1,12 @@
 data_link_create:
-  actions: [create_editable_links, auto_login]
+  actions: create_editable_links
   segment: SubjectByConditions
   parameters: DataCycleCore::DataLink
 
-data_link_login:
-  actions: auto_login
-  segment: DataLinkByReceiver
-
+# the object browser lists and renders any content, so a guest only gets it while a link lets them edit
 object_browser:
   actions: [show, find]
-  segment: SubjectByConditions
-  parameters: :object_browser
+  segment: ObjectBrowserByWritableDataLinks
 
 user_api_login:
   actions: [login, renew_login, reset_password, confirm]

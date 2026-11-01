@@ -1,0 +1,166 @@
+@use "mixins" as *;
+
+// on a phone the bottom padding keeps the footer clear of the tab bar
+.ac-footer-wrap {
+  max-width: var(--container-page);
+  margin-inline: auto;
+  padding: 0 16px 96px;
+
+  @include sm {
+    padding: 0 24px 56px;
+  }
+}
+
+// the brand on the left, the links and the theme switch on the right
+.ac-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  margin-top: 72px;
+  padding-top: 24px;
+  border-top: 1px solid var(--color-line);
+  font-size: var(--text-meta);
+  line-height: 1.4;
+  color: var(--color-subtle);
+
+  @include sm {
+    padding-bottom: 24px;
+  }
+}
+
+.ac-footer__brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-right: auto;
+
+  .ac-by {
+    gap: 5px;
+    padding-top: 2px;
+    font-size: var(--text-badge);
+
+    svg {
+      height: 10px;
+    }
+  }
+
+  @include mobile {
+    flex-basis: 100%;
+  }
+}
+
+.ac-footer__logo {
+  width: auto;
+  height: 18px;
+  fill: currentColor;
+  stroke: currentColor;
+}
+
+// on a phone brand, links and theme switch take a row each
+.ac-footer__links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+
+  @include mobile {
+    flex-basis: 100%;
+  }
+}
+
+// the padding raises a link's target to 24 px without moving the layout (WCAG 2.5.8), a phone's to 44 px
+.ac-footer__link {
+  margin-block: -3px;
+  padding-block: 3px;
+  transition: color 150ms;
+
+  &:hover {
+    color: var(--color-ink);
+  }
+
+  @include mobile {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin-block: 0;
+    padding-block: 0;
+  }
+}
+
+.ac-theme-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-chip);
+  background: var(--color-surface-muted);
+}
+
+.ac-theme-switch__option {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-chip);
+  color: var(--color-subtle);
+  transition:
+    color 150ms,
+    background-color 150ms;
+
+  &:hover {
+    color: var(--color-ink);
+  }
+
+  &[aria-pressed="true"] {
+    background: var(--color-surface);
+    color: var(--color-ink);
+    box-shadow: var(--shadow-pressed);
+  }
+
+  @media (pointer: coarse) {
+    width: 36px;
+    height: 36px;
+  }
+}
+
+.ac-tab-bar {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 10;
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  padding: 8px 8px calc(18px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--color-line);
+  background: color-mix(in srgb, var(--color-surface) 96%, transparent);
+}
+
+.ac-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 44px;
+  padding-block: 6px;
+  font-size: var(--text-badge);
+  font-weight: 500;
+  color: var(--color-muted);
+  transition: color 150ms;
+
+  &:hover {
+    color: var(--color-ink);
+  }
+}
+
+.ac-tab--current {
+  font-weight: 700;
+  color: var(--color-ink);
+
+  svg {
+    color: var(--color-accent-to);
+  }
+}

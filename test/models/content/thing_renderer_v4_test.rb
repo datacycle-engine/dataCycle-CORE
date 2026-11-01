@@ -69,6 +69,19 @@ module DataCycleCore
           renderer.instance_variable_get(:@params)[:fields_parameters]
         )
       end
+
+      # The template every generic v4 export sends (Export::Generic::Transformations.json_partial).
+      test 'the webhook template renders the content through contents/show' do
+        content = DataCycleCore::TestPreparations.create_content(template_name: 'Artikel', data_hash: { name: 'Webhook-Artikel' })
+        renderer = DataCycleCore::ApiRenderer::ThingRendererV4.new(
+          contents: content, content:, id: content.id, template: 'data_cycle_core/api/v4/webhooks/default',
+          language: ['de'], include_parameters: [], fields_parameters: [], additional_params: { token: 'webhook-token' }
+        )
+
+        json = JSON.parse(renderer.render(:json))
+
+        assert_equal [content.id, 'Webhook-Artikel', 'webhook-token'], json.values_at('@id', 'name', 'token')
+      end
     end
   end
 end

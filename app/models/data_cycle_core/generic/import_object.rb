@@ -55,9 +55,14 @@ module DataCycleCore
         last_successful_try
       end
 
+      # Checks download history within the current credential and step scope.
       def source_steps_successful?
-        # Check if all download steps of the source_type were successful
-        external_source.source_steps_successful?(source_name, :download)
+        external_source.source_steps_successful?(
+          source_name,
+          :download,
+          credential_key: options[:credential_key],
+          step_names: options[:download_names]
+        )
       end
 
       def step_config(config)

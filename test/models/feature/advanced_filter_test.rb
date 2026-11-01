@@ -53,6 +53,28 @@ module DataCycleCore
       assert_equal(['plain_flag'], result.map { |r| r[2].dig(:data, :name) })
     end
 
+    # Switching a feature takes a restart, which Rails.cache outlives: keyed on this feature's
+    # configuration alone, the cached list kept offering the filter of a feature switched off.
+    test 'the cached filters follow the features they depend on' do
+      key = DataCycleCore::Feature::ImageFinderPixie.feature_key.to_sym
+      before = feature.cache_key_base
+      DataCycleCore.features[key][:enabled] = !DataCycleCore.features[key][:enabled]
+
+      assert_not_equal before, feature.cache_key_base
+    ensure
+      DataCycleCore.features[key][:enabled] = !DataCycleCore.features[key][:enabled]
+    end
+
+    # "Ähnlich zu" picks an image (filters/_similar_to), "Bilder zu" takes a search term (advanced
+    # type query, filters/_similar_to_query).
+    test 'the similarity filters are an image and a term, while their feature is on' do
+      config = { 'depends_on' => 'DataCycleCore::Feature::ImageFinderPixie' }.with_indifferent_access
+      entries = feature.similar_to(:de, config).map { |label, key, options| [label, key, options.dig(:data, :advancedType)] }
+
+      assert_equal [['Ähnlich zu', 'similar_to', nil], ['Bilder zu', 'similar_to', 'query']], entries
+      assert_empty(DataCycleCore::Feature::ImageFinderPixie.stub(:enabled?, false) { feature.similar_to(:de, config) })
+    end
+
     test 'related_through_attribute builds tuples for truthy values' do
       result = feature.related_through_attribute(:de, { 'rel' => { 'attribute' => 'attr' }, 'skip' => nil })
 

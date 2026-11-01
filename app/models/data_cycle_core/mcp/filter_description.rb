@@ -133,15 +133,15 @@ module DataCycleCore
         scope = DataCycleCore::Concept.where(id: ids)
         scope = scope.limit(limit) if limit
 
-        scope.map { |a| { id: a.id, name: a.name } }
+        scope.map { |a| { id: a.id, name: DataCycleCore::Mcp::Translations.concept_name(a) } }
       end
 
       # ancestor_ids holds only true ancestors (not the node itself), so the result is the set of
       # descendants without the passed concepts.
       #
       # Non-UUIDs have to go BEFORE the query: the ::uuid[] cast raises a
-      # PG::InvalidTextRepresentation on them. The tool schemas now reject them up front
-      # (Mcp::UUID_CONSTRAINTS), but the check stays here -- the filter step itself tolerates the
+      # PG::InvalidTextRepresentation on them. Tools::Base.reject_non_uuids! now rejects them up
+      # front, but the check stays here -- the filter step itself tolerates the
       # value (0 hits, no error), and the description of the filter must not be the only place that
       # fails on an input. The value then appears through #describe_classifications in
       # unresolved_ids, which is exactly where it belongs.

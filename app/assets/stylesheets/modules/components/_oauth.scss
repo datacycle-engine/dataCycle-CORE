@@ -1,27 +1,48 @@
-// OAuth consent screen (doorkeeper authorizations#new). Styled here because the page renders inside
+// OAuth application pages, the views that replace doorkeeper's own. Styled here because they render inside
 // the regular backend layout, where doorkeeper's own Bootstrap classes carry no styling at all.
-.oauth-authorization {
-  max-width: 40rem;
-  margin: $global-margin auto;
-  padding: 2rem;
-  background-color: $white;
-  border: 1px solid $medium-gray;
-  border-radius: $global-radius;
+.oauth-page {
+  max-width: min(60rem, 100vw - 4rem);
+  margin: 2rem auto;
 
-  h1 {
-    margin-bottom: $global-margin;
-    font-size: 1.5rem;
+  .oauth-buttons {
+    display: flex;
+    flex-flow: row wrap;
+    align-items: center;
+    gap: 0.5rem;
+
+    .button {
+      margin: 0;
+    }
   }
+}
 
+// application list (doorkeeper applications#index): its table needs more width than the other pages
+.oauth-applications {
+  width: fit-content;
+  max-width: none;
+}
+
+// application details (doorkeeper applications#show)
+.oauth-application-details dd {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: $global-margin;
+}
+
+// the authorization's pages (consent screen, error, form_post, code) in the sign-in card, which takes
+// its inset from the rule it shares with users#consent in _develop.scss
+.home-container.oauth-authorization {
   .oauth-authorization-prompt {
     font-size: 1.125rem;
+    text-align: center;
   }
 
   .oauth-permissions {
-    margin: $global-margin 0 2rem;
-    padding: $global-margin;
-    background-color: $light-gray;
-    border-radius: $global-radius;
+    margin-block: $global-margin 1.5rem;
+    padding-block: $global-margin;
+    border-block: 1px solid var(--dc-login-separator);
 
     p {
       margin-bottom: 0.5rem;
@@ -42,23 +63,23 @@
         font-family: FontAwesome;
         position: absolute;
         left: 0;
-        color: $dark-gray;
+        color: var(--dc-login-fg-muted);
       }
     }
   }
 
-  .oauth-authorization-buttons {
-    display: flex;
-    flex-flow: row wrap;
-    align-items: center;
-    gap: 0.5rem;
+  .oauth-authorization-message {
+    padding-bottom: 1rem;
+  }
 
-    form {
-      margin: 0;
-    }
+  form.oauth-authorize {
+    padding-bottom: 0.5rem;
+  }
 
-    .button {
-      margin: 0;
-    }
+  .oauth-deny {
+    color: var(--dc-login-fg);
+    font-size: 0.9rem;
+    text-decoration: underline;
+    cursor: pointer;
   }
 }

@@ -2,6 +2,8 @@
 
 module DataCycleCore
   class ClassificationsController < ApplicationController
+    include DataCycleCore::ClassificationParams
+
     DEFAULT_CLASSIFICATION_SEARCH_LIMIT = 128
     UNLINK_PARAMS_SCHEMA = DataCycleCore::BaseSchema.params do
       required(:concept_scheme_link).hash do
@@ -9,23 +11,6 @@ module DataCycleCore
         required(:collection_id).filled(:uuid?)
       end
     end
-
-    # #50677: params scope => attribute => the ability its form field is rendered under, enforced by
-    # without_unpermitted_gated_attributes. Keep in sync with _concept_scheme_form and _concept_form.
-    # ui_configs is dropped whole because :color is the only sub-key permitted and it is the gated one;
-    # a second one would need this to map sub-keys instead.
-    GATED_ATTRIBUTES = {
-      concept_scheme: {
-        internal: :update_internal,
-        mappable: :update_mappable,
-        hidden_mappings: :update_hidden_mappings,
-        change_behaviour: :update_change_behaviour
-      },
-      concept: {
-        internal: :update_internal,
-        ui_configs: :set_color
-      }
-    }.freeze
 
     def index
       respond_to do |format|
@@ -118,9 +103,14 @@ module DataCycleCore
 
     def create
       if create_params[:concept_scheme]
-        @object = DataCycleCore::ConceptScheme.new(create_params[:concept_scheme])
+        authorize! :create, DataCycleCore::ConceptScheme
+
+        @object = DataCycleCore::ConceptScheme.new(create_params[:concept_scheme].except(:translation))
+        assign_translations(@object, create_params.dig(:concept_scheme, :translation))
       else
         @concept_scheme = DataCycleCore::ConceptScheme.find(create_params[:concept_scheme_id])
+        authorize! :create, @concept_scheme
+
         @parent_concept = DataCycleCore::Concept.find(create_params[:parent_concept_id]) if create_params[:parent_concept_id].present?
 
         # the `broader` link to @parent_concept is written by Concept's after_create callback
@@ -128,11 +118,9 @@ module DataCycleCore
         @object.concept_scheme = @concept_scheme
         @object.parent_concept = @parent_concept
 
-        create_params.dig(:concept, :translation).presence&.each do |locale, values|
-          I18n.with_locale(locale.to_sym) do
-            @object.attributes = values
-          end
-        end
+        assign_translations(@object, create_params.dig(:concept, :translation))
+        # the new-concept button asks for :create on the tree, the form's fields for :create on the concept
+        authorize! :create, @object
       end
 
       @object.save!
@@ -145,15 +133,16 @@ module DataCycleCore
     def update
       if update_params[:concept_scheme]
         @object = DataCycleCore::ConceptScheme.find(update_params[:concept_scheme][:id])
-        @object.update!(update_params[:concept_scheme])
+        authorize! :edit, @object
+
+        assign_translations(@object, update_params.dig(:concept_scheme, :translation))
+        @object.update!(update_params[:concept_scheme].except(:translation))
       else
         @object = DataCycleCore::Concept.find(update_params[:concept][:id])
+        # either ability opens the concept form (_concept.html.erb); GATED_ATTRIBUTES decides what it writes
+        raise CanCan::AccessDenied unless can?(:update, @object) || can?(:map_classifications, @object)
 
-        update_params.dig(:concept, :translation).presence&.each do |locale, values|
-          I18n.with_locale(locale.to_sym) do
-            @object.attributes = values
-          end
-        end
+        assign_translations(@object, update_params.dig(:concept, :translation))
 
         if update_params[:concept]&.key?(:mapped_concept_ids)
           mapped_concept_ids = Array.wrap(update_params[:concept].delete('mapped_concept_ids'))
@@ -218,6 +207,8 @@ module DataCycleCore
 
     def download
       object = DataCycleCore::ConceptScheme.find(download_params[:concept_scheme_id])
+
+      authorize! :download, object
 
       respond_to do |format|
         format.csv do
@@ -354,6 +345,12 @@ module DataCycleCore
       SolidQueue::Job.live.where(concurrency_key: keys.keys).pluck(:concurrency_key).filter_map { |key| keys[key] }
     end
 
+    def assign_translations(record, translations)
+      translations.presence&.each do |locale, values|
+        I18n.with_locale(locale.to_sym) { record.attributes = values }
+      end
+    end
+
     def geometry_params
       params.permit(:id, concepts: [])
     end
@@ -382,72 +379,6 @@ module DataCycleCore
       params.permit(:concept_scheme_id, :concept_id, :mapped_concept_id, :type)
     end
 
-    def create_params
-      return @create_params if defined? @create_params
-
-      @create_params = begin
-        params.dig(:concept_scheme, :visibility)&.delete_if(&:blank?)
-        params.dig(:concept_scheme, :change_behaviour)&.delete_if(&:blank?)
-
-        without_unpermitted_gated_attributes(
-          normalize_names(params).permit(
-            :concept_scheme_id,
-            :parent_concept_id,
-            concept_scheme: [:id, :name, :internal, :mappable, :hidden_mappings, { visibility: [], change_behaviour: [] }],
-            concept: [:id, :name, :internal, :uri, :assignable, :description, { translation: locale_params, mapped_concept_ids: [], ui_configs: [:color] }]
-          )
-        )
-      end
-    end
-
-    def update_params
-      return @update_params if defined? @update_params
-
-      @update_params = begin
-        params.dig(:concept_scheme, :visibility)&.delete_if(&:blank?)
-        params.dig(:concept_scheme, :change_behaviour)&.delete_if(&:blank?)
-
-        without_unpermitted_gated_attributes(
-          normalize_names(params).permit(
-            concept_scheme: [:id, :name, :internal, :mappable, :hidden_mappings, { visibility: [], change_behaviour: [] }],
-            concept: [:id, :name, :internal, :uri, :assignable, :description, { translation: locale_params, mapped_concept_ids: [], ui_configs: [:color] }]
-          )
-        )
-      end
-    end
-
-    # #50677: attributes whose form field is gated on an ability of its own — the concept scheme form and
-    # the concept form only render them for holders of the mapped action. create/update
-    # authorize nothing beyond this, so dropping the parameters here is what makes those gates hold for a
-    # hand-crafted request too.
-    def without_unpermitted_gated_attributes(permitted)
-      GATED_ATTRIBUTES.each do |scope, gates|
-        attributes = permitted[scope]
-        next if attributes.blank?
-
-        submitted = gates.slice(*attributes.keys.map(&:to_sym))
-        next if submitted.blank?
-
-        subject = gated_subject(scope, attributes[:id])
-        denied = submitted.filter_map { |attribute, action| attribute if cannot?(action, subject) }
-
-        permitted[scope] = attributes.except(*denied) if denied.present?
-      end
-
-      permitted
-    end
-
-    # the persisted record where there is one (the SubjectNotExternal-style segments of these abilities
-    # only exclude external/internal subjects on an instance), the class on create
-    def gated_subject(scope, id)
-      model = case scope
-              when :concept_scheme then DataCycleCore::ConceptScheme
-              when :concept then DataCycleCore::Concept
-              end
-
-      model.find_by(id:) || model
-    end
-
     def find_params
       return @find_params if defined? @find_params
 
@@ -456,24 +387,6 @@ module DataCycleCore
 
     def stored_filter_usage_params
       params.permit(:id)
-    end
-
-    def locale_params
-      I18n.available_locales.map { |l| [{ l.to_sym => [:name, :description] }] }
-    end
-
-    def normalize_names(hash)
-      hash.each do |k, v|
-        if v.is_a?(Hash) || v.is_a?(ActionController::Parameters)
-          normalize_names v
-        elsif v.is_a?(Array)
-          v.compact_blank!.flatten.each { |x| normalize_names(x) if x.is_a?(Hash) }
-        elsif k.to_s.in?(['name', 'description']) && v.is_a?(String)
-          hash[k] = v.squish.presence
-        end
-      end
-
-      hash
     end
 
     def link_params

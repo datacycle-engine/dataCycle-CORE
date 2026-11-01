@@ -1,5 +1,6 @@
 import { nanoid } from "nanoid";
 import ConfirmationModal from "../components/confirmation_modal";
+import { importPreviewHtml } from "./import_preview_helper";
 import { get, set } from "./object_utilities";
 
 export const inputFieldSelectors = ["input", "select", "textarea", "button"];
@@ -45,10 +46,20 @@ export function randomId() {
 
 	return nanoid();
 }
+/**
+ * Asks whether an import may replace the value a field already holds.
+ *
+ * @param {HTMLElement} field the editor the import is for
+ * @param {string} [sourceId] focus id shared with the field the value comes from, if any
+ * @param {Function} confirmationCallback writes the value
+ * @param {*} [previewText] the text that would replace the current one, shown under the question
+ *   (#47881); left out by editors whose value is not text
+ */
 export async function renderImportConfirmationModal(
 	field,
 	sourceId,
 	confirmationCallback,
+	previewText,
 ) {
 	const container = field.closest(".form-element");
 	const label = container.getElementsByClassName("attribute-label-text")[0];
@@ -58,7 +69,7 @@ export async function renderImportConfirmationModal(
 
 	const text = `${await I18n.translate("frontend.override_warning", {
 		data: labelText,
-	})}<br><br><span class="focus-specific-field" data-field-id="${fieldId}">${await I18n.translate(
+	})}${importPreviewHtml(previewText, await I18n.translate("frontend.override_preview")) || "<br><br>"}<span class="focus-specific-field" data-field-id="${fieldId}">${await I18n.translate(
 		"frontend.override_focus",
 	)}</span>`;
 

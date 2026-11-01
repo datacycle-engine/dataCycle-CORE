@@ -17,7 +17,7 @@ module DataCycleCore
       # tool, two hanging off a dimension and one without a dimension.
       # list_attributes is among them because the attributes dimension counts offerable ATTRIBUTES and
       # therefore carries no share -- the only branch of the verdict that has to manage without one.
-      TOOL_NAMES = ['search_contents', 'resolve_place', 'timeseries', 'suggest', 'list_attributes'].freeze
+      TOOL_NAMES = ['search_contents', 'resolve_place', 'timeseries', 'get_schema', 'list_attributes'].freeze
 
       # 'Örtlichkeit' declares a geographic property and no timeseries -- so ONE template covers both
       # cases the verdict has to separate: declared (and, depending on the content, empty or
@@ -65,10 +65,9 @@ module DataCycleCore
       # its own -- the server's tool list looks the same in both cases.
       test 'a declared but empty dimension is reported with zero and its tool marked no_data' do
         profile = profile_for(@without_geo)
-        geo = detail(profile, 'geo')
 
-        assert_equal 0, geo[:content_count]
-        assert_includes geo[:templates], TEMPLATE_NAME
+        assert_equal 0, detail(profile, 'geo')[:content_count]
+        assert_includes detail(measurement_for(@without_geo), 'geo')[:templates], TEMPLATE_NAME
         assert_equal 'no_data', status(profile, 'resolve_place')
       end
 
@@ -79,13 +78,13 @@ module DataCycleCore
       # But thin does NOT mean no_data either -- that is the promise that every call answers empty,
       # and it would be wrong here: for that one content the tool does answer. So two cases fall to
       # "available" that a client has to tell apart, and the difference hangs on the detail field: a
-      # thin dimension names it, "hangs off no dimension" (suggest) does not.
+      # thin dimension names it, "hangs off no dimension" (get_schema) does not.
       test 'a dimension below the minimum share is available and named by its detail' do
         profile = profile_for(@with_geo, *@sparse_fillers)
 
         assert_operator detail(profile, 'geo')[:share], :<, MIN_SHARE
         assert_equal ['available', 'geo'], tool_entry(profile, 'resolve_place').values_at(:status, :detail)
-        assert_not tool_entry(profile, 'suggest').key?(:detail)
+        assert_not tool_entry(profile, 'get_schema').key?(:detail)
       end
 
       # share is rounded to three places (ContentDetails#measured): one content out of 2,001 stands
@@ -107,10 +106,10 @@ module DataCycleCore
         assert_equal 'no_data', status(profile, 'resolve_place')
       end
 
-      # Dimensions that count not contents but offerable trees or attributes carry no share -- a share
-      # would make no sense there either (4 trees out of how many?). For them it stays at
-      # present/not present, or list_facets and list_attributes would silently fall to no_data over a
-      # missing share and would no longer be recommended on any endpoint.
+      # A dimension that counts not contents but offerable attributes carries no share -- a share
+      # would make no sense there either (4 attributes out of how many?). For it the verdict stays at
+      # present/not present, or list_attributes would silently fall to no_data over a missing share
+      # and would no longer be recommended on any endpoint.
       test 'a dimension counting structures instead of contents is recommended without a share' do
         profile = profile_for(@with_geo, *@sparse_fillers)
         attributes = detail(profile, 'attributes')
@@ -118,6 +117,28 @@ module DataCycleCore
         assert_not attributes.key?(:share)
         assert_operator attributes[:filterable_attributes], :>, 0
         assert_equal 'recommended', status(profile, 'list_attributes')
+      end
+
+      # Which trees the endpoint offers takes the per-tree counts over the whole result space, 2.6 s
+      # of describe_endpoint's 4.5 s on a copy of hub.datacycle.cloud; list_facets measures them for
+      # the call that asks. The geometries query shows that the profile was measured at all.
+      test 'the classifications dimension is declared without counting the trees of the result space' do
+        place = create_place
+        classifications = nil
+
+        assert_queries_match(/geometries/) do
+          assert_no_queries_match(/collected_concept_contents/) { classifications = detail(measurement_for(place), 'classifications') }
+        end
+        assert_equal [:detail, :api_names, :templates, :tools], classifications.keys
+        assert_includes classifications[:templates], TEMPLATE_NAME
+      end
+
+      # Without a number to sum, the classifications dimension would fall to no_data on every
+      # endpoint, and list_facets would no longer be recommended anywhere.
+      test 'a declared classifications dimension recommends its tools without a number' do
+        details = [{ detail: 'classifications', api_names: ['dc:classification'], templates: [TEMPLATE_NAME], tools: ['list_facets'] }]
+
+        assert_equal 'recommended', status(profile_with_details(details, tool_names: [*TOOL_NAMES, 'list_facets']), 'list_facets')
       end
 
       # The threshold is inclusive: exactly MIN_SHARE is a recommendation. Otherwise the verdict would
@@ -139,22 +160,40 @@ module DataCycleCore
         assert_equal 'no_data', status(profile, 'timeseries')
       end
 
-      # For the classifications the catalogue also names list_concepts, which exists only
-      # instance-wide. Unfiltered, a tool would stand recommended on the endpoint mount that does not
-      # appear in its tools/list at all -- the client calls it and gets "Method not found" in reply to
-      # a recommendation.
-      test 'a detail names only tools this mount actually serves' do
-        profile = profile_for(@with_geo)
+      # The profile is the call every conversation starts with and carries to its end: its details
+      # keep what is measured, list_details the lists behind it.
+      test 'the profile leaves the lists of a detail to list_details' do
+        assert_equal(
+          detail(measurement_for(@with_geo), 'geo').except(*DataCycleCore::Mcp::EndpointProfile::LIST_KEYS),
+          detail(profile_for(@with_geo), 'geo')
+        )
+      end
 
-        assert_equal ['resolve_place'], detail(profile, 'geo')[:tools]
-        assert_empty detail(profile, 'classifications')[:tools]
+      # TOOL_NAMES carries none of the classification tools. Unfiltered, list_details would name a
+      # catalogue tool the mount does not list -- the client calls it and gets "Method not found".
+      test 'list_details names only tools this mount actually serves' do
+        details = DataCycleCore::Mcp::Tools::ListDetails.new.call(
+          arguments: {},
+          context: { base_query: base_query_for([@with_geo]), tool_names: TOOL_NAMES }
+        )
+
+        assert_equal ['resolve_place'], detail(details, 'geo')[:tools]
+        assert_empty detail(details, 'classifications')[:tools]
       end
 
       test 'a tool that hangs on no measured dimension is available, a core tool recommended' do
         profile = profile_for(@with_geo)
 
-        assert_equal 'available', status(profile, 'suggest')
+        assert_equal 'available', status(profile, 'get_schema')
         assert_equal 'recommended', status(profile, 'search_contents')
+      end
+
+      # Every dimension is a pass of its own over the result space, and describe_endpoint is the
+      # call a conversation starts with.
+      test 'a result space is measured once within the cache lifetime' do
+        profile_for(@with_geo)
+
+        assert_no_queries_match(/geometries/) { profile_for(@with_geo) }
       end
 
       # An empty result space makes every tool hopeless, the core tools included -- otherwise the
@@ -179,6 +218,12 @@ module DataCycleCore
         assert_equal stored_filter.id, endpoint[:id]
         assert_equal stored_filter.name, endpoint[:name]
         assert_not endpoint[:queryable_here]
+      end
+
+      test 'the endpoint block hands over the description without its markup' do
+        stored_filter = DataCycleCore::StoredFilter.create!(name: 'endpoint profile description test', api: true, description: '<p>Touren &amp; Wanderwege</p><p>des Landes.</p>')
+
+        assert_equal 'Touren & Wanderwege des Landes.', profile_for(@with_geo, stored_filter:)[:endpoint][:description]
       end
 
       # The instance-wide result space is not an endpoint and gets no invented name -- it would be
@@ -213,7 +258,7 @@ module DataCycleCore
       # (what a type CAN carry against what the contents DO carry). attributes was the only entry
       # without them, although the tool description promises both per dimension.
       test 'every detail entry names the templates that declare the dimension' do
-        details = profile_for(@with_geo, @with_image)[:details]
+        details = measurement_for(@with_geo, @with_image)[:details]
 
         assert_predicate details, :present?
 
@@ -229,7 +274,7 @@ module DataCycleCore
       # enumeration in the gem -- an instance with other media types would otherwise fall through
       # silently.
       test 'a linked asset is declared and measured as the media dimension' do
-        media = detail(profile_for(@with_image, @without_image), 'media')
+        media = detail(measurement_for(@with_image, @without_image), 'media')
 
         assert_equal 1, media[:content_count]
         assert_in_delta 0.5, media[:share]
@@ -256,7 +301,6 @@ module DataCycleCore
       test 'a relation declaring several target templates is read as a list, not as JSON text' do
         details = DataCycleCore::Mcp::ContentDetails.new(
           base_query: DataCycleCore::Filter::Search.new(locale: ['de']),
-          stored_filter: nil,
           template_names: ['Embedded-Multiple-Templates-Entity-1'],
           content_count: 0
         )
@@ -302,11 +346,15 @@ module DataCycleCore
         )
       end
 
-      def profile_object(things, stored_filter: nil, queryable_here: true)
+      def base_query_for(things)
+        DataCycleCore::Filter::Search.new(locale: ['de']).where(id: things.map(&:id))
+      end
+
+      def profile_object(things, stored_filter: nil, queryable_here: true, tool_names: TOOL_NAMES)
         DataCycleCore::Mcp::EndpointProfile.new(
           stored_filter:,
-          base_query: DataCycleCore::Filter::Search.new(locale: ['de']).where(id: things.map(&:id)),
-          tool_names: TOOL_NAMES,
+          base_query: base_query_for(things),
+          tool_names:,
           queryable_here:,
           locale: I18n.default_locale
         )
@@ -316,6 +364,11 @@ module DataCycleCore
         profile_object(things, stored_filter:, queryable_here:).call
       end
 
+      # The measurement list_details reads: its detail entries keep their lists.
+      def measurement_for(*things)
+        DataCycleCore::Mcp::EndpointProfile.measure(base_query_for(things))
+      end
+
       def detail(profile, key)
         profile[:details].find { |entry| entry[:detail] == key }
       end
@@ -323,8 +376,8 @@ module DataCycleCore
       # A profile with a substituted measurement: the content volume is real (and therefore not 0, or
       # the verdict would flip to no_data across the board), only the dimensions come from the
       # argument. For occupancies that cannot be produced with a reasonable number of test contents.
-      def profile_with_details(details)
-        profile = profile_object([@with_geo])
+      def profile_with_details(details, tool_names: TOOL_NAMES)
+        profile = profile_object([@with_geo], tool_names:)
         profile.define_singleton_method(:details) { details }
         profile.call
       end

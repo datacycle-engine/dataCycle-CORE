@@ -44,7 +44,7 @@ module DataCycleCore
       @stored_filter = DataCycleCore::StoredFilter.find(filter_id)
       raise ActiveRecord::RecordNotFound if api_only && !@stored_filter.api
 
-      @stored_filter.update_column(:updated_at, Time.zone.now)
+      @stored_filter.update_column(:seen_at, Time.zone.now)
     end
 
     def save_filter(new_filter: nil)
@@ -67,7 +67,7 @@ module DataCycleCore
         .to_unsafe_hash[:f]
         .presence
         &.values
-        &.reject { |f| DataCycleCore::StoredFilter.narrows_nothing?(f) } || []
+        &.then { |filters| dashboard_request_filters(filters) } || []
     end
 
     def sort_params
@@ -99,7 +99,7 @@ module DataCycleCore
             .part_of(@container.id)
           tmp_count = @contents.count
           @contents = @contents.content_includes.page(page_params[:page])
-          DataCycleCore::PreloadService.preload(@contents, :watch_lists, DataCycleCore::WatchList.accessible_by(current_ability).preload(:collection_shares))
+          preload_watch_lists(@contents)
 
           @page = @contents.current_page
           @total_count = @contents.instance_variable_set(:@total_count, tmp_count)
@@ -118,11 +118,11 @@ module DataCycleCore
 
           @contents = @contents.content_includes.page(page_params[:page])
           @contents = @contents.tap { |rel| rel.send(:load_records, []) } if total_count.zero?
-          PreloadService.preload(@contents, :watch_lists, DataCycleCore::WatchList.accessible_by(current_ability).preload(:collection_shares))
+          preload_watch_lists(@contents)
 
           @contents_related = @contents_related.content_includes.page(page_params[:page])
           @contents_related = @contents_related.tap { |rel| rel.send(:load_records, []) } if total_count_related.zero?
-          PreloadService.preload(@contents_related, :watch_lists, DataCycleCore::WatchList.accessible_by(current_ability).preload(:collection_shares))
+          preload_watch_lists(@contents_related)
 
           @page_related = @contents_related.current_page
           @total_count_related = @contents_related.instance_variable_set(:@total_count, total_count_related)
@@ -150,6 +150,20 @@ module DataCycleCore
     end
 
     private
+
+    # The submitted filters as the dashboard takes them, without those it drops. The similar_to
+    # filters of the imageFinderPixie (#47880) - "Ähnlich zu" an image, "Bilder zu" a search term,
+    # also in a union's branch - are taken only for a source the viewer may see, and with one term
+    # per request, so they are read together: see StoredFilterExtensions::SimilaritySources.
+    #
+    # @param filters [Array<Hash>] the request's filters
+    # @return [Array<Hash>]
+    def dashboard_request_filters(filters)
+      DataCycleCore::StoredFilter.similarity_request_filters(filters, current_user).select do |filter|
+        filter['t'].to_s == DataCycleCore::StoredFilterExtensions::SimilaritySources::FILTER_TYPE ||
+          (DataCycleCore::StoredFilter.request_filter?(filter) && !DataCycleCore::StoredFilter.narrows_nothing?(filter))
+      end
+    end
 
     # The concepts a filter chip has to name, indexed by id: the chip prints a concept, while the
     # filter holds ids in its `v`. PublicationsController renders the same chips and had grown its own
@@ -205,7 +219,7 @@ module DataCycleCore
 
       @contents = contents.content_includes.page(page_params[:page])
       @contents = @contents.tap { |rel| rel.send(:load_records, []) } if total_count.zero?
-      DataCycleCore::PreloadService.preload(@contents, :watch_lists, DataCycleCore::WatchList.accessible_by(current_ability).preload(:collection_shares))
+      preload_watch_lists(@contents)
 
       @page = @contents.current_page
       @total_count = @contents.instance_variable_set(:@total_count, total_count)
@@ -216,21 +230,21 @@ module DataCycleCore
       page_size = DataCycleCore.main_config.dig(:ui, :dashboard, :page, :size)&.to_i || DEFAULT_PAGE_SIZE
       @contents = get_filtered_results(query:, user_filter:, watch_list:)
       @contents = @contents.content_includes.page(page_params[:page]).per(page_size).without_count
-      DataCycleCore::PreloadService.preload(@contents, :watch_lists, DataCycleCore::WatchList.accessible_by(current_ability).preload(:collection_shares))
+      preload_watch_lists(@contents)
+    end
+
+    # The watch lists each tile marks its content in (application/_watch_lists), loaded for every
+    # tile at once and only from the lists the viewer may access - rendered per tile, each would ask
+    # on its own.
+    #
+    # @param contents [ActiveRecord::Relation, Array<DataCycleCore::Thing>] the contents of the tiles
+    # @return [void]
+    def preload_watch_lists(contents)
+      DataCycleCore::PreloadService.preload(contents, :watch_lists, DataCycleCore::WatchList.accessible_by(current_ability).preload(:collection_shares))
     end
 
     def linked_stored_filter(collection = nil)
-      user_linked_filters = current_user&.user_filters('api_linked')
-
-      return unless collection&.linked_stored_filter_id.present? || user_linked_filters.present?
-
-      linked_filter = collection&.linked_stored_filter
-
-      return linked_filter if user_linked_filters.blank?
-
-      unique_key = DataCycleCore::UuidService.generate(collection&.id || @content&.id, "#{user_linked_filters.join(',')}/#{current_user.id}")
-      linked_filter ||= DataCycleCore::StoredFilter.new(id: unique_key)
-      linked_filter.apply_user_filter(current_user, { scope: 'api_linked' })
+      DataCycleCore::StoredFilter.linked_filter_for_api(user: current_user, collection:, content_id: @content&.id)
     end
 
     # used only in APIv4 and sync_api
@@ -302,7 +316,7 @@ module DataCycleCore
     end
 
     def load_last_filter
-      last_id = current_user.stored_filters.order(updated_at: :desc)&.pick(:id)
+      last_id = current_user.stored_filters.recently_seen&.pick(:id)
 
       apply_filter(filter_id: last_id) if last_id.present?
     end

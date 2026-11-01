@@ -64,9 +64,7 @@ module DataCycleCore
       # A flagged embedded (Feature::ReusableEmbedded) stays a reference, `{ 'id' => ... }`, so the
       # duplicate links the shared record; everything else loses its id and is created anew.
       def duplicate_data_hash(data_hash)
-        embedded = DataCycleCore::Thing.where(id: deep_ids(data_hash), content_type: 'embedded').index_by(&:id)
-
-        duplicate_value(data_hash, embedded)
+        duplicate_value(data_hash, DataCycleCore::DataHashService.embedded_named_in(data_hash))
       end
 
       private
@@ -83,14 +81,6 @@ module DataCycleCore
           copy['template_name'] = item.template_name if item
           copy
         else value
-        end
-      end
-
-      def deep_ids(value)
-        case value
-        when ::Array then value.flat_map { |v| deep_ids(v) }
-        when ::Hash then value.flat_map { |k, v| k == 'id' ? Array.wrap(v) : deep_ids(v) }
-        else []
         end
       end
     end

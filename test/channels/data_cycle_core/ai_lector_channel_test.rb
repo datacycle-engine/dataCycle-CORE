@@ -7,8 +7,9 @@ module DataCycleCore
     tests DataCycleCore::AiLectorChannel
 
     # The AiLector feature lives in a separate gem that is not loaded in the
-    # core dummy app, so DataCycleCore::Feature['AiLector'] returns nil here.
-    # We stub Feature.[] to return a configurable fake feature.
+    # core dummy app, whose stand-in (test/dummy/.../feature/ai_lector.rb) only
+    # serves the descriptionPixie. We stub Feature.[] to return a configurable
+    # fake feature.
     def fake_feature(enabled: true, lector: nil)
       feature = Object.new
       feature.define_singleton_method(:enabled?) { enabled }

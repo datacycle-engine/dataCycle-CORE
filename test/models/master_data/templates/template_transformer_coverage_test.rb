@@ -42,6 +42,7 @@ module DataCycleCore
           assert(tt.send(:condition_parameters_exist?, property: {}, properties: {}))
           assert(tt.send(:condition_parameters_exist?, property: { compute: { parameters: ['foo.bar'] } }, properties: { 'foo' => {} }))
           assert_not(tt.send(:condition_parameters_exist?, property: { compute: { parameters: ['foo.bar'] } }, properties: { 'baz' => {} }))
+          assert(tt.send(:condition_parameters_exist?, property: { compute: { parameters: [:foo] } }, properties: { 'foo' => {} }))
         end
 
         test 'condition_parameters_exist_with_type? matches the referenced parameter type' do
@@ -50,6 +51,7 @@ module DataCycleCore
           assert(tt.send(:condition_parameters_exist_with_type?, property: {}, properties: {}, value: 'string'))
           assert(tt.send(:condition_parameters_exist_with_type?, property: { compute: { parameters: ['foo.bar'] } }, properties: { 'foo' => { 'type' => 'string' } }, value: 'string'))
           assert_not(tt.send(:condition_parameters_exist_with_type?, property: { compute: { parameters: ['foo.bar'] } }, properties: { 'foo' => { 'type' => 'number' } }, value: 'string'))
+          assert(tt.send(:condition_parameters_exist_with_type?, property: { compute: { parameters: [:foo] } }, properties: { 'foo' => { 'type' => 'string' } }, value: 'string'))
         end
 
         test 'condition_feature_allowed? falls back to the template feature config' do

@@ -148,6 +148,22 @@ module DataCycleCore
       test 'send_request resolves the endpoint method and calls the endpoint' do
         assert_equal(:custom_sent, build_push_object(action: :create).send_request(@thing))
       end
+
+      # every export reaches its target through the endpoint, so a deactivated system is refused
+      # there - webhooks, refresh strategies and the stale cleanup alike (#52097)
+      test 'endpoint and send_request refuse a deactivated external system' do
+        deactivated = DataCycleCore::ExternalSystem.create!(
+          name: 'Deactivated PushObject ES',
+          deactivated: true,
+          credentials: { 'export' => {} },
+          config: @external_system.config
+        )
+        pobj = DataCycleCore::Export::PushObject.new(action: :create, external_system: deactivated)
+
+        assert_raises(DataCycleCore::Error::ExternalSystemDeactivatedError) { pobj.endpoint }
+        error = assert_raises(DataCycleCore::Error::ExternalSystemDeactivatedError) { pobj.send_request(@thing) }
+        assert_equal(:export, error.action)
+      end
     end
   end
 end

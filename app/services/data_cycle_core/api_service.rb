@@ -3,12 +3,14 @@
 module DataCycleCore
   module ApiService
     include FilterApplication
+    include SimilarToFilterApplication
     include AttributeMapping
 
     API_SCHEDULE_ATTRIBUTES = [:eventSchedule, :openingHoursSpecification, :'dc:diningHoursSpecification', :schedule, :hoursAvailable, :validitySchedule].freeze
     API_DATE_RANGE_ATTRIBUTES = [:'dct:modified', :'dct:created', :'dc:touched'].freeze
     API_SKIP_ATTRIBUTE_VALIDATION = [:graph, :linked, :attribute].freeze
     API_VALIDATE_ATTRIBUTES = [:'dct:deleted', :slug, :'skos:broader', :'skos:ancestors'].freeze
+    API_RELATIVE_DATE_ATTRIBUTES = (API_SCHEDULE_ATTRIBUTES + API_DATE_RANGE_ATTRIBUTES).freeze
     RELATION_FILTER_TYPES = [
       *Content::Content::LINKED_PROPERTY_TYPES,
       *Content::Content::EMBEDDED_PROPERTY_TYPES
@@ -92,6 +94,7 @@ module DataCycleCore
       end
 
       validation_errors.concat(validate_api_union_filters(filters.delete(:union), key_path, validator)) if key_path.exclude?(:union) && filters[:union].present?
+      validation_errors.concat(reject_dotted_keys!(filters, key_path))
 
       validation = validator.call(filters)
       validation_errors.concat(api_errors(validation.errors, key_path)) if validation.errors.to_h.present?
@@ -100,14 +103,19 @@ module DataCycleCore
 
     # +graph+/+linked+/+attribute+ wrap a hash of nested filters keyed by relation or attribute name.
     # No filter contract declares these wrappers, so this recursion is the only validation they get.
+    #
+    # A date attribute gets its own contract because its bounds may be relative hashes, which the
+    # shared ATTRIBUTE_FILTER must keep rejecting for numeric attributes: their filter would call
+    # Hash#to_f and answer with a 500 instead of this 400.
     def validate_api_wrapped_filters(filters, wrapper_key, key_path, validator)
       return invalid_parameter_errors(parameter_path(key_path + [wrapper_key]), 'must be a hash') unless filters.is_a?(Hash)
 
       filters.flat_map do |key, filter|
         new_filter = API_VALIDATE_ATTRIBUTES.include?(key) ? { key => filter } : filter
         new_key_path = API_VALIDATE_ATTRIBUTES.include?(key) ? key_path : key_path + [wrapper_key, key]
+        new_validator = wrapper_key == :attribute && API_RELATIVE_DATE_ATTRIBUTES.include?(key) ? DataCycleCore::MasterData::Contracts::ApiDateAttributeFilterContract.new : validator
 
-        validate_api_filters(new_filter, new_key_path, validator)
+        validate_api_filters(new_filter, new_key_path, new_validator)
       end
     end
 
@@ -118,6 +126,21 @@ module DataCycleCore
 
       filters.flat_map.with_index do |filter, index|
         validate_api_filters(filter, key_path + [:union, index], validator)
+      end
+    end
+
+    # dry-schema's validate_keys compares dot-joined key paths, so the literal key of
+    # filter[classifications.in.withSubtree] would pass as filter[classifications][in][withSubtree] and
+    # reach the filter appliers unvalidated. The keys are removed as well, or the contract would report
+    # filter[foo.bar] a second time, as filter[foo][bar].
+    def reject_dotted_keys!(filters, key_path)
+      filters.keys.flat_map do |key|
+        if key.to_s.include?(Dry::Schema::DOT)
+          filters.delete(key)
+          next invalid_parameter_errors(parameter_path(key_path + [key]), 'is not allowed')
+        end
+
+        filters[key].is_a?(Hash) ? reject_dotted_keys!(filters[key], key_path + [key]) : []
       end
     end
 
@@ -143,7 +166,8 @@ module DataCycleCore
 
     # only used for classifications + deleted things endpoint
     def apply_timestamp_query_string(values, attribute_path)
-      date_range = "[#{date_from_single_value(values[:min])&.beginning_of_day},#{date_from_single_value(values[:max])&.end_of_day}]"
+      from, to = DataCycleCore::Filter::Common::Date.date_from_filter_object(values)
+      date_range = "[#{from&.beginning_of_day},#{to&.end_of_day}]"
       ActiveRecord::Base.send(:sanitize_sql_for_conditions, ["?::daterange @> #{attribute_path}::date", date_range])
     end
 
@@ -151,6 +175,14 @@ module DataCycleCore
       DataCycleCore::ApiService.order_key_with_value(sort)
     end
 
+    # The value a sort key takes from the request's filters: the schedule sorts read their filter's
+    # range, `similarity` the term of filter[search], and `similarity.semantic` the whole
+    # filter[similarTo] (#49844) - not routed through order_constraints, whose Hash branch merges a
+    # `relation` key the schedule sorts need and this one would have to strip again.
+    #
+    # @param key [String] the API sort key, e.g. 'proximity.inTime'
+    # @param raw_query_params [Hash] the request's parameters
+    # @return [Object, nil] the sort's value, nil where the request names none
     def self.order_value_from_params(key, raw_query_params)
       schedule_order_params = order_constraints[key]&.filter_map do |mapping|
         value = raw_query_params.dig(*mapping)
@@ -165,6 +197,7 @@ module DataCycleCore
       return schedule_order_params if schedule_order_params.present? && ['proximity.occurrence_with_distance', 'proximity.in_occurrence_with_distance', 'proximity.in_occurrence_with_distance_pia'].include?(key)
 
       return schedule_order_params.first if schedule_order_params.present?
+      return raw_query_params.dig(:filter, :similarTo).presence if key == 'similarity.semantic'
       return if key != 'similarity'
 
       search_value = raw_query_params.dig(:filter, :search) || raw_query_params.dig(:filter, :q)
@@ -269,13 +302,6 @@ module DataCycleCore
         type: 'invalid_parameter',
         detail: detail
       }]
-    end
-
-    def date_from_single_value(value)
-      return if value.blank?
-      return value if value.is_a?(::Date)
-
-      DataCycleCore::MasterData::DataConverter.string_to_datetime(value)
     end
   end
 end

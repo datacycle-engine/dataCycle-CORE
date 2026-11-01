@@ -76,6 +76,25 @@ module DataCycleCore
       assert_includes response.body, 'dc-additional-values-filter'
     end
 
+    # #52529: a group without filters must carry no data-accordion-item at all. Rendered as
+    # data-accordion-item="false", Foundation still counts it as an item, finds no content and
+    # throws in _init() before binding the click handlers of the groups that do have filters.
+    test 'marks only overlay groups with filters as accordion items' do
+      get remote_render_path, params: {
+        partial: 'data_cycle_core/contents/editors/geographic/additional_values_overlay',
+        options: {
+          additional_values: {
+            waypoint: { label: 'Waypoints', definition: { ui: { edit: { filters: { classification_tree: 'Tags' } } } } },
+            start_location: { label: 'Start' }
+          }
+        }
+      }
+
+      assert_response :success
+      assert_includes response.body, 'data-accordion-item="true"'
+      assert_not_includes response.body, 'data-accordion-item="false"'
+    end
+
     test 'serves the shape from concept overlay of the map editor' do
       get remote_render_path, params: {
         partial: 'data_cycle_core/contents/editors/geographic/shape_from_concept_overlay',

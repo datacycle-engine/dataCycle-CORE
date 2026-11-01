@@ -208,5 +208,9 @@ module DataCycleCore
       out << tag.b(sanitize(html_text, **allowed))
       safe_join(out)
     end
+
+    def edit_crumb_label(text = '')
+      to_html_string("<i aria-hidden='true' class='fa fa-pencil'></i>#{t('actions.edit', locale: active_ui_locale).capitalize}", text)
+    end
   end
 end

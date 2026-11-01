@@ -59,6 +59,7 @@ module DataCycleCore
                 'dc:translation' => { 'type' => 'array', 'items' => { 'type' => 'string' } },
                 'dc:entityUrl' => { 'type' => 'string', 'format' => 'uri' },
                 'skos:prefLabel' => translatable_value,
+                'dct:description' => translatable_value,
                 'dc:hasConcept' => { 'type' => 'string', 'format' => 'uri', 'description' => t('schemas.concept_scheme_has_concept') },
                 'dct:created' => { 'type' => 'string', 'format' => 'date-time' },
                 'dct:modified' => { 'type' => 'string', 'format' => 'date-time' },

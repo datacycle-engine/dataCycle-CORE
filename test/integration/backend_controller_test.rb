@@ -143,6 +143,57 @@ module DataCycleCore
       assert_response :success
     end
 
+    # #50673: "restore last search" follows the last opened filter, not the last edited one
+    test 'index restores the most recently opened stored filter' do
+      seen = DataCycleCore::StoredFilter.create!(name: 'Backend Cov Seen', user: @current_user, language: ['de'])
+      edited = DataCycleCore::StoredFilter.create!(name: 'Backend Cov Edited', user: @current_user, language: ['de'])
+      seen.update_columns(seen_at: 1.minute.from_now, updated_at: 1.day.ago)
+      edited.update_columns(seen_at: 1.day.ago, updated_at: 2.minutes.from_now)
+
+      get root_path, headers: { referer: root_path }
+
+      assert_response :success
+      assert_equal seen.id, controller.instance_variable_get(:@stored_filter).id
+    end
+
+    # ---------- union filters ----------
+    def listed_ids
+      css_select('#search-results li.grid-item').pluck('id')
+    end
+
+    # AppSignal #12288: a client that built the dashboard URL itself handed in the forced union with
+    # `f[...][v]=Union_filter_ids` in place of its branches.
+    test 'a request union holding no branch is dropped, and the forced union still applies' do
+      previous_user_filters = DataCycleCore.user_filters
+      DataCycleCore.user_filters = {
+        tmp_backend_union: {
+          'segments' => [{ 'name' => 'DataCycleCore::Abilities::Segments::UsersByRole', 'parameters' => [@current_user.role_name] }],
+          'force' => true,
+          'scope' => ['backend'],
+          'stored_filter' => [{ 'union' => { 'name' => 'shared_contents_union', 'stored_filter' => [{ 'content_ids' => [@thing.id] }] } }]
+        }
+      }
+
+      get root_path, params: { f: { '0' => { 'c' => 'uf', 'm' => 'i', 'n' => 'shared_contents_union', 't' => 'union', 'v' => 'Union_filter_ids' } }, language: ['all'] }
+
+      assert_response :success
+      assert_equal [@thing.id], listed_ids
+      assert_select '.tag-group.shared_contents_union', count: 1
+    ensure
+      DataCycleCore.user_filters = previous_user_filters
+    end
+
+    test 'a request union handed in by index runs its branches' do
+      branch = { 'c' => 'a', 'm' => 'i', 'n' => 'Content_ids', 't' => 'content_ids', 'v' => [@thing.id] }
+
+      [{ '0' => branch }, { '0' => { '0' => branch } }].each do |value|
+        get root_path, params: { f: { '0' => { 'c' => 'a', 'm' => 'i', 'n' => 'Union', 't' => 'union', 'v' => value } }, language: ['all'] }
+
+        assert_response :success
+        assert_equal [@thing.id], listed_ids
+      end
+    end
+
     # ---------- load_previous_page before_action ----------
     test 'index redirects back to the stored return_to path' do
       # visiting a content show with the dashboard as referer stores session[:return_to]

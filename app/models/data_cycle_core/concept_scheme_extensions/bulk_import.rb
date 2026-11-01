@@ -3,10 +3,35 @@
 module DataCycleCore
   module ConceptSchemeExtensions
     # Set-based writes of a whole scheme: one statement per import run instead of a model write per
-    # concept. Two entry points, by the identity the caller has - an external key pair, or a full
-    # path of names.
+    # concept, for callers that identify a concept by an external key pair - BulkImportByPath takes a
+    # full path of names. add_missing_descriptions writes the schemes' own descriptions the same way.
     module BulkImport
       extend ActiveSupport::Concern
+
+      class_methods do
+        # Adds the locales a live scheme's description lacks and never overwrites a maintained one, the
+        # rule do_concepts_sql applies to a concept's translations with add_missing.
+        #
+        # @param schemes [Array<Hash>] :external_key and :external_system_id, which identify the scheme,
+        #   and :description_i18n
+        def add_missing_descriptions(schemes)
+          rows = schemes.select { |scheme| scheme[:description_i18n].present? }
+          return if rows.empty?
+
+          sql = <<~SQL.squish
+            UPDATE concept_schemes
+            SET description_i18n = data.description_i18n || concept_schemes.description_i18n, updated_at = NOW()
+            FROM (VALUES #{Array.new(rows.size, '(?::varchar, ?::uuid, ?::jsonb)').join(', ')}) AS data(external_key, external_system_id, description_i18n)
+            WHERE concept_schemes.external_key = data.external_key
+              AND concept_schemes.external_system_id IS NOT DISTINCT FROM data.external_system_id
+              AND concept_schemes.description_i18n IS DISTINCT FROM (data.description_i18n || concept_schemes.description_i18n)
+          SQL
+
+          values = rows.flat_map { |row| [row[:external_key], row[:external_system_id], row[:description_i18n].to_json] }
+
+          connection.exec_update(sanitize_sql_array([sql, *values]))
+        end
+      end
 
       # @param attributes [Array<Hash>] rows of :external_key, :parent_external_key, :name/:name_i18n
       #   and optionally :description(_i18n), :uri, :order_a, :internal, :assignable,
@@ -17,73 +42,6 @@ module DataCycleCore
 
       def upsert_all_external_concepts(attributes)
         import_external_concepts(attributes, upsert: true)
-      end
-
-      # @param concept_attributes [Array<Hash>] rows of :path (the names from this scheme downwards)
-      #   and optionally :name_i18n, :external_system_id
-      def insert_all_concepts_by_path(concept_attributes)
-        sql_values = []
-
-        concept_attributes.each do |row|
-          value = transform_row_data(row.deep_dup)
-
-          next if value.nil? || sql_values.any? { |sv| sv[3] == value[3] }
-
-          sql_values.push(value)
-
-          value[4].each.with_index(1) do |a_name, i|
-            next if a_name == name
-
-            ancestor = transform_row_data({ path: value[4][0...i] })
-            sql_values.push(ancestor) if ancestor.present? && sql_values.none? { |sv| sv[3] == ancestor[3] }
-          end
-        end
-
-        # an empty list would render `VALUES` without a single tuple -- a syntax error, not a no-op
-        return if sql_values.blank?
-
-        sql_values.each do |v|
-          v[3].reverse!
-          v[4].reverse!
-        end
-
-        sql = <<~SQL.squish
-          WITH raw_data(concept_scheme_id, name_i18n, name, full_path_names, parent_path_names, external_system_id) AS (
-            VALUES #{Array.new(sql_values.size, '(?::uuid, ?::jsonb, ?, ARRAY[?]::varchar[], ARRAY[?]::varchar[], ?::uuid)').join(', ')}
-          ),
-          concept_data AS (
-            SELECT DISTINCT ON (raw_data.full_path_names) raw_data.*,
-              COALESCE(concepts.id, uuid_generate_v4()) AS concept_id
-            FROM raw_data
-              LEFT OUTER JOIN concept_paths ON concept_paths.full_path_names = raw_data.full_path_names
-              LEFT OUTER JOIN concepts ON concepts.id = concept_paths.id
-            ORDER BY raw_data.full_path_names, concepts.id ASC NULLS LAST
-          ),
-          new_concepts AS (
-            INSERT INTO concepts (id, concept_scheme_id, internal_name, name_i18n, external_system_id, created_at, updated_at)
-            SELECT concept_data.concept_id,
-              concept_data.concept_scheme_id,
-              concept_data.name,
-              concept_data.name_i18n,
-              concept_data.external_system_id,
-              NOW(),
-              NOW()
-            FROM concept_data ON CONFLICT (id) DO NOTHING
-          ),
-          concept_links_data AS (
-            SELECT parent_data.concept_id AS parent_id, concept_data.concept_id AS child_id
-            FROM concept_data
-              LEFT OUTER JOIN concept_data parent_data ON parent_data.full_path_names = concept_data.parent_path_names
-          )
-          INSERT INTO concept_links (parent_id, child_id, link_type)
-          SELECT concept_links_data.parent_id, concept_links_data.child_id, '#{DataCycleCore::ConceptLink::LINK_TYPE_BROADER}'
-          FROM concept_links_data
-          ON CONFLICT (child_id) WHERE link_type = '#{DataCycleCore::ConceptLink::LINK_TYPE_BROADER}' DO NOTHING;
-        SQL
-
-        ActiveRecord::Base.connection.exec_query(
-          ActiveRecord::Base.send(:sanitize_sql_array, [sql, *sql_values.flatten(1)])
-        )
       end
 
       private
@@ -97,7 +55,13 @@ module DataCycleCore
 
         transaction(joinable: false, requires_new: true) do
           ActiveRecord::Base.connection.exec_query('SET LOCAL statement_timeout = 0;')
-          ActiveRecord::Base.connection.exec_query(query)
+          result = ActiveRecord::Base.connection.exec_query(query)
+          flagged = ->(flag) { result.filter_map { |row| row['child_id'] if row[flag] } }
+          moved = flagged.call('moved')
+          # a new parent writes no concepts row, and updated_at keys the concept's api fragment (skos:broader)
+          DataCycleCore::Concept.where(id: moved).update_all(updated_at: Time.zone.now) if moved.present?
+          concepts_changed(changed: flagged.call('changed'), renamed: flagged.call('renamed'), moved:)
+          result
         end
       end
 
@@ -118,7 +82,7 @@ module DataCycleCore
           row[:parent_external_key],
           row[:name],
           (row[:name_i18n] || {}).to_json,
-          (row[:description_i18n] || {}).to_json,
+          (DataCycleCore::Concept.sanitized_description_i18n(row[:description_i18n]) || {}).to_json,
           row[:uri],
           row[:order_a],
           row.key?(:internal) ? row[:internal] : false,
@@ -183,6 +147,10 @@ module DataCycleCore
         SQL
       end
 
+      # changed_concepts and moved_concepts compare the written rows with the rows before the upsert: one
+      # statement reads one snapshot, which its own writes do not move. changed covers the columns
+      # Concept#webhook_attributes_changed? watches, renamed those #search_attributes_changed? watches,
+      # moved a new parent or scheme, which Concept#move_to_scheme refreshes for.
       def insert_all_concepts_sql(attributes, upsert: false, add_missing: false)
         filtered_attributes = attributes.compact_blank
           .filter { |row| row[:external_key].present? && (row[:name].present? || row[:name_i18n].present?) }
@@ -235,29 +203,31 @@ module DataCycleCore
             (SELECT concept_links_data.parent_id, concept_links_data.child_id, '#{DataCycleCore::ConceptLink::LINK_TYPE_BROADER}' FROM concept_links_data)
             ON CONFLICT (child_id) WHERE link_type = '#{DataCycleCore::ConceptLink::LINK_TYPE_BROADER}'
               #{do_concept_links_sql(upsert:)}
+            RETURNING child_id
+          ), changed_concepts AS (
+            SELECT inserted_concepts.id,
+              (previous_concepts.internal_name, previous_concepts.name_i18n)
+                IS DISTINCT FROM (inserted_concepts.internal_name, inserted_concepts.name_i18n) AS renamed,
+              (previous_concepts.internal_name, previous_concepts.name_i18n, previous_concepts.description_i18n, previous_concepts.uri)
+                IS DISTINCT FROM (inserted_concepts.internal_name, inserted_concepts.name_i18n, inserted_concepts.description_i18n, inserted_concepts.uri) AS changed,
+              previous_concepts.concept_scheme_id IS DISTINCT FROM inserted_concepts.concept_scheme_id AS moved
+            FROM inserted_concepts
+            JOIN concepts previous_concepts ON previous_concepts.id = inserted_concepts.id
+          ), moved_concepts AS (
+            SELECT inserted_concept_links.child_id AS id
+            FROM inserted_concept_links
+            JOIN concept_links previous_links ON previous_links.child_id = inserted_concept_links.child_id
+              AND previous_links.link_type = '#{DataCycleCore::ConceptLink::LINK_TYPE_BROADER}'
           )
-          SELECT * FROM concept_links_data;
+          SELECT concept_links_data.*,
+            COALESCE(changed_concepts.renamed, FALSE) AS renamed,
+            COALESCE(changed_concepts.changed, FALSE) AS changed,
+            COALESCE(changed_concepts.moved, FALSE) OR moved_concepts.id IS NOT NULL AS moved
+          FROM concept_links_data
+          LEFT OUTER JOIN changed_concepts ON changed_concepts.id = concept_links_data.child_id
+          LEFT OUTER JOIN moved_concepts ON moved_concepts.id = concept_links_data.child_id;
         SQL
           .then { |sql| ActiveRecord::Base.send(:sanitize_sql_array, [sql, *sql_values.flatten(1)]) }
-      end
-
-      def transform_row_data(row)
-        return if row[:path].blank?
-        raise 'concept path cannot contain blank values' if row[:path].include?(nil)
-
-        row[:path].unshift(name) if row[:path].first != name
-        row[:name] = row[:path].last unless row.key?(:name)
-        row[:name] = row.dig(:name_i18n, I18n.locale.to_s) if !row.key?(:name) && row[:name_i18n]&.key?(I18n.locale.to_s)
-        row[:name_i18n] = { I18n.locale.to_s => row[:name] } if row.key?(:name) && !row.key?(:name_i18n)
-
-        [
-          id,
-          row[:name_i18n]&.to_json,
-          row[:name],
-          row[:path],
-          row[:path][...-1],
-          row[:external_system_id]
-        ]
       end
     end
   end

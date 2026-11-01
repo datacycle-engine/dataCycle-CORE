@@ -49,6 +49,14 @@ module DataCycleCore
       nil
     end
 
+    # the line that tells a data link's receiver to sign in, and that "Passwort vergessen?" sets a
+    # first password; external receivers sign in through their provider and get none
+    def data_link_sign_in_hint(receiver, locale)
+      return unless receiver.recoverable?
+
+      first_available_i18n_t('data_link_mailer.?.sign_in', receiver.template_namespaces, link: t('devise.shared.links.forgot_your_password', locale:), locale:)
+    end
+
     def user_additional_tile_attribute_value(key, value, locale)
       return value unless value.acts_like?(:time) || key.end_with?('_at')
       return value if (v = value.try(:in_time_zone)).blank?

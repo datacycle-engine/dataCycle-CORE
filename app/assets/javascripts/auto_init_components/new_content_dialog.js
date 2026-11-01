@@ -16,6 +16,7 @@ class NewContentDialog {
 	static className = "new-content-dialog";
 	// what PixieHelpers.renderMessage marks the callout with, so re-applying replaces it
 	static pixieMessageClass = "pixie-to-all-files-message";
+	static navigableAssetSelector = ".file-for-upload.finished:not(.creating)";
 
 	constructor(form) {
 		this.form = form;
@@ -639,21 +640,34 @@ class NewContentDialog {
 		}
 
 		if (this.nextAssetButton && this.prevAssetButton) {
-			if (!this.referencedAssetField.next(".file-for-upload.finished").length)
-				this.nextAssetButton.hide();
+			if (!this.nextAsset().length) this.nextAssetButton.hide();
 			else this.nextAssetButton.show();
 
-			if (!this.referencedAssetField.prev(".file-for-upload.finished").length)
-				this.prevAssetButton.hide();
+			if (!this.prevAsset().length) this.prevAssetButton.hide();
 			else this.prevAssetButton.show();
 		}
+	}
+	/**
+	 * The uploaded files next to this form's file whose form can be opened. A file being saved is
+	 * skipped: its tile and form go once it is saved, and a save may leave the incomplete files in
+	 * the dialog to be worked on meanwhile (#52687).
+	 *
+	 * @return [jQuery] the next or previous such file, or an empty set
+	 */
+	nextAsset() {
+		return this.referencedAssetField
+			.nextAll(NewContentDialog.navigableAssetSelector)
+			.first();
+	}
+	prevAsset() {
+		return this.referencedAssetField
+			.prevAll(NewContentDialog.navigableAssetSelector)
+			.first();
 	}
 	nextAssetForm(event) {
 		event.preventDefault();
 		this.reveal.foundation("close");
-		const nextAsset = this.referencedAssetField.next(
-			".file-for-upload.finished",
-		);
+		const nextAsset = this.nextAsset();
 
 		if (nextAsset?.length)
 			$(
@@ -665,9 +679,7 @@ class NewContentDialog {
 	prevAssetForm(event) {
 		event.preventDefault();
 		this.reveal.foundation("close");
-		const prevAsset = this.referencedAssetField.prev(
-			".file-for-upload.finished",
-		);
+		const prevAsset = this.prevAsset();
 
 		if (prevAsset?.length)
 			$(

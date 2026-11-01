@@ -16,6 +16,16 @@ module DataCycleCore
           DataCycleCore::Role.find_by(name: configuration['default_role'] || 'standard')
         end
 
+        def offered_user_groups
+          DataCycleCore::UserGroup.where(name: Array.wrap(configuration['offered_user_groups']))
+        end
+
+        def restrict_to_offered_user_groups(attributes)
+          return attributes unless attributes.key?(:user_group_ids)
+
+          attributes.merge(user_group_ids: offered_user_groups.where(id: attributes[:user_group_ids]).ids)
+        end
+
         def terms_conditions_changed?(timestamp)
           return false unless configuration.key?('terms_condition_updated_at')
           return true if timestamp.blank?

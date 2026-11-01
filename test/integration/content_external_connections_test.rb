@@ -86,6 +86,35 @@ module DataCycleCore
       assert_equal I18n.t('external_connections.remove_external_system_sync.success', locale: @current_user.ui_locale), flash[:notice]
     end
 
+    test 'demote primary external system stores the external file and converts the system' do
+      with_local_import_file do |path|
+        image = DataCycleCore::TestPreparations.create_content(template_name: 'Bild', data_hash: { name: 'TestBild', content_url: path })
+        image.update_columns(external_source_id: @external_system.id, external_key: 'img-1')
+
+        post demote_primary_external_system_thing_path(image), headers: { referer: polymorphic_url(image) }
+        follow_redirect!
+
+        assert_response :success
+        assert_equal I18n.t('external_connections.demote_to_sync.success', locale: @current_user.ui_locale), flash[:success]
+        image.reload
+
+        assert_nil image.external_source_id
+        assert_equal @current_user.id, image.asset.creator_id
+      end
+    end
+
+    test 'demote primary external system reports a file that cannot be fetched and converts nothing' do
+      image = DataCycleCore::TestPreparations.create_content(template_name: 'Bild', data_hash: { name: 'TestBild kaputt', content_url: Rails.root.join('private', 'missing.jpeg').to_s })
+      image.update_columns(external_source_id: @external_system.id, external_key: 'img-2')
+
+      post demote_primary_external_system_thing_path(image), headers: { referer: polymorphic_url(image) }
+      follow_redirect!
+
+      assert_response :success
+      assert_predicate flash[:error], :present?
+      assert_equal @external_system.id, image.reload.external_source_id
+    end
+
     test 'remove external_source with nil value' do
       @content.update_columns(external_source_id: @external_system.id, external_key: 'test-1')
 

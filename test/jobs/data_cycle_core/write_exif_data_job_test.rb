@@ -15,9 +15,12 @@ module DataCycleCore
     def asset_double(path: '/tmp/asset.jpg')
       service = Object.new
       service.define_singleton_method(:path_for) { |_key| path }
+      blob = Object.new
+      blob.define_singleton_method(:update_columns) { |**_columns| true }
       file = Object.new
       file.define_singleton_method(:service) { service }
       file.define_singleton_method(:key) { 'key' }
+      file.define_singleton_method(:blob) { blob }
       asset = Object.new
       asset.define_singleton_method(:file) { file }
       asset
@@ -30,6 +33,7 @@ module DataCycleCore
       exif.define_singleton_method(:[]) { |key| store[key] }
       exif.define_singleton_method(:changed?) { changed }
       exif.define_singleton_method(:save) { true }
+      exif.define_singleton_method(:filename) { File.join(DataCycleCore::TestPreparations::ASSETS_PATH, 'images', 'test_rgb.jpeg') }
       exif.define_singleton_method(:store) { store }
       exif
     end
@@ -121,6 +125,20 @@ module DataCycleCore
       end
 
       assert_equal [:done], invalidated
+    end
+
+    test 'keeps the blob checksum in step with the file it rewrites, so new variants still process' do
+      image = upload_image('test_rgb.jpeg')
+      checksum = image.file.blob.checksum
+
+      DataCycleCore::Thing.stub(:find, thing_double(asset: image)) do
+        DataCycleCore::WriteExifDataJob.perform_now(UUID)
+      end
+
+      image = DataCycleCore::Image.find(image.id)
+
+      assert_not_nil(image.dynamic({ 'width' => 10 }))
+      assert_not_equal(checksum, image.file.blob.checksum)
     end
 
     test 'does nothing further when the exif data did not change' do

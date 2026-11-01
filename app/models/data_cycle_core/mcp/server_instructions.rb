@@ -6,7 +6,8 @@ module DataCycleCore
     # (initialize or server/discover, see MCP::Server#init). Until now that field was empty and
     # everything mount-wide sat spread across the individual tool descriptions -- a client that
     # reads only the tool list to decide WHICH tool to take had not yet seen the result space or the
-    # order of work.
+    # order of work. A client that drops the initialize result (Open WebUI v0.11) gets the same text
+    # from describe_endpoint instead.
     #
     # Assembled from localized building blocks (mcp.instructions.*) rather than one text per mount:
     # result space and write permission differ per mount and configuration, while the procedure and
@@ -31,8 +32,7 @@ module DataCycleCore
       # @param locale [Symbol] language of the text (the same one as for tool/resource descriptions)
       # @param write_enabled [Boolean] whether the mount ships the writing tools
       # @param endpoint_name [String, nil] name of the endpoint; nil = global mount. The choice of
-      #   the result-space block hangs off this (and not off a switch of its own) -- the same
-      #   distinction Servers::Base#tool_description_options already makes for the tool descriptions.
+      #   the result-space block hangs off this, not off a switch of its own.
       def initialize(locale:, write_enabled:, endpoint_name: nil)
         @locale = locale
         @write_enabled = write_enabled

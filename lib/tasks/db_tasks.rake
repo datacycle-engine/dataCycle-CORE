@@ -161,15 +161,12 @@ namespace :db do
     puts 'backup dir does not exists' unless system "cd #{backup_dir} && du -hs --time *"
   end
 
-  desc 'Dumps the database to backups (mode = review|activities|full, max_age_hours = skip if a dump is younger)'
+  desc 'Dumps the database to backups (mode = review|caches|activities|jobs|full, max_age_hours = skip if a dump is younger)'
   task :dump, [:backup_name, :format, :mode, :max_age_hours] => [:environment] do |_, args|
     temp = Time.zone.now
     dump_fmt = DbHelper.ensure_format(args.format)
     dump_sfx = DbHelper.suffix_for_format(dump_fmt)
     backup_dir = DbHelper.backup_directory(Rails.env, create: true)
-    full_path  = nil
-    tmp_path   = nil
-    cmd        = nil
 
     if args[:max_age_hours].present?
       recent = DbHelper.recent_dump(backup_dir, args[:max_age_hours].to_f.hours)
@@ -180,21 +177,19 @@ namespace :db do
       end
     end
 
-    DbHelper.with_config do |host, port, db, user, password|
-      full_path = if args[:backup_name].nil?
-                    "#{backup_dir}/#{Time.zone.now.strftime('%Y%m%d%H%M%S')}_#{db}.#{dump_sfx}"
-                  else
-                    "#{backup_dir}/#{args[:backup_name]}.#{dump_sfx}"
-                  end
-      tmp_path = DbHelper.in_progress_path(full_path)
+    full_path = if args[:backup_name].nil?
+                  "#{backup_dir}/#{Time.zone.now.strftime('%Y%m%d%H%M%S')}_#{DbHelper.database_config['database']}.#{dump_sfx}"
+                else
+                  "#{backup_dir}/#{args[:backup_name]}.#{dump_sfx}"
+                end
+    tmp_path = DbHelper.in_progress_path(full_path)
 
-      sh "rm -rf #{full_path} #{tmp_path}" if full_path.present?
+    sh "rm -rf #{full_path} #{tmp_path}" if full_path.present?
 
-      excludes = DATABASE_DUMP_EXCLUDES[args.mode].map { |e| "--exclude-table-data='#{e}'" }.join(' ') if args.mode.present?
-      cmd = "pg_dump -F #{dump_fmt}#{" -j #{ENV.fetch('POSTGRES_WORKER_COUNT', '8')}" if dump_fmt == 'd'} -v -O --compress=zstd --dbname='postgresql://#{user}:#{password}@#{host}:#{port}/#{db}' -f '#{tmp_path}' #{excludes}".squish
-    end
+    excludes = DATABASE_DUMP_EXCLUDES[args.mode].map { |e| "--exclude-table-data='#{e}'" }.join(' ') if args.mode.present?
+    cmd = "pg_dump -F #{dump_fmt}#{" -j #{ENV.fetch('POSTGRES_WORKER_COUNT', '8')}" if dump_fmt == 'd'} -v -O --compress=zstd --dbname='#{DbHelper.connection_url}' -f '#{tmp_path}' #{excludes}".squish
 
-    sh cmd
+    DbHelper.run_pg_command(cmd, exception: true)
     File.rename(tmp_path, full_path)
     puts ''
     puts "Dumped to file: #{full_path}"
@@ -208,34 +203,29 @@ namespace :db do
     pattern = args[:pattern]
 
     if pattern.present?
-      file = nil
-      cmd  = nil
+      backup_dir = DbHelper.backup_directory
+      files      = Dir.glob("#{backup_dir}/**/#{pattern}")
 
-      DbHelper.with_config do |host, port, db, user, password|
-        backup_dir = DbHelper.backup_directory
-        files      = Dir.glob("#{backup_dir}/**/#{pattern}")
-
-        case files.size
-        when 0
-          puts "No backups found for the pattern '#{pattern}'"
-        when 1
-          file = files.first
-          fmt = DbHelper.format_for_file file
-          case fmt
-          when nil
-            puts "No recognized dump file suffix: #{file}"
-          when 'p'
-            cmd = "psql --dbname='postgresql://#{user}:#{password}@#{host}:#{port}/#{db}' -f '#{file}'"
-          else
-            cmd = "pg_restore -F #{fmt}#{" -j #{ENV.fetch('POSTGRES_WORKER_COUNT', '8')}" if fmt == 'd'} -O -v --disable-triggers --superuser=#{user} --dbname='postgresql://#{user}:#{password}@#{host}:#{port}/#{db}' '#{file}'"
-          end
+      case files.size
+      when 0
+        puts "No backups found for the pattern '#{pattern}'"
+      when 1
+        file = files.first
+        fmt = DbHelper.format_for_file file
+        case fmt
+        when nil
+          puts "No recognized dump file suffix: #{file}"
+        when 'p'
+          cmd = "psql --dbname='#{DbHelper.connection_url}' -f '#{file}'"
         else
-          puts "Too many files match the pattern '#{pattern}':"
-          puts " #{files.join("\n ")}"
-          puts ''
-          puts 'Try a more specific pattern'
-          puts ''
+          cmd = "pg_restore -F #{fmt}#{" -j #{ENV.fetch('POSTGRES_WORKER_COUNT', '8')}" if fmt == 'd'} -O -v --disable-triggers --superuser=#{DbHelper.database_config['username']} --dbname='#{DbHelper.connection_url}' '#{file}'"
         end
+      else
+        puts "Too many files match the pattern '#{pattern}':"
+        puts " #{files.join("\n ")}"
+        puts ''
+        puts 'Try a more specific pattern'
+        puts ''
       end
       unless cmd.nil?
         ENV['DISABLE_DATABASE_ENVIRONMENT_CHECK'] = '1'
@@ -245,8 +235,7 @@ namespace :db do
         Rake::Task['db:drop'].reenable
         Rake::Task['db:create'].invoke
         Rake::Task['db:create'].reenable
-        puts cmd
-        system cmd
+        DbHelper.run_pg_command(cmd)
         Rake::Task['db:maintenance:vacuum'].invoke
         Rake::Task['db:maintenance:vacuum'].reenable
         Rake::Task['dc:jobs:unlock'].invoke

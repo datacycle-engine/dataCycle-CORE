@@ -96,5 +96,17 @@ module DataCycleCore
 
       assert_equal [concept_id], @aggregate_content.universal_classifications.pluck(:id)
     end
+
+    # [#51679] A save adding a locale computes the aggregate's properties from aggregate_for, which a
+    # partial write such as Mcp::ContentWriter#update leaves out of its data.
+    test 'a partial write adding a locale computes the aggregate properties in it' do
+      content = create_content('Aggregate', { name: 'Partial Locale Linked' })
+      aggregate = create_content('Aggregate (Aggregate)', { name: 'Partial Locale Aggregate', aggregate_for: [content.id] })
+      I18n.with_locale(:en) { update_content(content, { name: 'Partial Locale Linked EN' }) }
+
+      I18n.with_locale(:en) { update_content(aggregate, { name_override: 'Override EN' }) }
+
+      assert_equal('Partial Locale Linked EN', I18n.with_locale(:en) { aggregate.reload.name })
+    end
   end
 end

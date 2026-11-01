@@ -19,7 +19,7 @@ module DataCycleCore
                 )
               ) AS creator,
               collections.api AS api_access,
-              collections.updated_at AS last_used_dashboard,
+              collections.seen_at AS last_used_dashboard,
               MAX(activities.created_at) AS last_used_api,
               COUNT(activities.id) FILTER (
                 WHERE

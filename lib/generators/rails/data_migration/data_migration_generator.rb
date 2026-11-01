@@ -5,7 +5,7 @@ module Rails
     source_root File.expand_path('templates', __dir__)
 
     def create_migration_file
-      timestamp = Time.zone.now.strftime('%Y%m%d%H%I%S')
+      timestamp = Time.now.utc.strftime('%Y%m%d%H%M%S')
 
       template 'migration.erb', "db/data_migrate/#{timestamp}_#{file_name}.rb"
     end

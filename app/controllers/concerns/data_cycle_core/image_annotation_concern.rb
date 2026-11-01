@@ -57,7 +57,7 @@ module DataCycleCore
       # that response for three days keyed by url, languages and generate_tags. Both endpoints
       # therefore ask with identical arguments -- otherwise generating a focus point and
       # generating a description for the same image would pay for two requests instead of one.
-      result = embedding.embedding(image_url:, languages: [image_annotation_locale], generate_tags: true)
+      result = embedding.annotate(image_url:, languages: [image_annotation_locale], generate_tags: true)
       return render_image_annotation_error(DataCycleCore::LocalizationService.translate_and_substitute(result.error, helpers.active_ui_locale)) if result.try(:error).present?
       # an enabled service answering with nothing is an outage, not a configuration problem
       return render_image_annotation_error(I18n.t('validation.errors.embedding_endpoint_error', locale: helpers.active_ui_locale)) if result.blank?

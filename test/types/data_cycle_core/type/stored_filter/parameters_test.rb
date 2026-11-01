@@ -20,6 +20,22 @@ module DataCycleCore
           assert_equal 'user', result['v'].first['t']
         end
 
+        test 'union_branches reads a Hash by index by its values and skips what is no branch' do
+          filter = { 't' => 'content_ids', 'v' => ['id'] }
+
+          assert_equal [filter, [filter]], Params.union_branches([filter, [filter]])
+          assert_equal [filter, [filter]], Params.union_branches({ '0' => filter, '1' => [filter] })
+          assert_empty Params.union_branches('Union_filter_ids')
+          assert_equal [filter], Params.union_branches(['Union_filter_ids', nil, [filter, 'x'], filter])
+        end
+
+        test 'union_branches skips an empty branch and reads a list branch by index by its values' do
+          filter = { 't' => 'content_ids', 'v' => ['id'] }
+
+          assert_equal [filter], Params.union_branches([{}, [{}], [], filter])
+          assert_equal [[filter]], Params.union_branches({ '0' => { '0' => filter } })
+        end
+
         test 'transform_external_system maps value and type' do
           result = Params.param_from_definition({ 'external_system' => { 'value' => 'sys', 'type' => 'export' } })
 

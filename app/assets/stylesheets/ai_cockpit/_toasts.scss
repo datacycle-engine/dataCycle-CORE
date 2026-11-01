@@ -1,0 +1,100 @@
+@use "mixins" as *;
+
+// the toasts of javascripts/ai_cockpit/toasts.js, bottom right, above the tab bar on a phone
+.ac-toasts {
+  position: fixed;
+  right: 16px;
+  bottom: calc(env(safe-area-inset-bottom) + 72px);
+  z-index: 50;
+  width: calc(100% - 32px);
+  pointer-events: none;
+
+  @include sm {
+    right: 24px;
+    bottom: 24px;
+    width: 340px;
+  }
+}
+
+.ac-toasts__list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+
+  &:not(:empty) + & {
+    margin-top: 12px;
+  }
+}
+
+.ac-toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-toast);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-toast);
+  pointer-events: auto;
+  animation: ac-appear 200ms var(--ease-arrive);
+}
+
+.ac-toast--error {
+  border-color: var(--color-error-line);
+}
+
+.ac-toast__icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--color-muted);
+}
+
+.ac-toast__icon--error {
+  color: var(--color-error);
+}
+
+.ac-toast__body {
+  flex: 1;
+  min-width: 0;
+}
+
+.ac-toast__title {
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+
+.ac-toast__action {
+  display: block;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: var(--text-meta);
+  font-weight: 600;
+  color: var(--color-accent-text);
+  cursor: pointer;
+  transition: color 150ms;
+
+  &:hover {
+    color: var(--color-accent-text-hover);
+  }
+}
+
+.ac-toast__close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--color-muted);
+  cursor: pointer;
+  transition: color 150ms;
+
+  &:hover {
+    color: var(--color-ink);
+  }
+}

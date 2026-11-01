@@ -45,6 +45,7 @@ module DataCycleCore
             end
 
             add_contributor_generated_property!(properties, companion_keys)
+            defer_contributor_generated_readers!(properties)
 
             properties
           end
@@ -126,6 +127,24 @@ module DataCycleCore
             return unless ComputeDeferral.inline?(prop)
 
             prop['compute']['async'] = true
+          end
+
+          # [#51679] A compute reading the marking has to wait for the job computing it
+          # (TemplateValidator#validate_compute_deferral_order!), which is only the case where this
+          # extension injects it. Elsewhere the import drops the parameter, and a compute keeps the
+          # deferral its template declares - inline for dc_ai_degree_of_involvement, so a create
+          # queues no job for it.
+          #
+          # Only the marking needs this: it is the one deferred property the transformer injects, so no
+          # template can declare the deferral of its readers. A companion is declared by its template,
+          # which declares its readers' deferral as well - the validator rejects one declared too early.
+          #
+          # @param properties [ActiveSupport::HashWithIndifferentAccess] the template's properties, changed in place
+          # @return [void]
+          def defer_contributor_generated_readers!(properties)
+            properties.each_value do |prop|
+              defer_generated_compute!(prop) if ComputeParameters.attribute_names(prop).include?(CONTRIBUTOR_GENERATED_PROPERTY_KEY)
+            end
           end
 
           # The marking of the whole content, injected once, exactly as

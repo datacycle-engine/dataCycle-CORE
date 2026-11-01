@@ -337,8 +337,15 @@ en:
     external_user: External user
 
   import_steps:
+    last_successful_run: Last successful run
+    latest_run: Latest run
+    latest_run_info: 'Includes partial and credential-specific runs (by_cred). The status summarizes the recorded step results across credentials; a green tick does not necessarily mean that a new full run succeeded.'
     last_try: last try
     last_successful_try: last successful try
+    per_credential: "per credential (%{failed} of %{total} failed)"
+    more_credentials: "… and %{rest} more"
+    credential_run: by_cred
+    full_run: full run
 
   view_modes:
     grid: Tiles
@@ -465,10 +472,18 @@ en:
       placeholder_label: Placeholder
     override_warning: Should the field %{data} be overwritten?
     override_focus: highlight fields
+    override_preview: New text
     reload_page: Reload page
     upload:
       running: There are still uploads in progress!
       missing_metadata: Missing metadata!
+      missing_metadata_fields: "Missing metadata: %{fields}"
+      validation_failed: "Metadata could not be checked (%{status})"
+      incomplete_files: "%{count} of %{total} files without complete metadata"
+      confirm_partial_save_header: Save complete files only
+      confirm_partial_save_html:
+        one: "Save only <b>%{ready}</b> of %{total} files? <b>%{count}</b> file without complete metadata or with an error stays in the dialog."
+        other: "Save only <b>%{ready}</b> of %{total} files? <b>%{count}</b> files without complete metadata or with errors stay in the dialog."
       processing: is being processed
       found_duplicate: Duplicates found!
       uploaded_successfully: uploaded, OK
@@ -572,6 +587,13 @@ en:
     image_description_pixie:
       no_suggestion: No text was suggested for this attribute.
       failed: The text suggestion could not be loaded.
+    description_pixie:
+      no_suggestion: There is not enough data to generate a text.
+      failed: The text suggestion could not be created.
+    stock_pixie:
+      no_image: There is not enough data to generate an image.
+      failed: The image could not be generated.
+      expired: This image can no longer be accepted. Please generate a new version.
     classification_pixie:
       classification_error_title: Classification Error
       apply_error_title: Apply Error
@@ -1019,6 +1041,7 @@ en:
     demote_to_sync:
       tooltip: Convert primary external system into external link
       success: Primary external system has been converted to external link
+      download_error: 'The file of the content could not be stored, the primary external system has not been converted: %{error}'
       warning_html: '<p>Convert primary external system to external link?</p><div
         class="callout alert">This may affect the function of an
         importer!</div>'
@@ -1150,12 +1173,6 @@ en:
         unlocked_subject: User unlocked
         unlocked_html: You can now log in with your login data and use the released
           content! If you have any questions, please contact us directly.
-    translate:
-      inline_success: The text was translated from %{source_locale} to %{target_locale}.
-      error_code:
-        401: &translate_error_code_401 "Access to the DeepL API has been denied"
-        403: *translate_error_code_401
-        456: "The quota for the DeepL API has been used up"
     user_registration:
       mailer:
         subject: A new user was created
@@ -1176,7 +1193,27 @@ en:
         analysis.
     image_description_pixie:
       title: imageDescriptionPixie
+      section_title: Image Description Pixie
       generate_for: Generate text for %{data}
+    description_pixie:
+      title: descriptionPixie
+      section_title: Description Pixie
+      generate_for: Generate text for %{data}
+    stock_pixie:
+      title: stockPixie
+      generate: Generate stock image
+      dialog_title: Generate stock image
+      drawing: Generating the image
+      note: Note for the next version
+      note_placeholder: e.g. winter mood, no people
+      new_version: New version
+      accept: Accept
+    image_finder_pixie:
+      title: imageFinderPixie
+      similar_contents: Similar images (%{count})
+      score: Score
+      score_method: Embedding (Image)
+      distance: "Cosine distance: %{distance}"
     focus_point_editor:
       button_title: Set focus point
       editing_button_title: End editing
@@ -1295,12 +1332,27 @@ en:
       nominativ: the stored search
       akkusativ: the stored search
     send_subject: Shared link to a content
-    copy_subject: 'Copy: Shared link to a content'
     notice: Note
     from: "%{from}"
+    sign_in: To open it, sign in with your email address and your password. If you don't have a password yet, set one on the sign-in page with “%{link}”.
+    login_required:
+      subject: Shared links now require you to sign in
+      text:
+        one: 'For security reasons, the following link shared with you no longer signs you in automatically:'
+        other: 'For security reasons, the following links shared with you no longer sign you in automatically:'
+      shared_by: shared by %{creator}
+      instructions:
+        one: The link remains valid. To open it, sign in with your email address and your password. If you don't have a password yet, request a link to set one below.
+        other: The links remain valid. To open them, sign in with your email address and your password. If you don't have a password yet, request a link to set one below.
+      action: Set my password
 
   filter:
     add: Add filter
+    similar_to: Similar to
+    similar_to_unavailable: not available
+    similar_to_placeholder: Search for an image or paste its ID
+    similar_to_query: Images for
+    similar_to_query_placeholder: Term, e.g. car park
     language: Language
     external_source: External source
     external_system: External systems
@@ -1470,6 +1522,7 @@ en:
     graph_filter: filter via linked content...
     aggregate_filter: filter by aggregates...
     duplicate_candidate_filter: filter by potential duplicates...
+    similar_to: filter by image content...
 
   sortable:
     default: Standard
@@ -1557,6 +1610,7 @@ en:
       classification_overview: Classification overview
       classification_administration: Classification administration
       content_classifier: classificationPixie
+      annotation_pixie: annotationPixie
     entry_tooltips:
       backend: Classifications are displayed in the dashboard
       show: Classifications are always displayed expanded in the detail view
@@ -1579,8 +1633,10 @@ en:
         classification administration if the user's current role has the
         corresponding permissions
       content_classifier: Classification tree is available in selection for the classificationPixie
+      annotation_pixie: Classification tree is available in selection for the annotationPixie
 
   classification_administration:
+    concept_scheme_description_hint: "Keep it short: the description is part of the API and goes into the context of AI assistants (MCP) with every overview of the classification trees."
     move:
       success: The classification was moved successfully
       error: The classification could not be moved
@@ -1886,6 +1942,7 @@ en:
       start_date: No start date given, set to 1970-01-01.
       address_not_found: Address not found
       address_ambiguous: Address not unique
+      address_unverifiable: Address found, but its postal code cannot be verified
       telephone_din5008: The format of the telephone number is not according to DIN
         5008, valid example +43 1 123456
       required: "should be filled in."
@@ -1899,6 +1956,7 @@ en:
       invalid_parent: Invalid parent object.
       invalid_parent_attr: Invalid Parent Attributes.
       no_permission: No authorization.
+      n8n_sign_in_failed: Signing in to n8n failed. Please try again later or contact support.
       invalid: "%{data} could not be created."
       email_exists: A link already exists for this e-mail
       no_source: No valid template specified
@@ -2003,6 +2061,7 @@ en:
       data_cycle_core/utility/duplicate_candidate/name_similarity: Similarity (Name)
       data_cycle_core/utility/duplicate_candidate/only_name_and_locality: Exact Match (Name, Locality)
       data_cycle_core/utility/duplicate_candidate/only_name_and_classification: Exact Match (Name, Classification)
+      data_cycle_core/utility/duplicate_candidate/name_similarity_and_classification: Similarity (Name, Classification)
       data_cycle_core/utility/duplicate_candidate/manual: Marked Manually
 
   activerecord:
@@ -2122,9 +2181,6 @@ en:
       data_cycle_core/concept:
         one: Classification
         other: Classifications
-      data_cycle_core/feature/translate:
-        one: Translation
-        other: Translations
       doorkeeper/application:
         one: Oauth client
         other: Oauth clients
@@ -2132,6 +2188,7 @@ en:
       data_cycle_core/watch_list:
         manual_order: Use manual order as default order
       data_cycle_core/concept_scheme:
+        description: Description text
         visibility: Visibility
         change_behaviour: Change behavior
         external_key: external ID
@@ -2269,6 +2326,164 @@ en:
     dashboard: Dashboard
     additional_menu_links:
       grafana: Grafana
+    ai_cockpit:
+      title: aiCockpit
+      skip_to_content: Skip to content
+      nav:
+        label: Main navigation
+        home: aiCockpit start
+        start: Start
+        chats: Chats
+        workflows: Workflows
+        usage: Usage
+        opens_open_webui: opens Open WebUI
+        opens_n8n: opens n8n
+        opens_portal: opens the portal
+      account:
+        label: Profile and sign out
+        button: "%{initials}, profile and sign out"
+        profile: Profile in Open WebUI
+        sign_out: Sign out
+      greeting:
+        morning: Good morning, %{name}.
+        day: Good afternoon, %{name}.
+        evening: Good evening, %{name}.
+        lead: Where shall we start today?
+      composer:
+        label: Your question to the aiCockpit
+        placeholder: Ask about events, tours, opening hours or have texts written
+        placeholder_mobile: Ask about events, tours or opening hours
+        model: Model
+        model_default: Default
+        start: Start chat
+        start_mobile: Start
+        sources: Data sources
+        hint: Opens in Open WebUI. Your question, the model and the data sources are carried over.
+        hint_mobile: Opens in Open WebUI with question, model and data sources.
+        too_long: Please shorten the question
+      glance:
+        title: At a glance
+        usage:
+          monthly:
+            headline: Tokens in %{month}
+            budget: of the monthly budget
+            gauge: "%{percent} percent of the monthly budget used"
+          weekly:
+            headline: Tokens this week
+            budget: of the weekly budget
+            gauge: "%{percent} percent of the weekly budget used"
+          daily:
+            headline: Tokens today
+            budget: of the daily budget
+            gauge: "%{percent} percent of the daily budget used"
+          total:
+            headline: Tokens so far
+            budget: of the budget
+            gauge: "%{percent} percent of the budget used"
+        view_usage: View usage
+        next_run: Next run
+        next_run_of: "%{name}, %{time}"
+        failures:
+          one: 1 workflow failed
+          other: "%{count} workflows failed"
+        to_list: To the list
+      chats:
+        title: Pick up where you left off
+        loading: Loading chats
+        empty_title: No chats yet
+        empty_text: Ask your first question above. Your chats from Open WebUI then appear here.
+        try_example: Try an example
+        try_example_hint: Fills the chat field with “%{prompt}”
+        all: All chats
+        all_mobile: All chats in Open WebUI
+      time:
+        just_now: just now
+        minutes_ago: "%{count} min ago"
+        hours_ago: "%{count} h ago"
+        yesterday: Yesterday
+        weekdays: [Sun, Mon, Tue, Wed, Thu, Fri, Sat]
+        months: [Jan, Feb, Mar, Apr, May, Jun, Jul, Aug, Sep, Oct, Nov, Dec]
+        day_month: "%{month} %{day}"
+        day_month_year: "%{month} %{day}, %{year}"
+        today_at: Today %{time}
+        tomorrow_at: Tomorrow %{time}
+        weekday_at: "%{day} %{time}"
+        date_at: "%{month} %{day}, %{time}"
+      workflows:
+        title: Your workflows
+        loading: Loading workflows
+        empty_title: No workflows yet
+        empty_text: Start with a template or create an empty workflow in n8n. Workflows released for the aiCockpit appear here.
+        new_from_template: From a template
+        new_blank: Create empty
+        marketplace: Ready-made workflows in the feratelAIplus marketplace
+        all: All in n8n
+        all_mobile: All workflows in n8n
+        new: New workflow
+        groups:
+          own: My workflows
+          shared: Shared workflows
+        trigger:
+          schedule: Schedule
+          event: On a new event
+          manual: Manual
+          daily: Daily, %{time}
+          weekly: "%{day}, %{time}"
+        switch:
+          schedule: Schedule %{name} active
+          event: Trigger %{name} active
+        switched:
+          schedule_on: Schedule of %{name} activated
+          schedule_off: Schedule of %{name} paused
+          event_on: Trigger of %{name} activated
+          event_off: Trigger of %{name} paused
+        undo: Undo
+        switch_failed: Switching failed
+        status:
+          idle: Ready
+          success: Succeeded
+          error: Failed
+          running: Running
+          canceled: Canceled
+          unknown: Status unknown
+        started_at: Started %{time}
+        running_hint: The status updates by itself.
+        log: Log
+        edit: Edit
+        view_in_n8n: Live in n8n
+        run: Run
+        run_starting: Starting …
+        run_running: Running …
+        run_toast:
+          started: "%{name} started"
+          success: "%{name} finished"
+          error: "%{name} ended with an error"
+          canceled: "%{name} canceled"
+          failed: "%{name} could not be started."
+          running: "%{name} is running already."
+        stale_title: n8n is not responding right now.
+        stale_text: You see the state of %{time}, running and switching are locked.
+      toast:
+        close: Close
+      starter:
+        name: aiCockpit starter (dataCycle)
+        description: Runs workflows from the aiCockpit of dataCycle. dataCycle created it and keeps it, please do not change it.
+        note: "## Kept by dataCycle\nThis workflow runs your workflows from the aiCockpit. dataCycle created it and creates it anew when it is missing. Please do not change it: without it the aiCockpit runs no workflows."
+      tile_error:
+        title: This section could not be loaded.
+        retry: Try again
+      footer:
+        by: aiCockpit by pixelpoint and dataCycle
+        imprint: Imprint
+        help: Help
+        privacy: Privacy
+        marketplace: More agents and workflows in the feratelAIplus marketplace
+        portal: To the feratelAIplus portal
+      theme:
+        label: Appearance
+        system: "Appearance: auto"
+        light: "Appearance: light"
+        dark: "Appearance: dark"
     classifications_adminitration:
       classification:
         submit_loading_message: Saving may take several minutes, please be patient
@@ -2382,7 +2597,6 @@ en:
         style=\"color:#333333;text-decoration:underline;text-underline:underlin\
         e; font-weight: bold;font-style: italic\">%{title}</span></a>\" with
         you.<br><br>%{n_type} is now available for download.</span>"
-      copy_link_html: "<span style=\"font-size:12pt; font-family: 'Lato', 'Lucida Grande', 'Segoe', Arial, sans-serif;color:#333333\"><strong>%{user}</strong> shared %{a_type} \"%{title}\" with <strong>%{receiver}</strong>. Only %{receiver} receives the link to the content.</span>"
       create_link: create new link
     static:
       imprint: Imprint
@@ -3080,6 +3294,7 @@ en:
     data_cycle_core/error/api/bad_request_error:
       unknown_parameter: Unknown Query Parameter
       invalid_parameter: Invalid Query Parameter
+      response_too_large: Response too large
     data_cycle_core/error/api/expired_content_error:
       expired_content: Content is expired
     data_cycle_core/error/api/invalid_argument_error: Invalid Query Parameter

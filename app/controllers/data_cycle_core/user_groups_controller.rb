@@ -2,6 +2,8 @@
 
 module DataCycleCore
   class UserGroupsController < ApplicationController
+    include DataCycleCore::UserGroupAssignmentGuard
+
     load_and_authorize_resource # from cancancan (authorize)
     before_action :set_user_group, only: [:edit, :update, :destroy]
 
@@ -29,7 +31,7 @@ module DataCycleCore
               end
 
       @mode = mode_params[:mode].in?(['list', 'tree', 'map']) ? mode_params[:mode].to_s : 'grid'
-      @contents = query.includes(:users).page(params[:page])
+      @contents = query.includes(users: :role).page(params[:page])
 
       if count_only_params[:count_only].present?
         @count_only = true
@@ -50,6 +52,7 @@ module DataCycleCore
 
     def create
       @user_group = DataCycleCore::UserGroup.new(user_group_params)
+      authorize_user_group_members!(@user_group, user_group_params)
 
       if @user_group.save
         flash[:success] = I18n.t 'controllers.success.created', data: DataCycleCore::UserGroup.model_name.human(locale: helpers.active_ui_locale), locale: helpers.active_ui_locale
@@ -61,8 +64,9 @@ module DataCycleCore
     end
 
     def update
-      if @user_group.update(user_group_params)
+      authorize_user_group_members!(@user_group, user_group_params)
 
+      if update_user_group
         flash[:success] = I18n.t 'controllers.success.updated', data: DataCycleCore::UserGroup.model_name.human(locale: helpers.active_ui_locale), locale: helpers.active_ui_locale
 
         if Rails.env.development?
@@ -77,6 +81,8 @@ module DataCycleCore
     end
 
     def destroy
+      authorize_user_group_members!(@user_group, user_ids: [])
+
       if @user_group.destroy
         flash[:success] = I18n.t 'controllers.success.destroyed', data: DataCycleCore::UserGroup.model_name.human(locale: helpers.active_ui_locale), locale: helpers.active_ui_locale
       else
@@ -104,6 +110,19 @@ module DataCycleCore
 
     def set_user_group
       @user_group = DataCycleCore::UserGroup.find(params[:id])
+    end
+
+    # Whether a role may change a group depends on what the group grants (UserGroupsWithinOwnPermissions),
+    # so the group as changed has to pass too. user_ids= writes at once, hence the transaction - inside it, a
+    # failed update no longer rolls its own writes back.
+    def update_user_group
+      DataCycleCore::UserGroup.transaction do
+        updated = @user_group.update(user_group_params)
+        authorize! :update, @user_group
+        raise ActiveRecord::Rollback unless updated
+
+        true
+      end
     end
 
     def count_only_params

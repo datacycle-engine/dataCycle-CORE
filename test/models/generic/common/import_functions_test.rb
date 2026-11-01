@@ -357,6 +357,116 @@ module DataCycleCore
       end
     end
 
+    test 'import_sequential fails a step whose page was killed at its page timeout' do
+      object = utility_object('ift_seq_page_killed')
+      seed_item(object, 'kill-1', { 'de' => { 'id' => 'kill-1', 'name' => 'eins' } })
+      killed_page = ->(*, **) {}
+
+      error = Rails.env.stub(:test?, false) do
+        SUBJECT.stub(:run_page_process, killed_page) do
+          assert_raises(DataCycleCore::Generic::Common::Error::ImporterError) do
+            SUBJECT.import_sequential(utility_object: object, iterator: legacy_iterator, data_processor: collecting_processor([]), options: { import: { name: 'sequential' }, page_timeout: 5 })
+          end
+        end
+      end
+
+      assert_includes error.message, 'page did not finish within 5 s and was killed (default_options.page_timeout)'
+    end
+
+    test 'import_sequential runs a paged step under the page timeout and an aggregate step without one' do
+      object = utility_object('ift_seq_page_timeouts')
+      seed_item(object, 'pto-1', { 'de' => { 'id' => 'pto-1', 'name' => 'eins' } })
+      aggregate_iterator = ->(mongo_item, _locale, _source_filter) { mongo_item.collection.aggregate([{ '$match' => {} }]) }
+      timeouts = []
+      finished_page = lambda do |timeout, progress:|
+        timeouts << timeout
+        [{ count: progress.call, timestamp: Time.current, error: nil }, struct_double(success?: true)]
+      end
+
+      Rails.env.stub(:test?, false) do
+        SUBJECT.stub(:run_page_process, finished_page) do
+          SUBJECT.import_sequential(utility_object: object, iterator: legacy_iterator, data_processor: collecting_processor([]), options: { import: { name: 'paged' } })
+          SUBJECT.import_sequential(utility_object: object, iterator: aggregate_iterator, data_processor: collecting_processor([]), options: { import: { name: 'aggregate', iterator_type: 'aggregate' } })
+        end
+      end
+
+      assert_equal [DataCycleCore::Generic::Common::ImportFunctionsHelper::PAGE_TIMEOUT, nil], timeouts
+    end
+
+    test 'await_page_process returns what a page process reported and how it exited' do
+      pid, read = fork_with_pipe do |write|
+        write.write('report')
+        exit!(3)
+      end
+
+      output, status = SUBJECT.await_page_process(pid, read, 10)
+
+      assert_equal 'report', output
+      assert_equal 3, status.exitstatus
+    ensure
+      read&.close
+    end
+
+    test 'await_page_process kills a page process still running at the deadline' do
+      pid, read = fork_with_pipe { sleep }
+
+      assert_nil SUBJECT.await_page_process(pid, read, 0.2)
+      assert_raises(Errno::ECHILD) { Process.waitpid(pid, Process::WNOHANG) }
+    ensure
+      read&.close
+    end
+
+    test 'await_page_process kills a page process that reported but never exits' do
+      pid, read = fork_with_pipe do |write|
+        write.write('report')
+        write.close
+        sleep
+      end
+
+      assert_nil SUBJECT.await_page_process(pid, read, 0.2)
+      assert_raises(Errno::ECHILD) { Process.waitpid(pid, Process::WNOHANG) }
+    ensure
+      read&.close
+    end
+
+    test 'await_page_process waits without a deadline when given no timeout' do
+      pid, read = fork_with_pipe do |write|
+        sleep(0.2)
+        write.write('report')
+      end
+
+      output, status = SUBJECT.await_page_process(pid, read, nil)
+
+      assert_equal 'report', output
+      assert_predicate status, :success?
+    ensure
+      read&.close
+    end
+
+    test 'run_page_process reports how far a page got' do
+      count = 0
+      report, status = SUBJECT.run_page_process(10, progress: -> { count }) do
+        skip_inherited_at_exit_handlers
+        count = 7
+      end
+
+      assert_equal 7, report[:count]
+      assert_nil report[:error]
+      assert_predicate status, :success?
+    end
+
+    test 'run_page_process reports the error a page failed with' do
+      report, status = SUBJECT.run_page_process(10, progress: -> { 3 }) do
+        skip_inherited_at_exit_handlers
+        raise ArgumentError, 'broken item'
+      end
+
+      assert_equal 3, report[:count]
+      assert_instance_of ArgumentError, report[:error]
+      assert_equal 'broken item', report[:error].message
+      assert_not_predicate status, :success?
+    end
+
     test 'import_all injects credential keys and logs partial progress' do
       object = utility_object('ift_all_credentials')
       object.with_mongodb do

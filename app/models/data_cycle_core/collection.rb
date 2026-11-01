@@ -94,7 +94,7 @@ module DataCycleCore
     has_many :valid_write_links, -> { valid.writable }, class_name: 'DataCycleCore::DataLink', as: :item, dependent: :destroy, inverse_of: false
 
     belongs_to :linked_stored_filter, class_name: 'DataCycleCore::Collection', inverse_of: :filter_uses
-    has_many :filter_uses, class_name: 'DataCycleCore::Collection', foreign_key: :linked_stored_filter_id, inverse_of: :linked_stored_filter, dependent: :nullify
+    has_many :filter_uses, class_name: 'DataCycleCore::Collection', foreign_key: :linked_stored_filter_id, inverse_of: :linked_stored_filter, dependent: nil # unlinked by #unlink_filter_uses!
 
     has_many :collection_shares, dependent: :delete_all
     has_many :shared_users, through: :collection_shares, source: :shareable, source_type: 'DataCycleCore::User'
@@ -112,9 +112,16 @@ module DataCycleCore
     before_save :transform_slug
     before_save :update_description_stripped, if: :description_changed?
     around_save :retry_on_unique_violation
+    before_destroy :unlink_filter_uses!
 
     def valid_write_links?
       valid_write_links.present?
+    end
+
+    # Unlinks every collection that uses this one as its linked stored filter. Their updated_at is bumped,
+    # because the relations their sync payload carries widen - see SyncApi::V1::ContentsController#endpoint_changed_since?.
+    def unlink_filter_uses!
+      filter_uses.update_all(linked_stored_filter_id: nil, updated_at: Time.zone.now)
     end
 
     def shared_with_user?(user)

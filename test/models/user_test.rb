@@ -55,6 +55,18 @@ module DataCycleCore
         assert(admin_user.has_user_group?('Administrators'))
       end
 
+      it 'has the permissions its user groups grant' do
+        user = DataCycleCore::User.create!(email: "#{SecureRandom.hex(6)}@datacycle.at", given_name: 'Group', password: Devise.friendly_token)
+        DataCycleCore::UserGroup.create!(name: 'without permissions', users: [user]).update_column(:permissions, nil)
+        DataCycleCore::UserGroup.create!(name: 'with permissions', permissions: ['granted'], users: [user])
+        DataCycleCore::UserGroup.create!(name: 'not the user', permissions: ['not_granted'])
+        user.reload
+
+        assert(user.has_user_group_permission?('granted'))
+        assert(user.has_user_group_permission?(:granted))
+        assert_not(user.has_user_group_permission?('not_granted'))
+      end
+
       it 'return all users for usergroups' do
         assert_equal([admin_user.id], admin_user.include_groups_user_ids.uniq)
       end

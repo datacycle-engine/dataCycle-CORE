@@ -24,6 +24,7 @@ module DataCycleCore
       rescue_from DataCycleCore::Error::BadRequestError, with: :bad_request_error
       rescue_from ActiveRecord::StatementInvalid, with: :statement_invalid if self <= ActionController::API
       rescue_from DataCycleCore::Error::Api::ExpiredContentError, with: :expired_content_api_error
+      rescue_from DataCycleCore::Error::ExternalSystemDeactivatedError, with: :conflict
 
       rescue_from DataCycleCore::Error::Download::InvalidSerializationFormatError, with: :user_interface_error
       rescue_from DataCycleCore::Error::Download::SerializationError, with: :user_interface_error

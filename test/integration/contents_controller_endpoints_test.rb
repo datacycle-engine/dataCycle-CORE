@@ -60,6 +60,38 @@ module DataCycleCore
       assert_includes response.body, @artikel.id
     end
 
+    # Pasted from a content's URL, an id picks that one content where others share its title - one
+    # photo in several contents (#47880).
+    test 'select_search finds a content by its id' do
+      namesake = DataCycleCore::TestPreparations.create_content(template_name: 'Artikel', data_hash: { name: @artikel.name })
+
+      get select_search_things_path, params: { q: @artikel.name, template_name: 'Artikel', max: '10' }
+
+      assert_empty [@artikel.id, namesake.id] - response.parsed_body.pluck('id')
+
+      get select_search_things_path, params: { q: " #{@artikel.id.upcase} ", template_name: 'Artikel', max: '10' }
+
+      assert_response :success
+      assert_equal [@artikel.id], response.parsed_body.pluck('id')
+    end
+
+    # Under the picker's restrictions, as a title is: its template name, its stored filter - "images
+    # only" of the "Ähnlich zu" picker - and the contents it excludes.
+    test 'select_search finds a content by its id only within its restrictions' do
+      found = lambda do |restrictions|
+        get select_search_things_path, params: { q: @artikel.id, max: '10' }.merge(restrictions)
+
+        assert_response :success
+        response.parsed_body.pluck('id')
+      end
+
+      assert_equal [@artikel.id], found.call(template_name: 'Artikel')
+      assert_empty found.call(template_name: 'Bild')
+      assert_equal [@artikel.id], found.call(stored_filter: { '0' => { 'template_names' => ['Artikel'] } })
+      assert_empty found.call(stored_filter: { '0' => { 'template_names' => ['Bild'] } })
+      assert_empty found.call(template_name: 'Artikel', exclude: @artikel.id)
+    end
+
     test 'attribute_value returns requested attribute values' do
       key = 'thing[translations][de][name]'
 

@@ -2,8 +2,8 @@
 
 module DataCycleCore
   module Mcp
-    # Measured metrics of the classification trees that list_facets/browse_concept_schemes/
-    # facet_values ship along: structure (concept_count, depth) and occupancy (thing_count).
+    # Measured metrics of the classification trees that list_facets/facet_values ship along:
+    # structure (concept_count, depth) and occupancy (thing_count).
     #
     # Why measured instead of written into the curated definition: the numbers used to sit as prose
     # in config/locales/{de,en}.mcp.yml ("297 concepts", "2,409 contents carry an assignment", as of
@@ -33,6 +33,11 @@ module DataCycleCore
         }.compact
       end
 
+      # @return [Array<String>] ids of the trees carrying at least one content of the result space
+      def populated_scheme_ids
+        thing_counts.to_h.keys
+      end
+
       private
 
       # concept_count/depth per tree in ONE query. Both are structure and therefore independent of
@@ -49,7 +54,12 @@ module DataCycleCore
       # a path row (the table is maintained by trigger) does not silently drop out of concept_count
       # -- depth then stays nil and the field is omitted instead of claiming too small a depth.
       def structure
-        @structure ||= DataCycleCore::Concept
+        @structure ||= measure_structure
+      end
+
+      # Mcp::EndpointFacets::Metrics reuses it.
+      def measure_structure
+        DataCycleCore::Concept
           .joins('LEFT JOIN concept_paths ON concept_paths.id = concepts.id')
           .where(concept_scheme_id: @scheme_ids)
           .reorder(nil)
@@ -62,25 +72,35 @@ module DataCycleCore
           .to_h { |id, concept_count, depth| [id, { concept_count:, depth: }] }
       end
 
-      # Things with at least one assignment from the tree, counted in the mount's result space --
-      # the same scope in which facet_values counts its thing_counts per concept. Counted
-      # instance-wide instead of scoped, the total would be larger than the sum of the values
-      # beneath it, and a client would have to take the difference for a filter error.
+      # Things with at least one assignment from the tree, counted in the mount's result space and
+      # without hidden mappings -- the same rows from which facet_values counts its thing_counts per
+      # concept. Counted otherwise, the total would be larger than the sum of the values beneath it,
+      # and a client would have to take the difference for a filter error.
       #
-      # Correlated Thing query from Mcp::ThingScope -- the same one Mcp::EndpointFacets uses to
-      # decide WHICH trees get listed.
+      # Mcp::EndpointFacets derives WHICH trees get listed from these counts as well, so "is listed"
+      # and "carries N contents" cannot diverge.
       #
       # nil (not 0) without a base_query: 0 would be the statement "this tree carries no contents
       # here" -- a finding that precisely does not follow from a missing result space.
       def thing_counts
         return if @base_query.nil?
 
-        @thing_counts ||= DataCycleCore::CollectedConceptContent
+        @thing_counts ||= count_things(thing_count_query)
+      end
+
+      def thing_count_query
+        DataCycleCore::CollectedConceptContent
+          .without_hidden
           .where(concept_scheme_id: @scheme_ids)
-          .where(DataCycleCore::Mcp::ThingScope.correlated_to_classification(@base_query.query).arel.exists)
+          .for_things_in(@base_query.query)
           .group(:concept_scheme_id)
           .distinct
-          .count(:thing_id)
+      end
+
+      # Live, because facet_values puts the result beside live counts per concept;
+      # Mcp::EndpointFacets::Metrics reuses it.
+      def count_things(query)
+        query.count(:thing_id)
       end
     end
   end

@@ -1,0 +1,196 @@
+@use "mixins" as *;
+
+// sticky and translucent over the page, as high as the website's header
+.ac-header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  border-bottom: 1px solid var(--color-header-line);
+  background: var(--color-header);
+  backdrop-filter: blur(18px);
+}
+
+.ac-header__inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 28px;
+  max-width: var(--container-page);
+  min-height: 72px;
+  margin-inline: auto;
+  padding: 12px 16px;
+
+  @include sm {
+    padding-inline: 24px;
+  }
+
+  @include md {
+    min-height: 88px;
+  }
+}
+
+.ac-header__brand {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+
+  .ac-by {
+    gap: 4px;
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--color-muted);
+
+    svg {
+      height: 9px;
+    }
+  }
+
+  @include md {
+    gap: 5px;
+
+    .ac-by {
+      gap: 5px;
+      font-size: 11px;
+
+      svg {
+        height: 10.5px;
+      }
+    }
+  }
+}
+
+.ac-header__logo {
+  width: auto;
+  height: 28px;
+  fill: var(--color-logo);
+  stroke: url(#ac-logo-gradient);
+
+  @include md {
+    height: 36px;
+  }
+}
+
+// "by pixelpoint & dataCycle" in the header and in the footer, sized by each
+.ac-by {
+  display: flex;
+  align-items: center;
+  line-height: 1;
+
+  svg {
+    width: auto;
+  }
+}
+
+.ac-nav {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 28px;
+}
+
+.ac-nav__link {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding-block: 10px;
+  font-size: var(--text-small);
+  font-weight: 500;
+  color: var(--color-nav);
+  transition: color 150ms;
+
+  &:hover {
+    color: var(--color-nav-hover);
+  }
+
+  &[aria-current="page"] {
+    color: var(--color-nav-current);
+    text-decoration-line: underline;
+    text-decoration-color: var(--color-nav-underline);
+    text-decoration-thickness: 2px;
+    text-underline-offset: 8px;
+  }
+}
+
+// from 1024 px, where it fits beside the navigation
+.ac-header__user {
+  display: none;
+  flex-direction: column;
+  font-size: var(--text-small);
+  line-height: 1.25;
+  text-align: right;
+  color: var(--color-muted);
+
+  @include lg {
+    display: flex;
+  }
+}
+
+.ac-header__name {
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.ac-header__account {
+  margin-left: auto;
+}
+
+.ac-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-chip);
+  background: linear-gradient(135deg, var(--color-avatar-from), var(--color-avatar-to));
+  font-size: var(--text-meta);
+  font-weight: 600;
+  color: var(--color-avatar-text);
+
+  @include sm {
+    font-size: var(--text-small);
+  }
+}
+
+.ac-menu {
+  position: relative;
+}
+
+.ac-menu__list {
+  position: absolute;
+  top: 100%;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  min-width: 224px;
+  margin-top: 8px;
+  padding: 4px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-toast);
+}
+
+.ac-menu__list--end {
+  right: 0;
+}
+
+.ac-menu__item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding-inline: 12px;
+  border-radius: var(--radius-button-sm);
+  font-size: var(--text-small);
+  font-weight: 500;
+  text-align: left;
+  color: var(--color-ink-3);
+  transition: background-color 150ms;
+
+  &:hover {
+    background: var(--color-surface-muted);
+  }
+
+  @include sm {
+    min-height: 36px;
+  }
+}

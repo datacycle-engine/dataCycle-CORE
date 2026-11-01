@@ -25,6 +25,19 @@ module DataCycleCore
       assert_predicate html, :html_safe?
     end
 
+    test 'readonly_value_fields carries the ids only of an attribute the user may not edit' do
+      item = Struct.new(:id)
+      args = { key: 'thing[datahash][collections]', definition: {}, options: {}, content: nil, value: [item.new('a'), item.new('b')] }
+
+      stub(:attribute_editable?, true) { assert_nil readonly_value_fields(**args) }
+
+      stub(:attribute_editable?, false) do
+        html = Nokogiri::HTML.fragment(readonly_value_fields(**args))
+
+        assert_equal ['a', 'b'], html.css('input[type=hidden][name="thing[datahash][collections][]"]').pluck('value')
+      end
+    end
+
     test 'embedded_key_prefix builds the indexed datahash prefix' do
       assert_equal 'image[2][datahash]', embedded_key_prefix('image', 2)
     end

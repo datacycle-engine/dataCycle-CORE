@@ -3,9 +3,10 @@
 module DataCycleCore
   # Handing a Rack response of the MCP transport over to Rails. Shared by both mounts
   # (Api::Mcp::McpController global, Api::V4::McpController endpoint-scoped): the block used to sit
-  # there twice word for word and therefore carried the same bug twice.
+  # there twice word for word and therefore carried the same bug twice. N8nMcpController serves its
+  # server without tools through it as well.
   #
-  # Both mounts build the transport with `stateless: true`, and that is not a detail: otherwise
+  # Every caller gets the transport with `stateless: true`, and that is not a detail: otherwise
   # StreamableHTTPTransport keeps session and SSE state in process memory and thereby requires
   # `workers 0` -- under Puma's multi-worker setup a follow-up request lands in the wrong worker.
   # Stateless also makes handle_request ALWAYS return a single JSON response instead of an SSE
@@ -28,13 +29,16 @@ module DataCycleCore
     # and rendering it raises -- ActionController::API carries no ActionController::Live to hold the
     # response open. Off, the method falls through to the dispatcher and is answered as
     # "Method not found" (-32601), which is what this host can honestly say about it.
-    def handle_mcp_request(server, mount)
+    #
+    # @param allowed_origins [Array<String>] browser origins admitted beside the same origin, e.g.
+    #   a mount's Feature::Mcp.allowed_origins
+    def handle_mcp_request(server, allowed_origins:)
       transport = MCP::Server::Transports::StreamableHTTPTransport.new(
         server,
         stateless: true,
         serve_subscriptions_listen: false,
         allowed_hosts: Rails.application.config.hosts.grep(String),
-        allowed_origins: DataCycleCore::Feature::Mcp.allowed_origins(mount)
+        allowed_origins:
       )
 
       render_mcp_transport_response(transport)
@@ -48,8 +52,10 @@ module DataCycleCore
     # An empty body means an empty body: the transport answers notifications/initialized with
     # [202, {}, []], and `render json: nil` turns that into the JSON literal `null`. head returns
     # the 202 without a body, as intended.
+    #
+    # A stale measurement a tool reads is refreshed after this response (Mcp::Measurement).
     def render_mcp_transport_response(transport)
-      status, headers, body = transport.handle_request(request)
+      status, headers, body = DataCycleCore::Mcp::Measurement.refresh_after_response(request, response) { transport.handle_request(request) }
 
       headers&.each { |name, value| response.set_header(name, value) }
 

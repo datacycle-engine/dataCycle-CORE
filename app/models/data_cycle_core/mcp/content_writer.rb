@@ -23,9 +23,8 @@ module DataCycleCore
     #    WRITE LANGUAGE, or it comes up empty (see #with_write_locale).
     #
     # The boundary of authorization is the ability on the content (:create/:update, see
-    # TemplateByCreatableScope and ContentIsEditable) plus the attribute whitelist below.
-    # Attribute permissions (Ability#can_attribute?) are NOT evaluated -- as with the importer,
-    # whose write path uses the same whitelist.
+    # TemplateByCreatableScope and ContentIsEditable) plus the attribute whitelist of
+    # Mcp::WritableAttributes, which holds only what the user's editor would let them write.
     class ContentWriter
       include DataCycleCore::Mcp::BadRequest
 
@@ -53,6 +52,8 @@ module DataCycleCore
         @ability.authorize!(:create, template)
 
         applied, ignored = partition_attributes(data, template)
+        applied, embedded_ignored = DataCycleCore::Mcp::WritableEmbedded.new(user: @current_user, creating: true).partition(applied, template)
+        ignored += embedded_ignored
         no_writable_attribute!(template, ignored) if applied.blank?
 
         # Writing AND evaluating in the write language -- see #with_write_locale.
@@ -71,11 +72,11 @@ module DataCycleCore
       # A partial update: only the given attributes are written, all others stay unchanged. A locale
       # not yet present is created as a further translation.
       def update(id:, data:)
-        content = DataCycleCore::Thing.find(id)
-        @ability.authorize!(:update, content)
-        bad_request!('id', "content '#{id}' is embedded and can only be written through its parent content", 'embedded_content') if content.embedded?
+        content = updatable_content!(id)
 
         applied, ignored = partition_attributes(data, content)
+        applied, embedded_ignored = DataCycleCore::Mcp::WritableEmbedded.new(user: @current_user, creating: false).partition(applied, content)
+        ignored += embedded_ignored
         no_writable_attribute!(content, ignored) if applied.blank?
 
         # Writing AND evaluating in the write language -- see #with_write_locale. Here it is the only
@@ -89,6 +90,16 @@ module DataCycleCore
 
           result(content.reload, applied:, ignored:, created: false)
         end
+      end
+
+      # The content #update writes: found by id, authorized for :update and not embedded. Also what
+      # list_writable_attributes lists for an id, so that list is the one #update slices against.
+      def updatable_content!(id)
+        content = DataCycleCore::Thing.find(id)
+        @ability.authorize!(:update, content)
+        bad_request!('id', "content '#{id}' is embedded and can only be written through its parent content", 'embedded_content') if content.embedded?
+
+        content
       end
 
       private
@@ -109,12 +120,11 @@ module DataCycleCore
         I18n.with_locale(@locale, &)
       end
 
-      # Built once per writer: #names and the API names behind it cost one query each but are needed
-      # both when slicing and when building the response. A writer serves exactly one tool call and
-      # therefore exactly one template -- the content passed changes (the template thing on create,
-      # the created record afterwards), the template behind it does not.
+      # Built once per writer, against the content #partition_attributes slices for -- the template
+      # thing on create. #result reuses it after the write only for the API names, which depend on
+      # the template alone.
       def writable_attributes(content)
-        @writable_attributes ||= DataCycleCore::Mcp::WritableAttributes.new(content)
+        @writable_attributes ||= DataCycleCore::Mcp::WritableAttributes.new(content, user: @current_user)
       end
 
       def partition_attributes(data, content)
@@ -144,6 +154,7 @@ module DataCycleCore
           # The title in the WRITTEN language -- #with_write_locale ensures the default locale's
           # title does not stand here and confirm an added en update with the de title.
           title: content.title,
+          backend_url: DataCycleCore::Mcp.backend_url(content),
           created:,
           applied_attributes: applied.keys.sort,
           # What set_data_hash actually CHANGED. applied_attributes names the attributes that were
@@ -167,17 +178,25 @@ module DataCycleCore
       # The "data was empty" case lands here too: an empty hash is schema-conformant (data is
       # deliberately open, see Tools::CreateContent), and without a branch of its own the message
       # would read "(ignored: )" -- an error message that does not name the error.
+      #
+      # An update names the content and sends the client to that content's list: an imported content
+      # can allow far fewer attributes than its template, whose list would name the refused ones again.
       def no_writable_attribute!(content, ignored)
         corrections = writable_attributes(content).suggestions_for(ignored)
+        target, discovery = if content.persisted?
+                              ["content '#{content.id}'", "list_writable_attributes with id '#{content.id}'"]
+                            else
+                              ["template '#{content.template_name}'", 'list_writable_attributes']
+                            end
         detail = [
           if ignored.blank?
-            "no attributes given for template '#{content.template_name}' -- 'data' must be a flat hash of attribute names and values"
+            "no attributes given for #{target} -- 'data' must be a flat hash of attribute names and values"
           else
-            "none of the given attributes is writable for template '#{content.template_name}' (ignored: #{ignored.join(', ')})"
+            "none of the given attributes is writable for #{target} (ignored: #{ignored.join(', ')})"
           end
         ]
         detail << "use the internal attribute names instead of the api names: #{corrections.map { |api_name, name| "#{api_name} -> #{name}" }.join(', ')}" if corrections.present?
-        detail << 'call list_writable_attributes for the writable attribute names'
+        detail << "call #{discovery} for the writable attribute names"
 
         bad_request!('data', detail.join(' -- '), 'no_writable_attribute')
       end

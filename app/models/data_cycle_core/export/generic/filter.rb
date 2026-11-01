@@ -39,12 +39,12 @@ module DataCycleCore
         #
         # webhook_filter_checked_for names the receiver a caller has already narrowed a whole set to
         # by these same endpoints - DataCycleCore::Export::RelatedWebhooks#call is the one that does,
-        # in a single query for its fan-out - so the two queries below would ask its question again,
-        # once per content. Here and not around DataCycleCore::Webhook::Base.execute's #allowed?:
+        # once for its whole fan-out - so the two queries below would ask its question again, once
+        # per content. Here and not around DataCycleCore::Webhook::Base.execute's #allowed?:
         # that call runs the receiver's export strategy, which may gate on more than the configured
         # filter (Datacycle::Connector::OutdooractiveV2::Export::Functions.filter wants an owner or a
         # category on top of it), and only this branch is what the caller answered.
-        def self.filter_endpoints(data:, external_system:, method_name:)
+        def self.filter_endpoints(data:, external_system:, method_name:) # rubocop:disable Naming/PredicateMethod
           return false if data.try(:embedded?)
 
           checked_for = data.try(:webhook_filter_checked_for)
@@ -54,7 +54,14 @@ module DataCycleCore
 
           return false if endpoints.blank?
 
-          endpoints.any? { |endpoint| endpoint_things(endpoint).exists?(id: data.id) }
+          endpoints_contain?(endpoints, data.id)
+        end
+
+        # @param endpoints [Enumerable<DataCycleCore::StoredFilter>]
+        # @param id [String] the content asked about
+        # @return [Boolean] whether any of the endpoints contains it
+        def self.endpoints_contain?(endpoints, id)
+          endpoints.any? { |endpoint| endpoint_things(endpoint).exists?(id:) }
         end
 
         # The ids as configured, before by_id_or_slug drops the ones that resolve to nothing: the

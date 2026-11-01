@@ -2,6 +2,19 @@
   .card {
     width: 100%;
     margin: 0;
+
+    &.deactivated {
+      border-color: var(--very-light-gray);
+
+      .card-divider {
+        border-color: var(--very-light-gray);
+        background-color: var(--very-light-gray);
+
+        h5 {
+          text-decoration: line-through;
+        }
+      }
+    }
   }
 
   .grid-parent {
@@ -171,19 +184,6 @@
 
 .accordion.card.import-module {
   transition: border-color 0.3s, box-shadow 0.3s;
-
-  &.deactivated {
-    border-color: var(--very-light-gray);
-
-    .card-divider {
-      border-color: var(--very-light-gray);
-      background-color: var(--very-light-gray);
-
-      h5 {
-        text-decoration: line-through;
-      }
-    }
-  }
 
   &:has(.header .import-data-timestamps > li.running) {
     border-color: var(--primary-color);
@@ -676,6 +676,21 @@ table.import-steps {
         }
       }
     }
+  }
+}
+
+// Tooltip icons sit outside the table and therefore need their own status colour.
+.step-duration-icon {
+  &.finished {
+    color: var(--success-color-hover);
+  }
+
+  &.error {
+    color: var(--alert-color-hover);
+  }
+
+  &.running {
+    color: var(--primary-color-hover);
   }
 }
 

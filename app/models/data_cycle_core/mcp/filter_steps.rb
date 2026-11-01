@@ -117,7 +117,7 @@ module DataCycleCore
       def place_step
         return if @place_scope.nil?
 
-        ['place', @place_scope.anchor.internal_name, ->(s) { @place_scope.apply(s) }]
+        ['place', @place_scope.name, ->(s) { @place_scope.apply(s) }]
       end
 
       def near_step

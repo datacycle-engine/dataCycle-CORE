@@ -3,7 +3,8 @@
 module DataCycleCore
   module ConceptSchemeExtensions
     # What a scheme change owes the contents its concepts classify - the api cache, the search index
-    # and the webhooks - plus the CCC rewrite a hidden_mappings flip forces.
+    # and the webhooks - plus the CCC rewrite a hidden_mappings flip forces, and what a set-based
+    # write of its concepts owes in place of their model callbacks.
     module CacheInvalidation
       extend ActiveSupport::Concern
 
@@ -29,7 +30,46 @@ module DataCycleCore
         after_destroy :clean_stored_filters
       end
 
+      # Bulk sibling of Concept's after_update callbacks and of Concept#move_to_scheme for the concepts
+      # a set-based write changed or moved (BulkImport#import_external_concepts), e.g. an OSM import
+      # renaming hundreds of units at once: one fan-out over the union of the contents they reach,
+      # where a callback per concept would walk a renamed country's contents again for every renamed
+      # region below it. A changed description or uri gets the re-export and recompute of a rename as well.
+      #
+      # The search index holds the names of only the concepts a content carries directly or through a
+      # mapping (UpdateSearch#parse_search_data), so a rename reindexes those contents alone, while a
+      # move changes the ancestors stored for every content below the moved concept.
+      #
+      # A rename rewrites no collected_concept_contents row and a move only `broader` ones, which
+      # invalidate_things_trigger passes over, so the fan-out job invalidates the cache, also for a
+      # scheme that sends no webhooks.
+      #
+      # @param changed [Array<String>] concepts whose name, description or uri the write changed
+      # @param renamed [Array<String>] those of them whose name changed
+      # @param moved [Array<String>] concepts the write put under another parent or into this scheme
+      # @return [void]
+      def concepts_changed(changed:, renamed:, moved:)
+        reached = changed | moved
+        return if reached.empty?
+
+        receivers = trigger_webhooks? ? nil : [] # an empty list re-exports to none and only invalidates
+        thing_ids = DataCycleCore::Thing.with_concept_ids(reached).order(:id).ids
+        enqueue_in_batches('execute_things_webhooks_destroy', thing_ids, receivers)
+        enqueue_in_batches('update_things_computed_properties', thing_ids) if DataCycleCore::ThingTemplate.classification_change_computed_properties_for(name).present?
+
+        reindexed = DataCycleCore::CollectedConceptContent.without_broader.where(concept_id: renamed)
+          .or(DataCycleCore::CollectedConceptContent.without_hidden.where(concept_id: moved))
+        enqueue_in_batches('update_things_search', DataCycleCore::Thing.where(id: reindexed.select(:thing_id)).order(:id).ids)
+      end
+
       private
+
+      # "<scheme id>:<batch index>" tells the batches apart, and changed_tree_label reads the scheme from it
+      def enqueue_in_batches(method_name, thing_ids, *receivers)
+        thing_ids.each_slice(CCC_REFRESH_BATCH_SIZE).with_index do |batch, index|
+          DataCycleCore::CacheInvalidationDestroyJob.perform_later(self.class.name, "#{id}:#{index}", method_name, batch, *receivers)
+        end
+      end
 
       def trigger_things_cache_invalidation?
         cached_attributes_changed?

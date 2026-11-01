@@ -15,24 +15,42 @@ module DataCycleCore
       module ClassifiableSchemes
         extend ActiveSupport::Concern
 
-        # visibility context a project marks a concept scheme with to offer it for classification.
-        # ConceptScheme owns the vocabulary: this is its :content_tools group, whose sole member the
-        # context is.
-        CLASSIFIABLE_VISIBILITY = DataCycleCore::ConceptScheme::VISIBILITY_GROUPS[:content_tools].first
+        # The visibility context each pixie reads, i.e. the checkbox a project ticks on a concept
+        # scheme to offer it there (#47879). ConceptScheme owns the vocabulary: these are the members
+        # of its :content_tools group. The classificationPixie keeps the context it had before the
+        # annotationPixie got its own, because the backend feature it belongs to is named after it.
+        PIXIE_VISIBILITIES = {
+          'classification_pixie' => 'content_classifier',
+          'annotation_pixie' => 'annotation_pixie'
+        }.freeze
+        # the pixie a caller that names none answers for -- the content_classifier gem's endpoints
+        # served the classificationPixie alone before the annotationPixie existed
+        DEFAULT_PIXIE = 'classification_pixie'
         # the shared attribute a scheme without a dedicated one is classified through
         UNIVERSAL_PROPERTY_NAME = 'universal_classifications'
 
-        # Memoized per user for the life of this instance: one request asks it once per pixie button
-        # and once more for the block that renders them, and the answer depends on nothing else.
+        # Memoized per user and pixie for the life of this instance: one request asks it once per
+        # pixie button and once more for the block that renders them, and the answer depends on
+        # nothing else.
+        #
+        # The pixie's own feature has to be allowed on this content as well, e.g. the annotationPixie
+        # only on images: the name can arrive as a request parameter of the classifier's shared
+        # /things/:id/classify, and naming the annotationPixie on an Artikel must not unlock the
+        # schemes ticked for it there.
         #
         # @param user [DataCycleCore::User, nil]
+        # @param pixie [String, nil] a key of PIXIE_VISIBILITIES, nil for DEFAULT_PIXIE; any other
+        #   name is offered nothing
         # @return [Array<Hash>] { 'concept_scheme_name', 'property_key', 'concept_scheme_id' } for
         #   each scheme the user may classify this content on, in scheme name order
-        def allowed_properties_for_user(user)
-          return [] if user.blank?
+        def allowed_properties_for_user(user, pixie: nil)
+          pixie = (pixie || DEFAULT_PIXIE).to_s
+          visibility = PIXIE_VISIBILITIES[pixie]
+          return [] if user.blank? || visibility.nil?
 
           @allowed_properties_for_user ||= {}
-          @allowed_properties_for_user[user.id] ||= resolve_allowed_properties_for_user(user)
+          @allowed_properties_for_user[[pixie, user.id]] ||=
+            DataCycleCore::Feature[pixie]&.allowed?(self) ? resolve_allowed_properties_for_user(user, visibility) : []
         end
 
         # The attribute one scheme is classified through: the scheme's own, an overlay of it the user
@@ -71,12 +89,12 @@ module DataCycleCore
 
         private
 
-        def resolve_allowed_properties_for_user(user)
+        def resolve_allowed_properties_for_user(user, visibility)
           # hoisted: #classification_properties is #property_selector, which rebuilds a filtered copy
           # of every property definition on each call and does not depend on the scheme
           properties = classification_properties
 
-          DataCycleCore::ConceptScheme.visible(CLASSIFIABLE_VISIBILITY).order(:name).filter_map do |scheme|
+          DataCycleCore::ConceptScheme.visible(visibility).order(:name).filter_map do |scheme|
             scheme_properties = properties.select do |_key, definition|
               definition.is_a?(::Hash) && (definition['tree_label'].to_s == scheme.name || definition['universal'])
             end

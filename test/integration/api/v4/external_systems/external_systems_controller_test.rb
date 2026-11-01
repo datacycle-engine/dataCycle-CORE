@@ -19,6 +19,22 @@ module DataCycleCore
             sign_in(@current_user)
           end
 
+          # yields a JSON-LD push whose create only records the locale it writes in
+          def stub_json_ld_push
+            external_system = DataCycleCore::ExternalSystem.find_or_create_by!(identifier: 'cov-json-ld-push') do |es|
+              es.name = 'Cov JSON-LD Push'
+              es.config = { 'api_strategy' => 'DataCycleCore::Generic::DataCycleApiV4::Webhook' }
+            end
+            strategy = DataCycleCore::Generic::DataCycleApiV4::Webhook.new(external_system, nil, nil, nil)
+            written_in = []
+            strategy.define_singleton_method(:create) do |_data, _external_system, _current_user|
+              written_in << I18n.locale
+              { success: true }
+            end
+
+            DataCycleCore::Generic::DataCycleApiV4::Webhook.stub(:new, strategy) { yield external_system, written_in }
+          end
+
           test 'timeseries endpoint with attribute does not forward attacker-supplied keys' do
             payload = { 'data' => [['2026-04-30T12:00:00Z', 42]], 'admin' => { 'evil' => '1' } }
             mock_method = Minitest::Mock.new
@@ -122,6 +138,21 @@ module DataCycleCore
             assert_equal 'endpoint not active', response.parsed_body['error']
           end
 
+          # a deactivated system may not push contents in, and the pusher gets a 409, not a 500 (#52097)
+          test 'create refuses a push from a deactivated external system with conflict' do
+            es = DataCycleCore::ExternalSystem.create!(
+              name: 'Cov Deactivated Push',
+              identifier: 'cov-deactivated-push',
+              deactivated: true,
+              config: { 'api_strategy' => 'DataCycleCore::Generic::Common::Webhook' }
+            )
+
+            post api_v4_path(external_source_id: es.id), params: { '@graph' => [{ 'name' => 'x' }] }, as: :json
+
+            assert_response :conflict
+            assert_includes response.parsed_body.dig('errors', 0, 'detail'), 'Cov Deactivated Push'
+          end
+
           test 'demote returns endpoint not active when the external system has no api strategy' do
             es = DataCycleCore::ExternalSystem.create!(name: 'Cov No Strategy Demote', identifier: 'cov-no-strategy-demote', config: {})
 
@@ -137,6 +168,77 @@ module DataCycleCore
                  params: { '@context' => { '@language' => 'xx' }, '@graph' => [{ 'name' => 'x' }] }, as: :json
 
             assert_response :bad_request
+          end
+
+          test 'content request rejects a language the JSON-LD push would not write' do
+            stub_json_ld_push do |external_system, written_in|
+              [
+                ['?language=en', {}, '?language=en'],
+                ['?locale=en', {}, '?locale=en'],
+                ['', { '@language' => 'en' }, '@language=en']
+              ].each do |query, item, named|
+                post "#{api_v4_path(external_source_id: external_system.id)}#{query}", params: { '@graph' => [item.merge('name' => 'x')] }, as: :json
+
+                assert_response :bad_request
+                assert_equal "Set the language to write via @context.@language. This request would write 'de' and does not read #{named}.", response.parsed_body['error']
+              end
+
+              assert_empty written_in
+            end
+          end
+
+          test 'content request tells a delete or demote that it applies to all languages' do
+            stub_json_ld_push do |external_system|
+              delete "#{api_v4_external_sources_delete_path(external_source_id: external_system.id)}?language=en", params: { '@graph' => [{ '@id' => 'x' }] }, as: :json
+
+              assert_response :bad_request
+              assert_equal 'A delete applies to the content in all languages and does not read ?language=en.', response.parsed_body['error']
+
+              patch "#{api_v4_demote_path(external_source_id: external_system.id)}?language=en", params: { '@graph' => [{ 'ids' => ['x'] }] }, as: :json
+
+              assert_response :bad_request
+              assert_equal 'A demote applies to the content in all languages and does not read ?language=en.', response.parsed_body['error']
+            end
+          end
+
+          test 'content request accepts a language that matches the one it writes' do
+            stub_json_ld_push do |external_system, written_in|
+              post "#{api_v4_path(external_source_id: external_system.id)}?language=de", params: { '@graph' => [{ 'name' => 'x' }] }, as: :json
+
+              assert_response :success
+
+              post "#{api_v4_path(external_source_id: external_system.id)}?language=en",
+                   params: { '@context' => { '@language' => 'en' }, '@graph' => [{ '@language' => 'en', 'name' => 'x' }] }, as: :json
+
+              assert_response :success
+              assert_equal [:de, :en], written_in
+            end
+          end
+
+          test 'content request reads @context.@language from the array the API renders' do
+            stub_json_ld_push do |external_system, written_in|
+              post api_v4_path(external_source_id: external_system.id),
+                   params: { '@context' => ['https://schema.org/', { '@language' => 'en' }], '@graph' => [{ 'name' => 'x' }] }, as: :json
+
+              assert_response :success
+
+              post api_v4_path(external_source_id: external_system.id), params: { '@context' => 'https://schema.org/', '@graph' => [{ 'name' => 'x' }] }, as: :json
+
+              assert_response :success
+              assert_equal [:en, :de], written_in
+            end
+          end
+
+          test 'content request leaves the language parameters of other strategies alone' do
+            es = DataCycleCore::ExternalSystem.find_by(identifier: 'test-system-1') # configured with DataCycleCore::Generic::ExternalLink::Webhook
+            strategy = DataCycleCore::Generic::ExternalLink::Webhook.new(es, nil, nil, nil)
+            strategy.define_singleton_method(:update) { |_data, _external_system| { update: 'x' } }
+
+            DataCycleCore::Generic::ExternalLink::Webhook.stub(:new, strategy) do
+              patch "#{api_v4_external_sources_update_path(external_source_id: es.id)}?locale=en", params: { '@graph' => [{ 'name' => 'x' }] }, as: :json
+            end
+
+            assert_response :success
           end
 
           # ---- feratel-only endpoints reject non-feratel / invalid input ----

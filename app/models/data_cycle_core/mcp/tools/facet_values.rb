@@ -11,11 +11,13 @@ module DataCycleCore
           {
             type: 'object',
             properties: {
-              classification_tree_label_id: openapi_property('getEndpointFacets', 'classification_tree_label_id', locale:),
+              # The OpenAPI text describes the REST route's parameter; a tool takes the id list_facets names.
+              classification_tree_label_id: openapi_property('getEndpointFacets', 'classification_tree_label_id', locale:).merge(description: argument_description('classification_tree_label_id', locale:)),
               # min_count_with_subtree/min_count_without_subtree: MCP's own filter knobs, with no
               # OpenAPI parameter counterpart -- hence by hand here rather than via openapi_property.
               min_count_with_subtree: { type: 'integer', description: argument_description('min_count_with_subtree', locale:) },
-              min_count_without_subtree: { type: 'integer', description: argument_description('min_count_without_subtree', locale:) }
+              min_count_without_subtree: { type: 'integer', description: argument_description('min_count_without_subtree', locale:) },
+              limit: { type: 'integer', minimum: 1, default: 100, description: argument_description('limit', locale:) }
             },
             required: ['classification_tree_label_id']
           }
@@ -26,29 +28,38 @@ module DataCycleCore
         # are seeded in full (>15,000 concepts), of which an endpoint occupies only a fraction. With
         # a default of 0 the answer was an unusable full-dump list in which the few productive
         # regions drowned -- clients then resorted to the full-text search.
+        #
+        # Capped at limit even so: instance-wide that tree still holds 2,631 concepts with contents,
+        # an answer of 775 kB.
         def call(arguments:, context:)
           concept_scheme_id = arguments[:classification_tree_label_id]
 
-          concepts = DataCycleCore::Concept.thing_counts_for_tree(
+          matching = DataCycleCore::Concept.thing_counts_for_tree(
             concept_scheme_id:,
             query: context[:base_query].query,
             min_count_with_subtree: (arguments[:min_count_with_subtree] || 1).to_i,
             min_count_without_subtree: (arguments[:min_count_without_subtree] || 0).to_i
           ).to_a
+          concepts = most_populated(matching, limit_from(arguments))
+          truncated = concepts.size < matching.size
+
+          add_warning(DataCycleCore::Mcp::Translations.t('warnings.truncated_facet_values', returned: concepts.size, total: matching.size)) if truncated
 
           parent_ids = parent_ids_for(concepts)
           ids_with_children = ids_with_children_for(concepts)
 
           {
             # The tree definition is repeated here although list_facets already supplies it:
-            # facet_values is also called directly (with an id from browse_concept_schemes or from
-            # an earlier step), and without the definition the value list is read without the
-            # context that makes it interpretable.
+            # facet_values is also called directly (with an id from an earlier step), and without
+            # the definition the value list is read without the context that makes it
+            # interpretable.
             **scheme_description(concept_scheme_id, context),
+            value_count: matching.size,
+            values_truncated: truncated,
             values: concepts.map do |c|
               {
                 id: c.id,
-                name: c.name,
+                name: DataCycleCore::Mcp::Translations.concept_name(c),
                 parent_id: parent_ids[c.id],
                 is_leaf: ids_with_children.exclude?(c.id),
                 thing_count_with_subtree: c.thing_count_with_subtree,
@@ -59,6 +70,18 @@ module DataCycleCore
         end
 
         private
+
+        # The limit concepts with the most contents, in tree order. A concept counts at least the
+        # contents of each child (thing_count_with_subtree), and a tie goes to the one first in tree
+        # order, so every kept concept keeps its ancestors and the cut list still reads as a tree.
+        def most_populated(concepts, limit)
+          return concepts if concepts.size <= limit
+
+          concepts.each_with_index
+            .min_by(limit) { |concept, index| [-concept.thing_count_with_subtree, index] }
+            .sort_by(&:last)
+            .map(&:first)
+        end
 
         # Name, metrics and curated definition of the tree -- splatted into the response, so that an
         # unknown id (or a tree without a definition) does not carry the fields at all rather than

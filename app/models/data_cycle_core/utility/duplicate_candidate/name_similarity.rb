@@ -20,13 +20,14 @@ module DataCycleCore
           def duplicates(content:, **)
             return if content.name.blank?
 
-            ActiveRecord::Base.transaction do
-              ActiveRecord::Base.connection.exec_query('SET LOCAL pg_trgm.similarity_threshold = 0.8;')
-
-              same_locale_scope(content)
-                .where("(thing_translations.content ->> 'name') % ?", content.name)
-                .pluck(:id, Arel.sql("similarity(thing_translations.content ->> 'name', #{ActiveRecord::Base.connection.quote(content.name)}) AS similarity"))
-                .map { |t| { thing_duplicate_id: t[0], method: identifier, score: (t[1].to_f * 100).to_i } }
+            # Base's default threshold, deliberately not `parameters.name_min_score`: this rule
+            # predates that key and DataMetricHamming already owns it on templates running both.
+            #
+            # `to_i` where NameSimilarityAndClassification rounds: this rule has no cap, so an
+            # exact name reaches 100 and is merged by `merge_duplicates[100,...]`. Truncating is the
+            # direction that cannot turn a 99.6 into one of those.
+            similar_name_rows(content).map do |id, _name, similarity|
+              { thing_duplicate_id: id, method: identifier, score: (similarity.to_f * 100).to_i }
             end
           end
         end

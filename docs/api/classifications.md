@@ -22,7 +22,7 @@ _/api/v4/concept_schemes_
 }
 ```
 
-Die gelieferten Daten enthalten neben dem Namen (`skos:prefLabel`) und einige Meta-Daten (z.B. Erstellungs- und Änderungsdatum) auch einen Link, um die zu diesem Klassifizierungsbaum gehörigen Klassifizierungen abzufragen (`dc:hasConcept`).
+Die gelieferten Daten enthalten neben dem Namen (`skos:prefLabel`) und einige Meta-Daten (z.B. Erstellungs- und Änderungsdatum) auch einen Link, um die zu diesem Klassifizierungsbaum gehörigen Klassifizierungen abzufragen (`dc:hasConcept`). Hat die Instanz einen Klassifizierungsbaum beschrieben, steht die Beschreibung in `dct:description`.
 
 ```json
 {
@@ -31,6 +31,7 @@ Die gelieferten Daten enthalten neben dem Namen (`skos:prefLabel`) und einige Me
       "@id": "c876e99d-81d4-435f-a7f4-a4f2f62c9db3",
       "@type": "skos:ConceptScheme",
       "skos:prefLabel": "Inhaltstypen",
+      "dct:description": "<p>Die Art eines Inhalts, z.B. Artikel, Bild oder Veranstaltung.</p>",
       "dc:hasConcept": "/api/v4/concept_schemes/c876e99d-81d4-435f-a7f4-a4f2f62c9db3/concepts",
       "dct:created": "2020-05-30T19:22:00",
       "dct:modified": "2020-08-02T12:35:00"

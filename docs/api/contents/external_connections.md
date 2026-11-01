@@ -65,6 +65,8 @@ JSON-Body:
 
 Wandelt das primäre externe System des Inhaltes in eine Verknüpfung vom Typ `duplicate` um. Danach hat der Inhalt kein Primärsystem mehr, der externe Schlüssel bleibt erhalten.
 
+Hat das Template eine Datei-Property (Bild, Video, Audio, PDF) und der Inhalt noch keine eigene Datei, wird die Datei hinter `contentUrl` vorher heruntergeladen und beim Inhalt hinterlegt: `contentUrl` zeigt danach auf diese Kopie, `url` wird geleert. Schlägt der Download fehl, antwortet der Endpunkt mit `422` und der Inhalt behält sein Primärsystem.
+
 #### HTTP-PATCH:
 
 ```url

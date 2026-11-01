@@ -66,24 +66,26 @@ class DbHelper
     end
 
     # VACUUM and REINDEX CONCURRENTLY cannot run inside a transaction, so the `SET LOCAL
-    # statement_timeout = 0` used everywhere else is unavailable and the session value has to be
-    # put back by hand. RESET would restore postgresql.conf's value (0, no timeout at all), not
-    # the `statement_timeout: 1min` that database.yml applies through `variables:` on connect.
-    def without_statement_timeout
-      connection = ActiveRecord::Base.connection
-      previous = connection.select_value('SHOW statement_timeout')
-      connection.exec_query('SET statement_timeout = 0;')
-
-      yield connection
-    ensure
-      # nil when the connection or the SHOW above failed, and restoring would mask that error
-      connection.exec_query("SET statement_timeout = #{connection.quote(previous)};") if previous
+    # statement_timeout = 0` used everywhere else is unavailable.
+    def without_statement_timeout(&)
+      DataCycleCore::Common::SessionSettings.with(ActiveRecord::Base.connection, statement_timeout: 0, &)
     end
 
-    def with_config
-      config = Rails.application.config.database_configuration[Rails.env]
+    # The url names no password: libpq reads it from PGPASSWORD (see run_pg_command) instead, the
+    # way ActiveRecord::Tasks::PostgreSQLDatabaseTasks#psql_env hands it to pg_dump, because the
+    # tasks echo each command line they run - db:dump's into every deploy job log - and `ps` lists
+    # those lines to every user on the host while the commands run.
+    def connection_url
+      host, port, db, user = database_config.values_at('host', 'port', 'database', 'username')
 
-      yield config.values_at('host', 'port', 'database', 'username', 'password')
+      "postgresql://#{user}@#{host}:#{port}/#{db}"
+    end
+
+    # Kernel#system rather than Rake's sh, which prints an env hash along with the command -
+    # PGPASSWORD included.
+    def run_pg_command(cmd, exception: false)
+      puts cmd # rubocop:disable Rails/Output
+      system({ 'PGPASSWORD' => database_config['password'].to_s }, cmd, exception:)
     end
 
     def status_relation(data, data_class, linked_class)
@@ -92,6 +94,10 @@ class DbHelper
       else
         puts "[OK]    checked references, #{data_class} -> #{linked_class}" # rubocop:disable Rails/Output
       end
+    end
+
+    def database_config
+      Rails.application.config.database_configuration[Rails.env]
     end
   end
 end

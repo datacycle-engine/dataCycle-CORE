@@ -2,6 +2,8 @@
 
 module DataCycleCore
   class DataLinksController < ApplicationController
+    include DataCycleCore::AssetFileSending
+
     load_and_authorize_resource except: [:show, :get_text_file, :download, :render_update_form, :unlock] # from cancancan (authorize)
 
     def show
@@ -9,7 +11,9 @@ module DataCycleCore
 
       raise CanCan::AccessDenied unless @data_link.try(:is_valid?)
 
-      sign_in(@data_link.receiver, store: !@data_link.downloadable?) if !signed_in? && @data_link.logs_in_receiver?
+      # oewein's prepended show sends download links to its website without a sign-in, which
+      # routes.rb's authenticate block or a before_action would demand before that show runs.
+      authenticate_user!
       @data_link.update_column(:seen_at, Time.zone.now)
 
       if @data_link.writable? && @data_link.item.is_a?(DataCycleCore::Thing)
@@ -45,8 +49,8 @@ module DataCycleCore
 
       @receiver.save! if @receiver.new_record?
       @data_link.receiver = @receiver
-      @data_link.save!
       update_receiver_locale
+      @data_link.save!
 
       DataLinkMailer.mail_link(@data_link, data_link_url(@data_link, url_split_params)).deliver_later if send_email_params[:send] == '1'
 
@@ -89,7 +93,7 @@ module DataCycleCore
     def get_text_file
       @data_link = DataCycleCore::DataLink.find_by(id: params[:id])
 
-      raise CanCan::AccessDenied unless @data_link.try(:is_valid?)
+      raise CanCan::AccessDenied unless @data_link.try(:is_valid?) && @data_link.receiver == current_user
       raise ActiveRecord::RecordNotFound if @data_link.text_file.blank?
 
       file_name = (@data_link.text_file.name.presence || DataCycleCore::DataLink.human_attribute_name('text_file', locale: helpers.active_ui_locale)).underscore_blanks
@@ -97,10 +101,7 @@ module DataCycleCore
 
       path_to_file = @data_link.text_file.file.service.path_for(@data_link.text_file.file.key)
 
-      send_file path_to_file,
-                type: @data_link.text_file.content_type,
-                disposition: :inline,
-                filename: "#{file_name}.#{extension}"
+      send_asset_file path_to_file, type: @data_link.text_file.content_type, filename: "#{file_name}.#{extension}"
     end
 
     def render_update_form

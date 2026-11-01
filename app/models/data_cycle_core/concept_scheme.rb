@@ -6,6 +6,7 @@ module DataCycleCore
     # delete_concept_schemes_to_histories_trigger.
     class History < ApplicationRecord
       include ConceptSchemeExtensions::Queryable
+      include ConceptSchemeExtensions::Presentable
 
       belongs_to :external_system, optional: true
 
@@ -15,7 +16,9 @@ module DataCycleCore
     end
 
     include ConceptSchemeExtensions::Queryable
+    include ConceptSchemeExtensions::Presentable
     include ConceptSchemeExtensions::BulkImport
+    include ConceptSchemeExtensions::BulkImportByPath
     include ConceptSchemeExtensions::CsvExport
     include ConceptSchemeExtensions::CacheInvalidation
 
@@ -25,7 +28,7 @@ module DataCycleCore
       dashboard_filters: ['filter'],
       interfaces: ['api', 'xml'],
       classification_administration: ['classification_overview', 'classification_administration'],
-      content_tools: ['content_classifier']
+      content_tools: ['content_classifier', 'annotation_pixie']
     }.freeze
 
     validates :name, presence: true

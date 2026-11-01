@@ -47,7 +47,7 @@ module DataCycleCore
             original_value = content.try(args[:key])
             return original_value if original_value.present? && original_value != DataCycleCore::Feature::VideoTranscoding.placeholder
 
-            asset = args[:computed_parameters]&.first || args[:content].try(:asset)
+            asset = args[:computed_parameters]&.values&.first || args[:content].try(:asset)
             return if asset.blank?
 
             DataCycleCore::VideoTranscodingJob.perform_later(content.id, args[:key])

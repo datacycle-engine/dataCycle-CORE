@@ -12,6 +12,9 @@ default: &default
   variables:
     statement_timeout: 1min
     idle_in_transaction_session_timeout: 5min
+    # pgvector >= 0.8: an HNSW scan continues past its candidate list (hnsw.ef_search, 40), so a
+    # similarity query can answer up to its 1,000 nearest instead of at most 40 (#49844)
+    hnsw.iterative_scan: relaxed_order
 
 development:
   <<: *default

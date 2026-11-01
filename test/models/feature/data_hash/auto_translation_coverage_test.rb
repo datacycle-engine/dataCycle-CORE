@@ -7,9 +7,10 @@ module DataCycleCore
     module DataHash
       # Coverage for the AutoTranslation data-hash feature (mixed into Thing).
       # The Übersetzung template, the Inhaltstypen/Übersetzungstyp/Externe
-      # Informationstypen trees and the AutoTranslation + Translate features are
-      # all present/enabled in the test setup; only the Translate endpoint is
-      # stubbed so no external translation service is called.
+      # Informationstypen trees and the AutoTranslation feature are all
+      # present/enabled in the test setup. Translate comes from
+      # datacycle-feature-translate, which the dummy app does not load, so
+      # #with_translate_feature stands in for it and no translation service is called.
       class AutoTranslationCoverageTest < DataCycleCore::TestCases::ActiveSupportTestCase
         before(:all) do
           @description_type = DataCycleCore::Concept
@@ -40,6 +41,13 @@ module DataCycleCore
           }.new
         end
 
+        def with_translate_feature(&)
+          translate = Struct.new(:endpoint, :allowed_target_languages).new(endpoint_double, ['de', 'en'])
+          lookup = DataCycleCore::Feature.method(:[])
+
+          DataCycleCore::Feature.stub(:[], ->(key) { key.to_s.classify == 'Translate' ? translate : lookup.call(key) }, &)
+        end
+
         test 'create_update_translations returns an error when there is nothing to translate' do
           assert_equal({ 'error' => 'Nothing to translate' }, create_poi('AT no-info POI').create_update_translations)
         end
@@ -48,19 +56,25 @@ module DataCycleCore
           assert_equal({ 'error' => 'Nothing to translate' }, create_poi('AT no-trans POI').create_update_auto_translations('de'))
         end
 
+        test 'create_update_auto_translations returns an error without the translate feature' do
+          poi = create_poi('AT no-feature POI')
+          create_translation(about: poi, name: 'Quelle', description: 'Quelltext')
+          poi.reload
+
+          assert_equal({ 'error' => 'Translate feature not installed!' }, poi.create_update_auto_translations('de'))
+        end
+
         test 'create_update_auto_translations translates, then skips already-automatic translations' do
           poi = create_poi('AT auto POI')
           create_translation(about: poi, name: 'Quelle', description: 'Quelltext')
           poi.reload
 
           first = second = nil
-          DataCycleCore::Feature::Translate.stub(:endpoint, endpoint_double) do
-            DataCycleCore::Feature::Translate.stub(:allowed_target_languages, ['de', 'en']) do
-              first = poi.create_update_auto_translations('de')
-              # second pass: the :en translation is now 'automatic' and not newer,
-              # so it hits the translation_type/modified guard instead of re-translating
-              second = poi.create_update_auto_translations('de')
-            end
+          with_translate_feature do
+            first = poi.create_update_auto_translations('de')
+            # second pass: the :en translation is now 'automatic' and not newer,
+            # so it hits the translation_type/modified guard instead of re-translating
+            second = poi.create_update_auto_translations('de')
           end
 
           assert_includes(first.values.flatten, :en, "expected :en translation, got #{first.inspect}")
@@ -110,10 +124,8 @@ module DataCycleCore
           poi = create_poi('AT destroy-auto-mixed POI')
           create_translation(about: poi, name: 'Quelle', description: 'Quelltext') # de => manual
           poi.reload
-          DataCycleCore::Feature::Translate.stub(:endpoint, endpoint_double) do
-            DataCycleCore::Feature::Translate.stub(:allowed_target_languages, ['de', 'en']) do
-              poi.create_update_auto_translations('de') # adds an :en => automatic locale
-            end
+          with_translate_feature do
+            poi.create_update_auto_translations('de') # adds an :en => automatic locale
           end
           translation = poi.subject_of.where(template_name: 'Übersetzung').first
 

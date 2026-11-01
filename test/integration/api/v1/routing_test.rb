@@ -37,6 +37,39 @@ module DataCycleCore
           assert_equal 0, json_data.dig('collection', 'items').length
         end
 
+        # The jbuilder views render a list of partials item by item, not as json.array!(collection,
+        # partial:, as:): jb patches ActionView::CollectionRenderer#render_collection, which
+        # Jbuilder::CollectionRenderer inherits.
+        #
+        # Up to jb 0.8.2 the patch only touched a result rendered from a jb template. jb 0.9.0 asks
+        # every result for its rendered_templates, so jbuilder's result, a plain Array, would raise
+        # NoMethodError. An empty list never reaches the renderer, so these tests give it an item.
+        test '/api/v1/collections/:id renders its items' do
+          content = DataCycleCore::TestPreparations.create_content(template_name: 'Artikel', data_hash: { name: 'Artikel auf der Merkliste' })
+          watch_list = DataCycleCore::TestPreparations.create_watch_list(name: 'Merkliste 2')
+          watch_list.watch_list_data_hashes.create!(thing: content)
+
+          get api_v1_collection_path(watch_list)
+
+          assert_response :success
+          assert_equal [content.id], response.parsed_body.dig('collection', 'items').pluck('@id')
+        end
+
+        test '/api/v1/things/:id renders the assets of a content' do
+          asset = upload_image('test_rgb.jpeg')
+          image = DataCycleCore::TestPreparations.create_content(template_name: 'Bild', data_hash: { name: 'Bild mit Asset', asset: asset.id })
+
+          # the v1 controllers set no ActiveStorage::Current.url_options, which the disk service needs for the asset url
+          ActiveStorage::Current.stub(:url_options, { host: 'http://test.host' }) do
+            get api_v1_content_path(type: 'things', id: image.id)
+          end
+
+          assert_response :success
+          assets = response.parsed_body['assets'].to_a.map { |a| a.values_at('id', 'fileFormat') }
+
+          assert_equal [[asset.id, 'image/jpeg']], assets
+        end
+
         test '/api/v1/endpoints/:id default results' do
           post stored_filters_path, params: {
             stored_filter: {

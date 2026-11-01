@@ -33,6 +33,20 @@ module DataCycleCore
       assert_predicate timestamp_tooltip({}, 'download'), :blank?
     end
 
+    test 'timestamp rows distinguish the successful run from the latest potentially scoped run' do
+      view.extend(DataCycleCore::UiLocaleHelper)
+      timestamp = Time.zone.local(2024, 1, 15, 9, 30)
+      html = render partial: 'data_cycle_core/dash_board/import_timestamps', locals: {
+        type: 'download',
+        data: { last_download: timestamp, last_successful_download: timestamp - 1.day, last_download_status: 'finished' }
+      }
+
+      assert_select '.last-successful-download[data-dc-tooltip="Letzter erfolgreicher Lauf"]', count: 1
+      assert_select '.last-download.finished[data-dc-tooltip]', count: 1
+      assert_includes html, 'by_cred'
+      assert_includes html, 'Letzter Lauf'
+    end
+
     test 'timestamp_tooltip renders the titleized type and the timestamp' do
       html = timestamp_tooltip({ last_download: Time.zone.local(2024, 1, 15, 9, 30), last_download_status: 'finished', last_download_time: 60 }, 'download')
 

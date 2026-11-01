@@ -64,6 +64,9 @@ de:
       permission: Berechtigungen
       preview: Widget-Link
       oauth: OAuth
+      grafana_dashboards: Grafana-Dashboards
+      openwebui_chat: Chat-Oberfläche (Open WebUI)
+      n8n_workflows: Workflows (n8n)
     actions:
       index: anzeigen (Liste)
       show: anzeigen
@@ -84,6 +87,7 @@ de:
       map: anzeigen als Karte
       user_dropdown: filtern mit Hauptfilter
       user_advanced: filtern mit erweiterten Filtern
+      filter: verwenden als Filter
       sortable: sortieren
       create: erstellen
       destroy: löschen
@@ -140,6 +144,7 @@ de:
       remove_version_name: Versionsname entfernen
       show_admin_panel: Adminpanel anzeigen
       show_raw_data: Rohdaten anzeigen
+      show_similarity_score: Score ähnlicher Bilder anzeigen
       show_hidden_classifications: über ausgeblendete Mappings zugeordnete Klassifizierungen anzeigen
       switch_primary_external_system: primäres externes System ändern
       demote_primary_external_system: primäres externes System in externe Verknüpfung umwandeln
@@ -154,6 +159,7 @@ de:
       show_description: Beschreibung anzeigen
       update_description: Beschreibung bearbeiten
       authenticate_with: authentifizieren
+      work_as_owner: als Eigentümer arbeiten
     restrictions:
       additional_menu_link_by_keys: "Links: %{data}"
       advanced_filter_except_type: "nicht: %{except}"
@@ -173,6 +179,7 @@ de:
       content_by_report_generator: Feature "Report" aktiviert
       data_link_by_receiver: Benutzer der Empfänger des externen Links
       download_allowed_by_content_and_scope: "Kontext: %{scopes}"
+      object_browser_by_writable_data_links: gültige externe Bearbeitungs-Links vorhanden sind
       roles_except: "Rolle: %{roles}"
       stored_filter_by_api_users: mit Benutzer für API geteilt
       stored_filter_by_creator_and_api:
@@ -209,6 +216,7 @@ de:
       things_in_collections:
         - "Inhalte in %{collection_type}: %{collection_names_or_ids}"
       tree_label_by_visibility: "Sichtbarkeit: %{visibilities}"
+      user_groups_within_own_permissions: "Berechtigungen nur, wenn selbst über eine Benutzergruppe erhalten: %{permissions}"
       users_by_email_domain: "E-Mail Domain: %{domain}"
       users_by_email: "E-Mail Adresse: %{email}"
       users_by_role: "Rolle: %{roles}"
@@ -220,7 +228,7 @@ de:
         - "Rolle: %{roles}"
       users_by_user_group_permission:
         - "Benutzergruppe: %{group}"
-        - "Role: %{roles}"
+        - "Rolle: %{roles}"
       users_by_user_group_and_api_token:
         - "Benutzergruppe: %{group}"
         - "Rolle: %{roles}"

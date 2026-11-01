@@ -8,8 +8,8 @@ module DataCycleCore
   # generated_translation -> translate, the pixies -> content_classifier/embedding) does not have to
   # restate it.
   class DependenciesAllowedTest < DataCycleCore::TestCases::ActiveSupportTestCase
-    # A feature with a #allowed? of its own that asks for more than a content. Translate is the real
-    # one: it wants a target locale, a source locale and a user.
+    # A feature with a #allowed? of its own that asks for more than a content. datacycle-feature-translate
+    # has the real one: it wants a target locale, a source locale and a user.
     class NarrowDependency < DataCycleCore::Feature::Base
       class << self
         def feature_key = 'narrow_dependency'
@@ -80,7 +80,6 @@ module DataCycleCore
     # required would otherwise flip every feature depending on download from "checked" to "always
     # allowed" -- no error, no failing test.
     test 'how a dependency may be held is declared, not inferred' do
-      assert_equal :enabled, DataCycleCore::Feature::Translate.dependency_check
       assert_equal :allowed, DataCycleCore::Feature::Download.dependency_check
       assert_equal :allowed, DataCycleCore::Feature::AnnotationPixie.dependency_check
     end
@@ -101,8 +100,9 @@ module DataCycleCore
     #
     # Which features declare dependencies at all depends on the configuration loaded -- core's
     # defaults name auto_geocode and generated_translation, test/dummy adds idea_collection -- so
-    # what is pinned is the intersection rather than either list. Only the three pixies declare
-    # both, and this fails the day an existing feature gains the second half.
+    # what is pinned is the intersection rather than either list. Only the pixies declare both -
+    # imageFinderPixie (#47880) arrived after the fold with its dependency on the embedding
+    # feature - and this fails the day an existing feature gains the second half.
     #
     # download is in neither list: its :dependencies: sits inside :downloader:, one level below
     # what #dependencies reads, so as far as Base is concerned it declares none. Naming it at the
@@ -114,7 +114,7 @@ module DataCycleCore
 
       assert_includes declared.keys.map(&:to_s), 'auto_geocode'
       assert_includes declared.keys.map(&:to_s), 'generated_translation'
-      assert_equal ['annotation_pixie', 'classification_pixie', 'image_description_pixie'], gated.sort
+      assert_equal ['annotation_pixie', 'classification_pixie', 'description_pixie', 'image_description_pixie', 'image_finder_pixie', 'stock_pixie'], gated.sort
       assert_empty DataCycleCore::Feature::Download.dependencies
     end
   end

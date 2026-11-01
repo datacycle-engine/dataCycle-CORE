@@ -89,47 +89,27 @@ module DataCycleCore
                         times << Time.current
                         logging.phase_partial(step_label, item_count, times)
                       else
-                        read, write = IO.pipe
-                        pid = Process.fork do
-                          read.close
+                        timeout = page_timeout(options) unless aggregate
+                        report, status = run_page_process(timeout, progress: -> { item_count }) do
                           iterator_proc.call(page)
                         rescue StandardError => e
                           full_message = +e.message # unfreeze the string
                           full_message << " occured at '#{e.backtrace&.first}" if e.backtrace.present?
                           full_message << " while trying to import ext. key '#{last_ext_key}'" if last_ext_key.present?
 
-                          error = e.exception(full_message)
-
-                          raise error
-                        ensure
-                          Marshal.dump(
-                            {
-                              count: item_count,
-                              timestamp: Time.current,
-                              error_message: error&.message,
-                              error_class: error&.class&.name,
-                              error_backtrace: error&.backtrace
-                            },
-                            write
-                          )
-                          write.close
+                          raise e.exception(full_message)
                         end
+                        raise DataCycleCore::Generic::Common::Error::ImporterError, "error importing data from #{utility_object.external_source.name} #{importer_name}, #{item_count.to_s.rjust(7)}/#{total}: page did not finish within #{timeout.to_i} s and was killed (default_options.page_timeout)" if status.nil?
 
-                        write.close
-                        result = read.read
-                        Process.waitpid(pid)
-                        read.close
-
-                        if result.size.positive?
-                          data = Marshal.load(result) # rubocop:disable Security/MarshalLoad
-                          item_count = data[:count]
-                          times << data[:timestamp]
+                        if report
+                          item_count = report[:count]
+                          times << report[:timestamp]
                           logging.phase_partial(step_label, item_count, times)
 
-                          error = DataCycleCore::ErrorService.rebuild(data[:error_class], data[:error_message], data[:error_backtrace])
+                          error = report[:error]
                         end
 
-                        if $CHILD_STATUS.exitstatus&.positive? || $CHILD_STATUS.exitstatus.blank?
+                        unless status.success?
                           raise error if error.present?
 
                           error_msg = "error importing data from #{utility_object.external_source.name} #{importer_name}, #{item_count.to_s.rjust(7)}/#{total}"
@@ -141,7 +121,7 @@ module DataCycleCore
 
                   logging.phase_finished(step_label, item_count.to_s, Time.current - times.first)
                 rescue StandardError => e
-                  logging.phase_failed(e, utility_object.external_source, step_label, utility_object.step_name, 'import_failed.datacycle')
+                  logging.phase_failed(e, utility_object.external_source, step_label, utility_object.step_name, 'import_failed.datacycle', utility_object.credential_key)
                   raise
                 end
               end
@@ -187,7 +167,7 @@ module DataCycleCore
 
                   logging.phase_finished(step_label, total, Time.current - start_time)
                 rescue StandardError => e
-                  logging.phase_failed(e, utility_object.external_source, step_label, utility_object.step_name, 'import_failed.datacycle')
+                  logging.phase_failed(e, utility_object.external_source, step_label, utility_object.step_name, 'import_failed.datacycle', utility_object.credential_key)
                   raise
                 end
               end

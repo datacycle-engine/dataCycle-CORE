@@ -97,12 +97,28 @@ module DataCycleCore
                    DbHelper.in_progress_path('/backups/20260907120000_dc_test.dir')
     end
 
-    test 'with_config yields the database connection details' do
-      values = nil
-      DbHelper.with_config { |config| values = config }
+    test 'connection_url leaves the password to run_pg_command' do
+      config = Rails.application.config.database_configuration[Rails.env]
 
-      assert_equal 5, values.size
-      assert_includes values, Rails.application.config.database_configuration[Rails.env]['database']
+      assert_equal "postgresql://#{config['username']}@#{config['host']}:#{config['port']}/#{config['database']}",
+                   DbHelper.connection_url
+    end
+
+    test 'run_pg_command prints the command and runs it with the password in PGPASSWORD' do
+      password = Rails.application.config.database_configuration[Rails.env]['password'].to_s
+      commands = []
+
+      output, = capture_io do
+        DbHelper.stub(:system, lambda { |*args|
+          commands << args
+          true
+        }) do
+          DbHelper.run_pg_command('pg_dump -f out.dump', exception: true)
+        end
+      end
+
+      assert_equal "pg_dump -f out.dump\n", output
+      assert_equal [[{ 'PGPASSWORD' => password }, 'pg_dump -f out.dump', { exception: true }]], commands
     end
 
     test 'status_relation reports ok and error states' do

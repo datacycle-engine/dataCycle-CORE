@@ -239,6 +239,20 @@ module DataCycleCore
         end
       end
 
+      # The similarity filters of the imageFinderPixie (#47880), offered while the feature they depend
+      # on is on: "Ähnlich zu" an image, picked by title or id (filters/_similar_to), and "Bilder zu" a
+      # search term, the advanced type query (filters/_similar_to_query).
+      #
+      # @param locale [Symbol, String]
+      # @param value [Hash, Boolean, nil] the filter's configuration, as #default reads it
+      # @return [Array<Array>] the menu entries
+      def similar_to(locale, value)
+        image = default(locale, 'similar_to', value)
+        return image if image.empty?
+
+        image + [[I18n.t('filter.similar_to_query', locale:), 'similar_to', { data: { name: 'Similar_to_query', advancedType: 'query' } }]]
+      end
+
       def default(locale, key, value)
         return [] if value.is_a?(::Hash) && value[:depends_on].present? && !value[:depends_on].safe_constantize&.enabled?
         return [] unless value
@@ -393,8 +407,13 @@ module DataCycleCore
         grouped_graph_filter_relations(query)
       end
 
+      # Keyed on every feature's configuration, not only this one's: a filter that depends_on a
+      # feature is offered only while that feature is on (#default, #boolean, #advanced_attributes),
+      # and switching one takes a restart, which Rails.cache outlives.
+      #
+      # @return [String]
       def cache_key_base
-        cache_key = "#{feature_path}_#{Digest::SHA2.hexdigest(configuration.to_json)}"
+        cache_key = "#{feature_path}_#{Digest::SHA2.hexdigest([configuration, DataCycleCore.features].to_json)}"
         cache_key += "_#{DataCycleCore::ConceptScheme.maximum(:updated_at)&.iso8601}" if configuration['concept_ids']
         cache_key += "_#{DataCycleCore::ContentContent::Link.any?}" if configuration['graph_filter']
         cache_key

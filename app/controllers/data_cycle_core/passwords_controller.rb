@@ -23,8 +23,8 @@ module DataCycleCore
 
     protected
 
-    def after_resetting_password_path_for(_resource)
-      allowed_redirect_url.presence || (Devise.sign_in_after_reset_password ? root_path : new_session_path(resource_name))
+    def after_resetting_password_path_for(resource)
+      allowed_redirect_url.presence || super
     end
 
     # only honor a caller-supplied redirect_url when it passes the UserApi

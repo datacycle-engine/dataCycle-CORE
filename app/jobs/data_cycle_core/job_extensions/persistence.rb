@@ -47,20 +47,22 @@ module DataCycleCore
         timer&.shutdown
       end
 
-      # Checks if the concurrency key's outstanding slots are taken: under +:block+ one job holds the
-      # semaphore and a second waits behind it, and a third would only add work that second one is
-      # about to do anyway.
+      # Checks if a duplicate already waits to do this job's work. One with the same arguments that is
+      # ready reads what it works on only once a worker claims it, so this one would only do the same
+      # work again. One that has started may have read it already, so one more may wait behind it,
+      # and that is the cap: under +:block+ a third would only add work the waiting one is about to
+      # do anyway.
       #
       # Counted on the jobs table rather than on SolidQueue::BlockedExecution, whose rows are stamped
       # with concurrency_duration.from_now — three minutes under the default concurrency control
       # period. A queue that takes days to drain holds nothing but expired blocked rows, so a
       # blocked-execution lookup stops recognising duplicates exactly when the backlog needs it to,
       # and every enqueue adds another job for a key that already has one waiting.
-      # @return [Boolean] true if a duplicate already waits behind the one holding the lock
+      # @return [Boolean] true if a duplicate already waits to do what this job would
       def duplicate_waiting?
         return false if concurrency_key.nil?
 
-        live_duplicates.many?
+        live_duplicates.many? || ready_duplicate_held?
       end
 
       # Checks if any live job already holds this concurrency key — the ready or claimed one that
@@ -90,12 +92,36 @@ module DataCycleCore
       def duplicate_queued_with_args?
         return false if concurrency_key.nil?
 
-        live_duplicates
-          .where(class_name: self.class.name)
-          .exists?(["(solid_queue_jobs.arguments::jsonb -> 'arguments') = ?::jsonb", serialize_arguments_if_needed(arguments).to_json])
+        with_same_arguments(live_duplicates).exists?
       end
 
       private
+
+      # @param jobs [ActiveRecord::Relation<SolidQueue::Job>]
+      # @return [ActiveRecord::Relation<SolidQueue::Job>] those of this job's class carrying its arguments
+      def with_same_arguments(jobs)
+        jobs
+          .where(class_name: self.class.name)
+          .where("(solid_queue_jobs.arguments::jsonb -> 'arguments') = ?::jsonb", serialize_arguments_if_needed(arguments).to_json)
+      end
+
+      # Whether one with the same arguments is ready, kept from the workers until the transaction
+      # enqueueing this job ends. Claimed before that transaction commits - an import saves inside
+      # one - it would miss what the transaction wrote, so its row is locked the way
+      # SolidQueue::ReadyExecution.claim selects them, which passes over a locked one.
+      #
+      # Only a ready one: a blocked one waits behind a holder the cap counts already, and
+      # SolidQueue::BlockedExecution.release_one passes over a locked row too, so one held back would
+      # stay blocked until its concurrency lock expires - a day for WebhookJob. Nor one scheduled for
+      # later, which stands for work deferred on purpose (Onlim's re-send three hours after a push it
+      # did not store): a due job dropped in its favour would be deferred with it.
+      # @return [Boolean]
+      def ready_duplicate_held?
+        SolidQueue::ReadyExecution
+          .where(job_id: with_same_arguments(live_duplicates).select(:id))
+          .non_blocking_lock
+          .exists?
+      end
 
       # Live queue rows for this job's concurrency key, minus the job itself: callers normally ask
       # before enqueueing, but this stays correct when a persisted job asks.

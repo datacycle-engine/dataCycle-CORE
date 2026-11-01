@@ -50,13 +50,12 @@ module DataCycleCore
         DataCycleCore::Mcp::FilterSteps.new(arguments:, groups:, place_scope:).to_a
       end
 
-      # A double for the resolved place: FilterSteps reads only anchor.internal_name (for the explain
-      # detail) and calls #apply -- the cascade itself is checked in GeoScopeTest.
+      # A double for the resolved place: FilterSteps reads only #name (for the explain detail) and
+      # calls #apply -- the cascade itself is checked in GeoScopeTest.
       def place_scope_double
-        anchor = Struct.new(:internal_name).new('Testland')
-        Struct.new(:anchor) {
+        Struct.new(:name) {
           def apply(search) = search.place_cascade
-        }.new(anchor)
+        }.new('Testland')
       end
 
       test 'the steps follow the documented order, whichever order the arguments come in' do

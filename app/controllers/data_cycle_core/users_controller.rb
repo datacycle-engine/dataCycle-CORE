@@ -2,6 +2,8 @@
 
 module DataCycleCore
   class UsersController < ApplicationController
+    include DataCycleCore::UserGroupAssignmentGuard
+
     load_and_authorize_resource except: [:search, :validate, :consent, :update_consent] # from cancancan (authorize)
     before_action :set_user, only: [:edit, :update, :destroy, :unlock, :update_consent]
 
@@ -33,6 +35,7 @@ module DataCycleCore
 
       authorize_role_assignment!(permitted_params[:role_id]) if permitted_params[:role_id].present?
       authorize! :generate_access_token, @user if permitted_params[:access_token].present?
+      authorize_user_group_assignment!(@user, permitted_params)
 
       if @user.save
         flash[:success] = I18n.t 'controllers.success.created', data: DataCycleCore::User.model_name.human(locale: helpers.active_ui_locale), locale: helpers.active_ui_locale
@@ -55,6 +58,7 @@ module DataCycleCore
       end
 
       authorize! :generate_access_token, @user if params.dig(:user, :access_token).present?
+      authorize_user_group_assignment!(@user, @permitted_params)
 
       method = current_user == @user && @permitted_params[:password].present? ? 'update_with_password' : 'update'
 
@@ -138,7 +142,8 @@ module DataCycleCore
         authorize! :edit, @user
       end
 
-      @user.attributes = permitted_params
+      # user_group_ids= writes a saved user's memberships immediately, and validate must write nothing
+      @user.attributes = permitted_params.except(:user_group_ids)
       @user.valid?
       @messages = @user.errors.messages.slice(*permitted_params.keys.map(&:to_sym))
 

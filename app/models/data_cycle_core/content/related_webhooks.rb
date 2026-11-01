@@ -59,16 +59,23 @@ module DataCycleCore
       # @param invalidate_related_cache [Boolean] invalidate what the fan-out re-exports first, in
       #   one statement over the whole set; asking each content for it would repeat the walk per
       #   record. False for a caller that invalidates the same set itself.
+      # @param system_names [Array<String>, nil] the receivers the re-export may reach, nil for every
+      #   enabled one. An empty list names none, so only the invalidation runs: as a content's
+      #   allowed_webhooks it would mean no restriction at all (Webhook::Base.available_system_names).
       # @return [void]
-      def self.fan_out(scope, invalidate_related_cache: false)
+      def self.fan_out(scope, invalidate_related_cache: false, system_names: nil)
         # the walk starts at the whole set, embedded contents included: what links one of those is
         # the content embedding it, whose payload nests it under a cache key of its own
         scope.with_cached_related_contents.invalidate_all if invalidate_related_cache
+        return if system_names && system_names.empty?
 
         # embedded dropped in SQL: a fan-out is a no-op for them anyway — one reaches a receiver
         # inside the payload of the content embedding it
         scope.without_embedded.find_in_batches(batch_size: FAN_OUT_BATCH_SIZE) do |contents|
-          contents.each { |content| content.execute_webhooks(:update) }
+          contents.each do |content|
+            content.allowed_webhooks = system_names
+            content.execute_webhooks(:update)
+          end
 
           enqueue_batch(contents)
         end
@@ -80,9 +87,8 @@ module DataCycleCore
       # @return [void]
       def self.enqueue_batch(contents)
         contents
-          .reject(&:all_webhooks_prevented?)
           .select(&:cached_related_contents?)
-          .group_by { |content| DataCycleCore::Webhook::Base.available_system_names(content).sort }
+          .group_by { |content| content.reachable_system_names.sort }
           .each { |system_names, group| enqueue(group.map(&:id), system_names) }
       end
 
@@ -106,21 +112,20 @@ module DataCycleCore
       # @param shared_embedded_ids [Array<String>] embedded this save changed that other contents
       #   embed too (Feature::ReusableEmbedded); they join the walk so those parents are re-exported
       def add_related_webhooks_job(related_ids = nil, invalidate: false, shared_embedded_ids: [])
-        return if all_webhooks_prevented? || embedded?
+        return if embedded?
 
         ids = shared_embedded_ids.any? ? [id, *shared_embedded_ids] : id
 
-        DataCycleCore::Content::RelatedWebhooks.enqueue(
-          ids, DataCycleCore::Webhook::Base.available_system_names(self), related_ids:, invalidate:
-        )
+        DataCycleCore::Content::RelatedWebhooks.enqueue(ids, reachable_system_names, related_ids:, invalidate:)
       end
 
       # Webhook::Base.available_system_names subtracts the receivers prevent_webhooks names. The
-      # boolean form names none and suppresses every one instead, so it has to be read separately —
-      # .enqueue_batch and #add_related_webhooks_job both stand down on it.
-      # @return [Boolean]
-      def all_webhooks_prevented?
-        prevent_webhooks.is_a?(TrueClass)
+      # boolean form names none and suppresses every one instead, so it is read here first.
+      # @return [Array<String>] the receivers a change of this content may reach, empty for none
+      def reachable_system_names
+        return [] if prevent_webhooks.is_a?(TrueClass)
+
+        DataCycleCore::Webhook::Base.available_system_names(self)
       end
 
       # @see .linking_contents
@@ -144,6 +149,25 @@ module DataCycleCore
       # @return [void]
       def add_destroy_related_webhooks_job
         add_related_webhooks_job(@destroy_related_ids)
+      end
+
+      # The save's jobs walk after the link rows are gone, so the contents that lost a link are invalidated and
+      # re-exported from here, to the receivers this save may reach. Only those rendering the read-back, as in
+      # CLIMBED_LINK_SQL: a waypoint unlinked from its tour stays untouched, POI#tour is not rendered.
+      def add_unlinked_contents_job(unlinked_ids, relation_b)
+        renderers = DataCycleCore::Content::CachedRelatedContents.inverse_link_renderers[relation_b]
+        rendering_ids = DataCycleCore::Thing.where(id: unlinked_ids, template_name: renderers).ids
+        return if rendering_ids.empty?
+
+        DataCycleCore::CacheInvalidationDestroyJob.perform_later(self.class.base_class.name, id, 'execute_things_webhooks_destroy', rendering_ids, reachable_system_names)
+      end
+
+      # #add_unlinked_contents_job for the links the FK cascade deletes together with this content, to the
+      # receivers of the save or destroy it is part of (#inherit_webhook_receivers).
+      def add_destroy_unlinked_contents_job
+        content_content_a.where.not(relation_b: nil).pluck(:relation_b, :content_b_id).group_by(&:first).each do |relation_b, links|
+          add_unlinked_contents_job(links.map(&:last), relation_b)
+        end
       end
     end
   end

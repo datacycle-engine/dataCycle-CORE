@@ -19,9 +19,17 @@ module DataCycleCore
         end
       end
 
+      # Saves the data of this version as the content's current one. A computed embedded attribute is
+      # left to its compute, which links the blocks again from the restored parameters: the links of
+      # the version may name blocks another content holds -- an aggregate's name those of the
+      # contents it aggregates -- which the save may neither take up again nor write over
+      # (Content::EmbeddedReferenceGuard).
+      #
+      # @param current_user [DataCycleCore::User, nil] whose ui locale the restored version is named in
+      # @return [Boolean] whether the content saved the data
       def restore_version(current_user: nil)
         I18n.with_locale(first_available_locale) do
-          history_hash = get_data_hash
+          history_hash = get_data_hash.except(*thing.computed_property_names.intersection(thing.embedded_property_names))
           history_date = updated_at&.in_time_zone
           ui_locale = current_user&.ui_locale || DataCycleCore.ui_locales.first
           history_date_string = I18n.l(history_date, locale: ui_locale, format: :history) if history_date.present?

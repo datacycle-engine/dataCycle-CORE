@@ -4,6 +4,7 @@ module DataCycleCore
   module Content
     module ContentRelations
       extend ActiveSupport::Concern
+      include CachedRelatedContents
 
       CONTENT_TYPES = [
         CONTENT_TYPE_ENTITY = 'entity',
@@ -127,39 +128,6 @@ module DataCycleCore
 
           load_relation(relation_name: :timeseries, preload:)
         end
-
-        # The contents themselves plus everything that renders them into its own cached output:
-        # each parent that embeds or links them, then that parent's parents, walking upwards along
-        # content_content_links for at most +DataCycleCore.cache_invalidation_depth+ hops. Downwards
-        # is deliberately not covered — a child's output does not depend on its parents.
-        #
-        # This is the set to invalidate when these contents change, because an embedded content is
-        # rendered inline into its parents' cached api fragments under the parents' cache keys.
-        #
-        # @return [ActiveRecord::Relation] the given contents and their ancestors
-        def with_cached_related_contents
-          tree_query = <<~SQL.squish
-            WITH RECURSIVE paths (content_b_id, content_a_id, PATH) AS (
-              SELECT things.id AS content_b_id,
-                things.id AS content_a_id,
-                ARRAY [things.id] AS path
-              FROM things
-              WHERE things.id IN (:id)
-              UNION ALL
-              SELECT DISTINCT ON (d.content_a_id) d.content_b_id, d.content_a_id, p.path || ARRAY[d.content_a_id]
-              FROM paths p
-              INNER JOIN content_content_links d ON p.content_a_id = d.content_b_id
-              WHERE d.content_a_id != ALL (p.path)
-              AND d.relation IS NOT NULL
-              AND ARRAY_LENGTH(p.path, 1) <= :depth
-            )
-            SELECT DISTINCT paths.content_a_id FROM paths
-          SQL
-
-          unscoped.where("#{table_name}.id IN (#{ActiveRecord::Base.send(
-            :sanitize_sql_array, [tree_query, { id: all.pluck(:id), depth: DataCycleCore.cache_invalidation_depth }]
-          )})")
-        end
       end
 
       def valid_writable_links_by_receiver?(user)
@@ -211,6 +179,17 @@ module DataCycleCore
 
       def has_related? # rubocop:disable Naming/PredicatePrefix
         content_content_a.except(:order).exists?
+      end
+
+      # The content an embedded one is part of -- the first of them for a reusable embedded
+      # (ReusableEmbedded) that several share -- and any other content itself.
+      #
+      # @return [DataCycleCore::Thing, nil] nil for an embedded that belongs to no content
+      def embedding_owner
+        return self unless embedded?
+        return @embedding_owner if defined?(@embedding_owner)
+
+        @embedding_owner = related_contents.first
       end
 
       def related_contents(embedded: false)
@@ -320,18 +299,6 @@ module DataCycleCore
               content_type_embedded: CONTENT_TYPE_EMBEDDED }
           ]
         )})")
-      end
-
-      def cached_related_contents?
-        return false if history?
-
-        content_content_links_b.any?
-      end
-
-      # @see .with_cached_related_contents
-      # @return [ActiveRecord::Relation] this content and its ancestors
-      def with_cached_related_contents
-        self.class.base_class.where(id: id).with_cached_related_contents
       end
 
       private

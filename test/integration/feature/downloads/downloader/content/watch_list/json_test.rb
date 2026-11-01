@@ -68,6 +68,22 @@ module DataCycleCore
                 assert_equal(@content.name, response.parsed_body['data'].first['headline'])
               end
 
+              test 'downloads controller rejects a watch list the user may not read' do
+                DataCycleCore.features[:serialize][:serializers][:json] = true
+                DataCycleCore.features[:download][:downloader][:content][:watch_list][:enabled] = true
+                DataCycleCore.features[:download][:downloader][:content][:watch_list][:serializers][:json] = true
+                guest = User.find_by(email: 'guest@datacycle.at')
+
+                assert_not DataCycleCore::Ability.new(guest).can?(:read, @watch_list)
+
+                sign_out(@current_user)
+                sign_in(guest)
+
+                get "/downloads/watch_lists/#{@watch_list.id}", params: { serialize_format: 'json' }
+
+                assert_equal(302, response.status)
+              end
+
               def teardown
                 DataCycleCore.features[:serialize][:serializers] = @serialize_config[:serializers].deep_dup
                 DataCycleCore.features[:download][:downloader] = @download_config[:downloader].deep_dup

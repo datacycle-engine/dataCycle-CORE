@@ -18,5 +18,13 @@ module DataCycleCore
       assert_equal 1, files.size
       assert_match(/class AddIndexes < ActiveRecord::Migration/, File.read(files.first))
     end
+
+    test 'stamps the file with the UTC time down to the second' do
+      travel_to Time.utc(2026, 10, 15, 13, 7, 9) do
+        run_generator ['add_indexes']
+      end
+
+      assert_file 'db/data_migrate/20261015130709_add_indexes.rb'
+    end
   end
 end

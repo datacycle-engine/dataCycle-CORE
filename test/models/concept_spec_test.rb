@@ -180,6 +180,20 @@ describe DataCycleCore::Concept do
       assert_includes(paths, 'EXTERNAL CLASSIFICATION TREE > Alpha > Alpha - 1 > Alpha - 1 - a')
     end
 
+    it 'stores imported descriptions sanitized' do
+      concept_scheme.upsert_all_external_concepts(
+        [
+          { external_key: 'key:alpha', parent_external_key: nil, name: 'Alpha', description: '<p>Alpha</p><img src="x" onerror="alert(1)">' },
+          { external_key: 'key:beta', parent_external_key: nil, name: 'Beta', description_i18n: { 'de' => '<b>Beta</b><iframe src="https://example.com/track"></iframe>' } }
+        ]
+      )
+
+      concepts = DataCycleCore::Concept.for_tree('EXTERNAL CLASSIFICATION TREE')
+
+      assert_equal({ 'de' => '<p>Alpha</p>' }, concepts.with_name('Alpha').first.description_i18n)
+      assert_equal({ 'de' => '<b>Beta</b>' }, concepts.with_name('Beta').first.description_i18n)
+    end
+
     it 'should update concept schemes' do
       concept_scheme.upsert_all_external_concepts(
         [

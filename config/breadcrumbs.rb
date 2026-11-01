@@ -45,12 +45,12 @@ end
 
 # Default Edit Crumbs
 crumb :edit do |item, title_method, watch_list|
-  link to_html_string("<i aria-hidden='true' class='fa fa-pencil'></i>#{t('actions.edit', locale: active_ui_locale).capitalize}"), edit_thing_path(item), authorized: can?(:edit, item)
+  link edit_crumb_label, edit_thing_path(item), authorized: can?(:edit, item)
   parent :show, item, title_method, watch_list
 end
 
 crumb :edit_from_index do |item, title_method|
-  link to_html_string("<i aria-hidden='true' class='fa fa-pencil'></i>#{t('actions.edit', locale: active_ui_locale).capitalize}", item.try(title_method)), edit_thing_path(item), authorized: can?(:edit, item)
+  link edit_crumb_label(item.try(title_method)), edit_thing_path(item), authorized: can?(:edit, item)
   parent :index, item.class.table_name
 end
 
@@ -81,7 +81,7 @@ crumb :content do |content, watch_list|
 end
 
 crumb :edit_content do |item, watch_list|
-  link to_html_string("<i aria-hidden='true' class='fa fa-pencil'></i>#{t('actions.edit', locale: active_ui_locale).capitalize}"), edit_thing_path(item), authorized: can?(:edit, item)
+  link edit_crumb_label, edit_thing_path(item), authorized: can?(:edit, item)
   parent :content, item, watch_list
 end
 
@@ -168,7 +168,7 @@ crumb :schema do
 end
 
 crumb :edit_user do |item|
-  link to_html_string("<i aria-hidden='true' class='fa fa-pencil'></i>#{t('actions.edit', locale: active_ui_locale).capitalize}"), edit_user_path(item), authorized: can?(:edit, item)
+  link edit_crumb_label, edit_user_path(item), authorized: can?(:edit, item)
 
   parent :user, item
 end
@@ -181,4 +181,31 @@ end
 
 crumb :permissions do
   link to_html_string(t('data_cycle_core.permissions', locale: active_ui_locale)), permissions_path, authorized: can?(:index, :permissions)
+end
+
+# OAuth
+crumb :oauth_applications do
+  link to_html_string(Doorkeeper::Application.model_name.human(count: 2, locale: active_ui_locale)), oauth_applications_path, authorized: can?(:manage, Doorkeeper::Application)
+end
+
+crumb :oauth_application do |application|
+  link to_html_string(application.model_name.human(locale: active_ui_locale), application.name), oauth_application_path(application), authorized: can?(:manage, Doorkeeper::Application)
+
+  parent :oauth_applications
+end
+
+crumb :new_oauth_application do
+  link to_html_string("<i aria-hidden='true' class='fa fa-plus'></i>#{t('actions.new', data: Doorkeeper::Application.model_name.human(locale: active_ui_locale), locale: active_ui_locale)}"), new_oauth_application_path, authorized: can?(:manage, Doorkeeper::Application)
+
+  parent :oauth_applications
+end
+
+crumb :edit_oauth_application do |application|
+  link edit_crumb_label, edit_oauth_application_path(application), authorized: can?(:manage, Doorkeeper::Application)
+
+  parent :oauth_application, application
+end
+
+crumb :oauth_authorized_applications do
+  link to_html_string(t('doorkeeper.authorized_applications.index.title', locale: active_ui_locale)), oauth_authorized_applications_path, authorized: true
 end

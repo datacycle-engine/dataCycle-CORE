@@ -241,8 +241,11 @@ module DataCycleCore
           params.permit(:id, :content_id, :timeseries, :dataFormat, :groupBy, time: {}).transform_keys(&:underscore)
         end
 
+        # groupBy and time reach the renderers through statistics_params and timeseries_params, and
+        # are permitted here as well so that ApiContract checks their types: a JSON body can send
+        # `"groupBy": 1`, which StatisticsRenderer would hand to respond_to? and answer with a 500.
         def permitted_parameter_keys
-          super + [:id, :language, :uuids, :external_source_id, :external_keys, :search, :limit, :weight, { uuid: [], filter: {}, 'dc:liveData': [:@id, :minPrice] }]
+          super + [:id, :language, :uuids, :external_source_id, :external_keys, :search, :limit, :weight, :groupBy, { uuid: [], filter: {}, time: {}, 'dc:liveData': [:@id, :minPrice] }]
         end
 
         private

@@ -5,9 +5,15 @@ module DataCycleCore
     module DuplicateCandidate
       class Base
         include ActiveModel::Model
+        extend DataCycleCore::Common::ArelBuilder
 
         FEATURE = DataCycleCore::Feature::DuplicateCandidate
         PARAMETERS = [].freeze
+        # the pg_trgm setting `%` compares against, written through set_config (see write_setting)
+        SIMILARITY_SETTING = 'pg_trgm.similarity_threshold'
+        # trigram similarity a name comparison has to reach; also the fallback for a template that
+        # configures something SIMILARITY_SETTING cannot take (see supported_threshold)
+        DEFAULT_SIMILARITY_THRESHOLD = 0.8
 
         class << self
           # def duplicates(content:, **)
@@ -43,9 +49,8 @@ module DataCycleCore
           private
 
           # The other contents of the same template, restricted to the one translation a name
-          # comparison may look at. Every rule that compares names builds on this - OnlyTitle,
-          # OnlyNameAndLocality, OnlyNameAndClassification, NameSimilarity and DataMetricHamming -
-          # so the locale rule is stated once, here.
+          # comparison may look at. Every rule that compares names builds on this, so the locale
+          # rule is stated once, here.
           #
           # `content.name` resolves in the current locale and nothing else: Mobility runs without
           # its fallbacks plugin (config/initializers/mobility.rb) and lib/data_cycle_core/engine.rb sets
@@ -79,10 +84,143 @@ module DataCycleCore
               .where.not(id: content.id)
           end
 
+          # The content's own concepts that belong to the trees configured next to the module list,
+          # which is the half OnlyNameAndClassification and NameSimilarityAndClassification have in
+          # common - one asks it of a name it matched exactly, the other of one it matched by
+          # trigram similarity, and a change to the lookup is a change to both.
+          #
+          #   :duplicate_candidate:
+          #     :tree_labels:
+          #       - Feratel - Orte
+          #
+          # @param content [DataCycleCore::Thing] the content candidates are computed for
+          # @return [Array<String>] ids of the content's concepts that belong to a configured tree,
+          #   empty when no tree is configured or the content carries none of them
+          def shared_concept_ids(content)
+            tree_labels = Array.wrap(feature.configuration(content)['tree_labels']).compact_blank
+            return [] if tree_labels.blank?
+
+            DataCycleCore::ConceptContent
+              .with_content(content.id)
+              .with_concept_ids(DataCycleCore::Concept.for_tree(tree_labels).select(:id))
+              .pluck(:concept_id)
+          end
+
+          # The contents whose name is within +threshold+ trigram similarity of this one, as
+          # [id, name, similarity] triples. Both NameSimilarity and NameSimilarityAndClassification
+          # ask this; a block narrows the scope further (the latter adds its concept restriction).
+          #
+          # `%` rather than `similarity(...) >= ?`, because only the operator reaches
+          # thing_translations_name_gin_idx, and these rules run for every saved content. What `%`
+          # compares against is SIMILARITY_SETTING, a session setting rather than an operand, so the
+          # threshold has to be taken back off the connection afterwards. Feature::DuplicateCandidate
+          # .find_duplicates runs the template's remaining rules after this one, so a caller may
+          # already hold a transaction: `requires_new: true` makes this a savepoint in that case,
+          # and only rolling a savepoint back undoes a transaction local setting - releasing one
+          # does not. Hence the Rollback rather than falling out of the block; nothing but the
+          # setting is written inside it.
+          #
+          # @param content [DataCycleCore::Thing] the content candidates are computed for
+          # @param threshold [Numeric, String, nil] minimum trigram similarity; anything outside
+          #   0 < threshold <= 1 is replaced by DEFAULT_SIMILARITY_THRESHOLD
+          # @yieldparam scope [ActiveRecord::Relation] the similarity scope, to narrow further
+          # @return [Array<Array>] one [id, name, similarity] triple per match
+          def similar_name_rows(content, threshold: DEFAULT_SIMILARITY_THRESHOLD)
+            rows = []
+
+            ActiveRecord::Base.transaction(requires_new: true) do
+              write_setting(SIMILARITY_SETTING, supported_threshold(threshold))
+
+              scope = same_locale_scope(content).where(name_matches(content.name))
+              scope = yield(scope) if block_given?
+
+              rows = scope.pluck(:id, translated_name, name_similarity(content.name))
+
+              raise ActiveRecord::Rollback
+            end
+
+            rows
+          end
+
+          # `(thing_translations.content ->> 'name')`, the expression
+          # thing_translations_name_gin_idx is built on. The `%` filter and the similarity
+          # projection compare against the same one, so it is built once here instead of being
+          # spelled out in two SQL strings that would have to be kept in step.
+          #
+          # The Grouping is load bearing, not decoration: Postgres gives `%` a higher precedence
+          # than `->>`, so `content ->> 'name' % 'Auenhütte'` parses as
+          # `content ->> ('name' % 'Auenhütte')` and fails with
+          # `operator does not exist: jsonb ->> boolean`.
+          #
+          # @return [Arel::Nodes::Grouping] the translated name, as SQL sees it
+          def translated_name
+            Arel::Nodes::Grouping.new(
+              Arel::Nodes::InfixOperation.new('->>', Arel.sql('thing_translations.content'), quoted('name'))
+            )
+          end
+
+          # @param name [String] the name to compare against, e.g. 'Auenhütte Hirschegg'
+          # @return [Arel::Nodes::InfixOperation] `(<name>) % '<value>'`, the indexed trigram filter
+          def name_matches(name)
+            Arel::Nodes::InfixOperation.new('%', translated_name, quoted(name))
+          end
+
+          # @param name [String] the name to compare against, e.g. 'Auenhütte Hirschegg'
+          # @return [Arel::Nodes::NamedFunction] `similarity((<name>), '<value>')`, the 0 .. 1 score
+          #   that `%` compares to the threshold
+          def name_similarity(name)
+            Arel::Nodes::NamedFunction.new('similarity', [translated_name, quoted(name)])
+          end
+
+          # set_config's third argument is the `LOCAL` of `SET LOCAL`: the value belongs to the
+          # current transaction rather than to the connection, which is what lets similar_name_rows
+          # take it back off by rolling its savepoint back. The function rather than the statement
+          # because the value travels as a bind parameter that way - `SET LOCAL` is utility syntax
+          # taking no parameter, and the interpolation it forces is what brakeman reports as SQL
+          # Injection.
+          #
+          # `exec_query` rather than `select_value`: the query cache the executor turns on around a
+          # request or a job caches anything shaped like a SELECT, and this is. A repeat with the
+          # same binds answered from the cache would leave the threshold at whatever the connection
+          # carries - a repeat Feature::DuplicateCandidate.find_duplicates produces whenever two
+          # rules of one template ask for the same threshold.
+          #
+          # @param name [String] a configuration parameter, e.g. SIMILARITY_SETTING
+          # @param value [Numeric] the value to apply for the rest of the transaction
+          # @return [String] the value now in effect, as set_config reports it
+          def write_setting(name, value)
+            ActiveRecord::Base.connection.exec_query(
+              'SELECT set_config($1, $2, true)',
+              'write setting',
+              [setting_bind(name), setting_bind(value&.to_s)]
+            ).rows.dig(0, 0)
+          end
+
+          # @param value [String, nil] the bind's value; both of set_config's arguments are text
+          # @return [ActiveRecord::Relation::QueryAttribute] a bind parameter for the statements above
+          def setting_bind(value)
+            ActiveRecord::Relation::QueryAttribute.new('setting', value, ActiveRecord::Type::String.new)
+          end
+
+          # SIMILARITY_SETTING takes a 0 .. 1 setting and Postgres raises outside that, which would
+          # abort the transaction the candidates are computed in - so a value pg_trgm cannot take
+          # falls back here rather than failing every save of the template. The template author
+          # hears about it at import instead: MasterData::Templates::TemplateHeaderContract rejects
+          # a `similarity_min_score` outside that domain, and this is the guard behind it.
+          #
+          # @param threshold [Numeric, String, nil] whatever the template configured
+          # @return [Float] +threshold+ when pg_trgm can take it, DEFAULT_SIMILARITY_THRESHOLD
+          #   otherwise. `Float(..., exception: false)` covers the non-numbers as well - a Hash, an
+          #   Array and `true` all come back nil rather than raising.
+          def supported_threshold(threshold)
+            configured = Float(threshold, exception: false)
+
+            configured&.positive? && configured <= 1 ? configured : DEFAULT_SIMILARITY_THRESHOLD
+          end
+
           # The rows find_duplicates expects from a rule that scores every match it finds alike:
           # one per matched content, tagged with this rule's identifier. Rules whose score varies
-          # per match build their rows themselves - NameSimilarity scales a trigram similarity,
-          # DataMetricHamming an attribute diff - so they do not come through here.
+          # per match build their rows themselves, so they do not come through here.
           # @param thing_ids [Array<String>] ids of the matched contents
           # @param score [Integer] the rule's confidence in a match, 0-100
           # @return [Array<Hash>]

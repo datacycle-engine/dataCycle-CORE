@@ -123,9 +123,15 @@ module DataCycleCore
       params.permit(:id, :table, :datestring)
     end
 
+    # A user who may not open the backend lands on their own user page. A denied request redirects
+    # here, so a user denied even that page gets the 401 page instead of a redirect loop.
     def authorized_root_path(user = nil, root_path_params = {})
-      if (user || current_user)&.can?(:index, :backend)
+      user ||= current_user
+
+      if user&.can?(:index, :backend)
         root_path(root_path_params)
+      elsif user&.can?(:show, user)
+        user_path(user)
       else
         unauthorized_exception_path
       end
@@ -168,14 +174,15 @@ module DataCycleCore
     # and the `union` combinator runs a sub-filter with no user scope at all. Live advanced filters are
     # always plain `c: 'a'` attribute/classification filters (union is only ever built from saved stored
     # filters, which take the validated parameters_from_hash path), so force the control code to 'a' and
-    # drop any union before the request filters reach the query.
+    # drop any union - and any type only the server may build (StoredFilter.request_filter?) - before
+    # the request filters reach the query.
     def sanitize_request_filters(filters)
       Array.wrap(filters).filter_map do |filter|
         filter = filter.to_unsafe_h if filter.is_a?(ActionController::Parameters)
         next unless filter.is_a?(::Hash)
 
         filter = filter.deep_stringify_keys
-        next if filter['t'].to_s == 'union'
+        next if filter['t'].to_s == 'union' || !DataCycleCore::StoredFilter.request_filter?(filter)
 
         filter['c'] = 'a'
         filter

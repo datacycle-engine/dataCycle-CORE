@@ -128,6 +128,7 @@ module DataCycleCore
         def prepare_url_parameters
           @url_parameters = permitted_params.except('format')
           @include_parameters = parse_tree_params(permitted_params[:include])
+          reject_reserved_include_mode!
           @fields_parameters = parse_tree_params(permitted_params[:fields])
           @field_filter = @fields_parameters.present?
           @classification_trees_parameters = (Array.wrap(permitted_params[:classification_trees]) + Array.wrap(permitted_params[:classificationTrees])).flat_map { |ct| ct.split(',') }.map(&:strip).uniq
@@ -142,6 +143,26 @@ module DataCycleCore
         end
 
         private
+
+        # full.recursive writes every linked thing and concept out in full at every depth, which is the
+        # render whose memory use took both JSON-LD exports off production (#50369). The export answers
+        # it flat now, but only because JsonLdNodeRenderer passes a collector; a request through this
+        # controller passes none and would get that recursive render back (#50623). So the mode belongs
+        # to the export, and the API rejects it.
+        #
+        # Rejected at any depth, because include=name,image.full.recursive hands the mode down from the
+        # image on. include=full,recursive stays valid - parse_tree_params makes two includes of it.
+        #
+        # @raise [DataCycleCore::Error::Api::BadRequestError] rendered as a 400 by ErrorHandler
+        def reject_reserved_include_mode!
+          return unless DataCycleCore::ApiHelper.reserves_full_recursive?(@include_parameters)
+
+          raise DataCycleCore::Error::Api::BadRequestError.new({
+            parameter_path: 'include',
+            type: 'invalid_parameter',
+            detail: 'full.recursive is reserved for the JSON-LD export'
+          }), 'API Bad Request Error'
+        end
 
         # Enforce the caller's api-scope visibility (StoredFilter user filters) on a single content fetched
         # by id (DC-14).

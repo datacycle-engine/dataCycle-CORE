@@ -131,6 +131,62 @@ module DataCycleCore
       FileUtils.remove_entry(dir) if dir
     end
 
+    test 'last_step_tooltip names the credentials behind a step, failures first and capped' do
+      @active_ui_locale = :en
+      entry = ->(status) { { 'last_try' => '2024-01-15T09:30:00', 'status' => status, 'credential_scoped' => true } }
+      # Credential details are ordered worst first.
+      credentials = {
+        'Kufstein' => entry.call('error'),
+        'Radstadt' => entry.call('running')
+      }.merge(['Flachau', 'Filzmoos', 'Wagrain', 'Brixental', 'Oetztal'].index_with { entry.call('finished') })
+
+      # The total includes credentials without a step entry.
+      data = { 'last_try' => '2024-01-15T09:30:00', 'credentials' => credentials, 'credentials_total' => 149 }
+      html = last_step_tooltip(data, 'error')
+
+      assert_includes html, 'per credential (1 of 149 failed)'
+      assert_includes html, 'Kufstein'
+      assert_includes html, 'Filzmoos'
+      assert_not_includes html, 'Brixental'
+      assert_not_includes html, 'Oetztal'
+      assert_includes html, 'and 2 more'
+    end
+
+    test 'last_step_tooltip says whether a credential timestamp is its own run or the full run' do
+      @active_ui_locale = :en
+      credentials = {
+        'Kufstein' => { 'last_try' => '2024-01-15T09:30:00', 'status' => 'error', 'credential_scoped' => true },
+        'Radstadt' => { 'last_try' => '2024-01-16T09:30:00', 'status' => 'finished', 'credential_scoped' => false }
+      }
+
+      html = last_step_tooltip({ 'last_try' => '2024-01-16T09:30:00', 'credentials' => credentials }, 'error')
+
+      assert_includes html, 'Kufstein: 15.01.2024 09:30 (by_cred)'
+      assert_includes html, 'Radstadt: 16.01.2024 09:30 (full run)'
+    end
+
+    test 'last_step_tooltip says which run the step timestamps themselves describe' do
+      @active_ui_locale = :en
+      credentials = { 'Kufstein' => { 'last_try' => '2024-01-15T09:30:00', 'status' => 'finished', 'credential_scoped' => true } }
+      data = {
+        'last_try' => '2024-01-10T09:30:00',
+        'last_successful_try' => '2024-01-10T09:30:00',
+        'credentials' => credentials
+      }
+
+      assert_includes last_step_tooltip(data.merge('full_run_timestamps' => true), 'finished'), 'last try (full run):'
+      assert_includes last_step_tooltip(data.merge('full_run_timestamps' => false), 'finished'), 'last try (by_cred):'
+      assert_includes last_step_tooltip(data.except('credentials'), 'finished'), 'last try:'
+    end
+
+    test 'last_step_tooltip leaves out the credential list for a step without credential entries' do
+      @active_ui_locale = :en
+      html = last_step_tooltip({ 'last_try' => '2024-01-15T09:30:00', 'credentials' => {} }, 'finished')
+
+      assert_includes html, '15.01.2024'
+      assert_not_includes html, 'credentials failed'
+    end
+
     test 'last_step_tooltip renders the last successful try when it differs' do
       data = {
         'last_try' => '2024-01-15T09:30:00',

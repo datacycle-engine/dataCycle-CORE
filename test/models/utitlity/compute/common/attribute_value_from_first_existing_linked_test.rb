@@ -22,6 +22,10 @@ module DataCycleCore
       }.with_indifferent_access)]
       @new_content = TestPreparations.create_content(template_name: 'Computed-Common-attribute_value_from_first_existing_linked', data_hash: { name: 'test organization' })
       @new_external_content = TestPreparations.create_content(template_name: 'Computed-Common-attribute_value_from_first_existing_linked', data_hash: { name: 'test organization external', external_key: SecureRandom.uuid, external_source_id: DataCycleCore::ExternalSystem.first.id })
+      # an embedded value comes back as the bare ids of the linked content's blocks, which only the
+      # compute of a computed attribute may store (Content::EmbeddedReferenceGuard), as an aggregate's does
+      @copy = TestPreparations.create_content(template_name: 'Computed-Embedded-Copy', data_hash: { name: 'test copy' })
+      @external_copy = TestPreparations.create_content(template_name: 'Computed-Embedded-Copy', data_hash: { name: 'test copy external', external_key: SecureRandom.uuid, external_source_id: DataCycleCore::ExternalSystem.first.id })
       @content1 = TestPreparations.create_content(
         template_name: 'Computed-Common-attribute_value_from_first_existing_linked',
         data_hash: {
@@ -398,14 +402,14 @@ module DataCycleCore
       assert_equal(orig_value['id'], value['id'])
       assert_equal(['id'], value.keys)
 
-      @new_content.set_data_hash(data_hash: { key => [value] })
+      @copy.set_data_hash(data_hash: { 'copied_from' => [@content1.id] })
 
       value = subject_method(key, nil, [@content2.id, @content3.id, @content1.id]).first
       orig_value = @content1.send(key).first.to_h.with_indifferent_access
 
       assert_equal(orig_value['id'], value['id'])
       assert_equal(['id'], value.keys)
-      assert_equal(@new_content.try(key).first.id, value['id'])
+      assert_equal(@copy.try(key).first.id, value['id'])
 
       value = subject_method(key, nil, [@content3.id, @content1.id]).first
       orig_value = @content1.send(key).first.to_h.with_indifferent_access
@@ -442,7 +446,7 @@ module DataCycleCore
       assert_equal(orig_value['id'], value['id'])
       assert_equal(['id'], value.keys)
 
-      @new_content.set_data_hash(data_hash: { key => [value] })
+      @copy.set_data_hash(data_hash: { 'copied_from' => [@content1.id] })
 
       value = subject_method(key, nil, [@content2.id, @content3.id, @content1.id]).first
       orig_value = @content1.send(key).first.to_h.with_indifferent_access
@@ -485,7 +489,7 @@ module DataCycleCore
       assert_equal(orig_value['id'], value['id'])
       assert_equal(['id'], value.keys)
 
-      @new_external_content.set_data_hash(data_hash: { key => [value] })
+      @external_copy.set_data_hash(data_hash: { 'copied_from' => [@content1.id] })
 
       value = subject_method(key, nil, [@content2.id, @content3.id, @content1.id], @new_external_content).first
       orig_value = @content1.send(key).first.to_h.with_indifferent_access

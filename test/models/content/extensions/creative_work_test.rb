@@ -64,16 +64,21 @@ module DataCycleCore
       assert_equal(test_hash.dig('validity_period', 'valid_until'), data_set.validity_period.valid_until)
     end
 
+    # [#51679] A create reaches the validation before anything diffs its data:
+    # Content::Extensions::ComputedValue#check_update_computed takes every computed property there
+    # instead of a diff, and that diff used to raise ArgumentError from DataConverter#string_to_date
+    # before the validation could report the date.
     test 'save CreativeWork with sub-properties and invalid data' do
-      assert_raises(ArgumentError) do
-        DataCycleCore::TestPreparations.create_content(
-          template_name: 'Container',
-          data_hash: {
-            'name' => 'Dies ist ein Test!',
-            'validity_period' => { 'valid_from' => '2017-05-01', 'valid_until' => '2017-16-01' }
-          }
-        )
-      end
+      data_set = DataCycleCore::TestPreparations.create_content(
+        template_name: 'Container',
+        data_hash: {
+          'name' => 'Ungültiges Datum beim Anlegen',
+          'validity_period' => { 'valid_from' => '2017-05-01', 'valid_until' => '2017-16-01' }
+        }
+      )
+
+      assert_includes(data_set.errors.attribute_names, :valid_until)
+      assert_nil(data_set.reload.name)
     end
 
     test 'save CreativeWork link to user_id' do

@@ -13,13 +13,8 @@ module DataCycleCore
         include DataCycleCore::McpTestHelper
 
         TOOL_ARGUMENTS = SCOPED_TOOL_ARGUMENTS.merge(
-          'select_things' => { 'ids' => [SecureRandom.uuid] },
-          'universal_lookup' => { 'id' => SecureRandom.uuid },
-          'browse_concept_schemes' => {},
-          'list_concepts' => { 'concept_scheme_id' => SecureRandom.uuid },
           'list_endpoints' => {},
-          'get_schema' => {},
-          'recent_queries' => {}
+          'get_schema' => {}
         ).freeze
 
         before(:all) do
@@ -30,8 +25,8 @@ module DataCycleCore
         # The body, not only the status: it names WHICH layer rejected. Both messages come from
         # Warden -- Devise's `unauthenticated_json` when no token is sent, ApiTokenStrategy#fail!
         # when one is sent and does not resolve. That is the evidence the ROUTE carries the
-        # guarantee: the mount sits inside the `authenticate do` block at config/routes.rb:296, so
-        # no controller of it runs for an anonymous request and a guard inside one is unreachable.
+        # guarantee: the mount's route constraint authenticates (config/routes.rb), so no controller
+        # of it runs for an anonymous request and a guard inside one is unreachable.
         test 'tools/list without any token is rejected by warden, before any controller runs' do
           jsonrpc_post('tools/list', {})
 

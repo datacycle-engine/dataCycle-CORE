@@ -27,7 +27,7 @@ module DataCycleCore
 
           base_query = build_search_query
 
-          handle_mcp_request(server(base_query), DataCycleCore::Mcp::Servers::SingleEndpointServer::MOUNT)
+          handle_mcp_request(server(base_query), allowed_origins: DataCycleCore::Feature::Mcp.allowed_origins(DataCycleCore::Mcp::Servers::SingleEndpointServer::MOUNT))
         end
 
         private
@@ -40,7 +40,7 @@ module DataCycleCore
           DataCycleCore::Mcp::Servers::SingleEndpointServer.new(
             stored_filter: @stored_filter,
             base_query:,
-            # request: only for the query history (Mcp::QueryLog -> User#log_request_activity).
+            # request: only for the query log (Mcp::QueryLog -> User#log_request_activity).
             context: { current_user:, ability: current_ability, base_url: request.base_url, request: }
           ).call
         end

@@ -55,6 +55,7 @@ module DataCycleCore
             define_method(:changed_from) { nil }
             define_method(:external_source) { source }
             define_method(:step_name) { 'delete step' }
+            define_method(:credential_key) { nil }
           }.new
         end
 

@@ -33,6 +33,14 @@ namespace :dc do
             'Re-run with RAILS_ENV=test (e.g. `RAILS_ENV=test bundle exec rake …`).'
     end
 
+    # The engine's tasks are prefixed with `app:` when run from the gem (dummy app),
+    # but are bare in a host project that mounts the engine. Honour CORE_RAKE_PREFIX
+    # if it's set (CI does), otherwise detect which name the child rails will recognise.
+    rake_prefix = lambda do
+      ENV.fetch('CORE_RAKE_PREFIX', nil) ||
+        (Rake::Task.task_defined?('app:dc:test:setup_worker') ? 'app:' : '')
+    end
+
     # Fail the run when the merged line coverage falls below MIN_COVERAGE (a percentage,
     # e.g. 95). Opt-in: with MIN_COVERAGE unset or 0 this is a no-op, so only pipelines
     # that set the variable enforce the gate and host projects keep their current behaviour.
@@ -98,30 +106,17 @@ namespace :dc do
       end
     end
 
-    desc 'create, load the schema into and seed one test database per parallel worker ([count] defaults to CPU count)'
+    desc 'migrate and seed the first worker test database, then clone it for the other parallel workers ([count] defaults to CPU count)'
     task :setup, [:count] => :environment do |_, args|
       require 'etc'
       count = (args[:count] || ENV['PARALLEL_TEST_PROCESSORS'] || Etc.nprocessors).to_i
-      # The engine's tasks are prefixed with `app:` when run from the gem (dummy app),
-      # but are bare in a host project that mounts the engine. Honour CORE_RAKE_PREFIX
-      # if it's set (CI does), otherwise detect which name the child rails will recognise.
-      prefix = ENV.fetch('CORE_RAKE_PREFIX', nil) ||
-               (Rake::Task.task_defined?('app:dc:test:setup_worker') ? 'app:' : '')
       # Prepare ONLY the first worker database (migrations + engine seed + test data) and
       # clone it for the remaining workers below. Migrating all worker databases
       # concurrently intermittently broke on the initial migration: parallel
       # CREATE EXTENSION (postgis et al.) across databases races on shared catalogs
       # ("tuple concurrently updated"), and parallel CREATE DATABASE fights over template1.
       sh({ 'RAILS_ENV' => 'test', 'TEST_ENV_NUMBER' => nil },
-         'bundle', 'exec', 'rails', "#{prefix}dc:test:setup_worker")
-      # Build the vite test assets once, up front, for the same reason: the workers'
-      # lazy autoBuild (config/vite.json) only guards against concurrent builds with a
-      # per-process Mutex, so several worker processes race `vite build` on the shared
-      # output directory and one intermittently reads a half-written manifest
-      # ("Vite Ruby can't find entrypoints/application.js in the manifests").
-      # With a fresh build in place every worker's digest check skips its own build.
-      sh({ 'RAILS_ENV' => 'test', 'TEST_ENV_NUMBER' => nil },
-         'bundle', 'exec', 'rails', "#{prefix}vite:build")
+         'bundle', 'exec', 'rails', "#{rake_prefix.call}dc:test:setup_worker")
       next if count <= 1
 
       # CREATE DATABASE ... TEMPLATE requires that nothing is connected to the template
@@ -149,6 +144,14 @@ namespace :dc do
       # run's number if this run produces none (e.g. coverage disabled). SimpleCov rewrites it.
       last_run = File.expand_path('coverage/.last_run.json', Dir.pwd)
       File.delete(last_run) if ENV['MIN_COVERAGE'].to_f.positive? && File.exist?(last_run)
+      # Build the vite test assets once, up front: the workers' lazy autoBuild
+      # (config/vite.json) only guards against concurrent builds with a per-process Mutex,
+      # so several worker processes race `vite build` on the shared output directory and
+      # one intermittently reads a half-written manifest (`JSON::ParserError: unexpected
+      # end of input`). Here rather than in `setup`, because an edited .js or .scss file
+      # makes the build stale between two runs. Vite skips the build while it is fresh.
+      sh({ 'RAILS_ENV' => 'test', 'TEST_ENV_NUMBER' => nil },
+         'bundle', 'exec', 'rails', "#{rake_prefix.call}vite:build")
       # system tests need capybara/selenium (not bundled and skipped by `rails test` too).
       # parallel_test is a bare binary, not `rails test`, so nothing forces the env for its
       # workers -- a shell that exports RAILS_ENV (the dev containers set `development`) would

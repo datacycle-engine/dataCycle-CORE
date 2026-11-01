@@ -61,15 +61,15 @@ end
 
 ActiveSupport::Notifications.subscribe(/(download|dump|mark_deleted)_failed.datacycle/) do |_name, _started, _finished, _unique_id, data|
   DataCycleCore::Loggers::InstrumentationLogger.with_logger(type: 'download') do |logger|
-    data[:external_system]&.check_for_repeated_failure('download', data[:exception], data[:step_name])
     logger.dc_log(:error, data)
+    data[:external_system]&.check_for_repeated_failure('download', data[:exception], data[:step_name], data[:credential_key])
   end
 end
 
 ActiveSupport::Notifications.subscribe('import_failed.datacycle') do |_name, _started, _finished, _unique_id, data|
   DataCycleCore::Loggers::InstrumentationLogger.with_logger(type: 'import') do |logger|
-    data[:external_system]&.check_for_repeated_failure('import', data[:exception], data[:step_name])
     logger.dc_log(:error, data)
+    data[:external_system]&.check_for_repeated_failure('import', data[:exception], data[:step_name], data[:credential_key])
   end
 end
 

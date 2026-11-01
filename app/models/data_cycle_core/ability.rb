@@ -75,6 +75,18 @@ module DataCycleCore
       @can_attribute[r_options]
     end
 
+    # Whether the user may give the members of a user group these permissions (DataCycleCore::UserGroup#permissions),
+    # be it by setting them on a group or by putting someone into a group that has them (UserGroupAssignmentGuard).
+    # It takes :update on a group that has them; giving none takes nothing.
+    #
+    # @param permissions [Array<String>] e.g. ["openwebui_chat"]
+    # @return [Boolean]
+    def can_grant_user_group_permissions?(permissions)
+      permissions = Array.wrap(permissions)
+
+      permissions.empty? || can?(:update, DataCycleCore::UserGroup.new(permissions:))
+    end
+
     private
 
     def can_attribute_group?(_options)

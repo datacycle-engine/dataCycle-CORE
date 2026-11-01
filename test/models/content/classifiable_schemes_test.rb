@@ -16,12 +16,18 @@ module DataCycleCore
       @content = DataCycleCore::TestPreparations.create_content(template_name: 'Bild', data_hash: { name: 'ClassifiableSchemes' })
     end
 
+    PIXIE_VISIBILITIES = DataCycleCore::Content::Extensions::ClassifiableSchemes::PIXIE_VISIBILITIES
+
     # A content classified on the schemes a project marked visible for it, and nothing else.
-    def visible_scheme_names
+    def visible_scheme_names(pixie = 'classification_pixie')
       DataCycleCore::ConceptScheme
-        .visible(DataCycleCore::Content::Extensions::ClassifiableSchemes::CLASSIFIABLE_VISIBILITY)
+        .visible(PIXIE_VISIBILITIES.fetch(pixie))
         .order(:name)
         .pluck(:name)
+    end
+
+    def allowed_scheme_ids(content, pixie)
+      content.allowed_properties_for_user(@current_user, pixie:).pluck('concept_scheme_id')
     end
 
     test 'it answers only visible concept schemes, in name order' do
@@ -83,6 +89,65 @@ module DataCycleCore
       end
 
       assert_equal 1, calls
+    end
+
+    test 'the resolution is memoized per pixie' do
+      visibilities = []
+      recording = lambda { |_user, visibility|
+        visibilities << visibility
+        []
+      }
+
+      @content.stub(:resolve_allowed_properties_for_user, recording) do
+        @content.allowed_properties_for_user(@current_user, pixie: 'classification_pixie')
+        @content.allowed_properties_for_user(@current_user, pixie: 'annotation_pixie')
+        @content.allowed_properties_for_user(@current_user, pixie: 'annotation_pixie')
+      end
+
+      assert_equal ['content_classifier', 'annotation_pixie'], visibilities
+    end
+
+    # #47879: the concept scheme form offers one checkbox per pixie under its "Inhaltswerkzeuge" tab,
+    # so a scheme ticked for one of them is offered by that one alone.
+    test 'each pixie is offered only the schemes marked visible for it' do
+      scheme = DataCycleCore::ConceptScheme.find(allowed_scheme_ids(@content, 'classification_pixie').first)
+      scheme.update_columns(visibility: (scheme.visibility - ['content_classifier']) | ['annotation_pixie'])
+      content = DataCycleCore::Thing.find(@content.id)
+
+      assert_includes allowed_scheme_ids(content, 'annotation_pixie'), scheme.id
+      assert_not_includes allowed_scheme_ids(content, 'classification_pixie'), scheme.id
+      # the test data ticks both visibilities on every default scheme, so only a scheme set apart
+      # like this one tells which pixie a call naming none answers for
+      assert_not_includes content.allowed_properties_for_user(@current_user).pluck('concept_scheme_id'), scheme.id
+    end
+
+    # The pixie name arrives as a request parameter of the classifier's shared classify endpoint, so
+    # naming a pixie that is not available on this content must not unlock its schemes there.
+    test 'a pixie that is not available on the content is offered nothing' do
+      article = DataCycleCore::TestPreparations.create_content(template_name: 'Artikel', data_hash: { name: 'ClassifiableSchemes' })
+
+      assert_not DataCycleCore::Feature['AnnotationPixie'].allowed?(article)
+      assert_empty article.allowed_properties_for_user(@current_user, pixie: 'annotation_pixie')
+      assert_predicate article.allowed_properties_for_user(@current_user, pixie: 'classification_pixie'), :present?
+    end
+
+    test 'it answers the classificationPixie when no pixie is named' do
+      expected = allowed_scheme_ids(@content, 'classification_pixie')
+
+      assert_equal expected, @content.allowed_properties_for_user(@current_user).pluck('concept_scheme_id')
+      assert_equal expected, allowed_scheme_ids(@content, nil)
+    end
+
+    # The name arrives as a request parameter of the classifier's shared classify endpoint, so a
+    # name no pixie answers to must not fall back to any scheme set.
+    test 'a pixie it does not know is offered nothing' do
+      assert_empty @content.allowed_properties_for_user(@current_user, pixie: 'unknown_pixie')
+      assert_empty @content.allowed_properties_for_user(@current_user, pixie: '')
+    end
+
+    test 'every pixie reads a visibility the concept scheme form offers under content tools' do
+      assert_equal DataCycleCore::ConceptScheme::VISIBILITY_GROUPS[:content_tools].sort, PIXIE_VISIBILITIES.values.sort
+      assert_empty PIXIE_VISIBILITIES.values.difference(DataCycleCore.classification_visibilities)
     end
   end
 end

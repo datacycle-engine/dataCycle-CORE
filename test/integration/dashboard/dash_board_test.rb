@@ -27,6 +27,23 @@ module DataCycleCore
         assert_response :success
       end
 
+      # deactivated systems are struck through in every section, not only among the importers (#52097)
+      test 'admin dashboard marks a deactivated export module as deactivated' do
+        DataCycleCore::ExternalSystem.create!(
+          name: 'Deactivated Dashboard Export',
+          deactivated: true,
+          config: { 'export_config' => { 'endpoint' => 'DataCycleCore::Export::Generic::Endpoint' } }
+        )
+
+        get admin_path
+
+        assert_response :success
+        card = response.parsed_body.at_xpath("//h5[normalize-space(text())='Deactivated Dashboard Export']/ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' card ')][1]")
+
+        assert(card, 'export module card not rendered')
+        assert_includes(card['class'].split, 'deactivated')
+      end
+
       test 'system_admin enqueues a job to update computed attributes (html fallback)' do
         sign_in(@system_admin)
 

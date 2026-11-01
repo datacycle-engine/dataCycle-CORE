@@ -3,10 +3,10 @@
 module DataCycleCore
   module Mcp
     module Tools
-      # The profile of an endpoint: content volume, templates, the detail dimensions it carries
-      # (geodata, elevation data, schedules, images, time series, classifications, filterable
-      # attributes, relations) and, per tool, a verdict on whether it answers anything here
-      # (Mcp::EndpointProfile).
+      # The profile of an endpoint: content volume, templates, how many contents carry each detail
+      # dimension (geodata, elevation data, schedules, images, time series, classifications,
+      # filterable attributes, relations) and, per tool, a verdict on whether it answers anything
+      # here (Mcp::EndpointProfile). Which templates declare a dimension is list_details' answer.
       #
       # ONE tool for all endpoints, with endpoint_id as an argument, rather than one per endpoint:
       # the answer is measured entirely from the respective result space, so there is nothing
@@ -17,6 +17,10 @@ module DataCycleCore
       # Without an argument the tool describes the result space of its own mount. That is the common
       # case on the endpoint mount, where a client cannot name its endpoint at all: it knows only
       # the URL it is connected under.
+      #
+      # That call also returns the server instructions, instance notes included: a client that drops
+      # the initialize result (Open WebUI v0.11) sees them nowhere else, so the description asks for
+      # this call first.
       class DescribeEndpoint < Base
         self.tool_name = 'describe_endpoint'
 
@@ -33,17 +37,22 @@ module DataCycleCore
           }
         end
 
-        # Returns the profile of the described endpoint (see Mcp::EndpointProfile#call).
+        # Returns the profile of the described endpoint (see Mcp::EndpointProfile#call), led by the
+        # server instructions when it is this mount's own.
         def call(arguments:, context:)
           stored_filter, base_query, queryable_here = scope_for(arguments[:endpoint_id], context)
 
-          DataCycleCore::Mcp::EndpointProfile.new(
-            stored_filter:,
-            base_query:,
-            tool_names: Array.wrap(context[:tool_names]),
-            queryable_here:,
-            locale: locale_from(arguments, context).first
-          ).call
+          profile = report_measured_at do
+            DataCycleCore::Mcp::EndpointProfile.new(
+              stored_filter:,
+              base_query:,
+              tool_names: Array.wrap(context[:tool_names]),
+              queryable_here:,
+              locale: context[:locale] || I18n.default_locale
+            ).call
+          end
+
+          queryable_here ? { instructions: context[:instructions], **profile }.compact : profile
         end
 
         private

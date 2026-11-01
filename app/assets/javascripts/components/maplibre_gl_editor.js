@@ -644,34 +644,7 @@ class MapLibreGlEditor extends MapLibreGlViewer {
 					"circle-color": this.definedColors.default,
 				},
 			},
-			{
-				id: "gl-draw-polygon-and-line-vertex-halo-active",
-				type: "circle",
-				filter: [
-					"all",
-					["==", "meta", "vertex"],
-					["==", "$type", "Point"],
-					["!=", "mode", "static"],
-				],
-				paint: {
-					"circle-radius": 7,
-					"circle-color": this.definedColors.white,
-				},
-			},
-			{
-				id: "gl-draw-polygon-and-line-vertex-active",
-				type: "circle",
-				filter: [
-					"all",
-					["==", "meta", "vertex"],
-					["==", "$type", "Point"],
-					["!=", "mode", "static"],
-				],
-				paint: {
-					"circle-radius": 5,
-					"circle-color": this.definedColors.default,
-				},
-			},
+			...this._getDrawVertexStyle(),
 		];
 	}
 	_getDrawPolygonStyle() {
@@ -718,32 +691,49 @@ class MapLibreGlEditor extends MapLibreGlViewer {
 					"circle-color": this.definedColors.default,
 				},
 			},
+			...this._getDrawVertexStyle(),
+		];
+	}
+	/**
+	 * Vertex layers shared by the line and polygon editor.
+	 *
+	 * MapboxDraw's direct_select sets `active: "true"` on every selected vertex (one per click,
+	 * further ones via Shift+click), so a selected vertex is drawn larger and red; without the
+	 * `active` case the selection that the trash button deletes would be invisible.
+	 *
+	 * @return {Array<Object>} the halo and the vertex circle layer
+	 */
+	_getDrawVertexStyle() {
+		const filter = [
+			"all",
+			["==", "meta", "vertex"],
+			["==", "$type", "Point"],
+			["!=", "mode", "static"],
+		];
+		const isSelected = ["==", ["get", "active"], "true"];
+
+		return [
 			{
 				id: "gl-draw-polygon-and-line-vertex-halo-active",
 				type: "circle",
-				filter: [
-					"all",
-					["==", "meta", "vertex"],
-					["==", "$type", "Point"],
-					["!=", "mode", "static"],
-				],
+				filter: filter,
 				paint: {
-					"circle-radius": 7,
+					"circle-radius": ["case", isSelected, 9, 7],
 					"circle-color": this.definedColors.white,
 				},
 			},
 			{
 				id: "gl-draw-polygon-and-line-vertex-active",
 				type: "circle",
-				filter: [
-					"all",
-					["==", "meta", "vertex"],
-					["==", "$type", "Point"],
-					["!=", "mode", "static"],
-				],
+				filter: filter,
 				paint: {
-					"circle-radius": 5,
-					"circle-color": this.definedColors.default,
+					"circle-radius": ["case", isSelected, 7, 5],
+					"circle-color": [
+						"case",
+						isSelected,
+						this.definedColors.red,
+						this.definedColors.default,
+					],
 				},
 			},
 		];

@@ -8,11 +8,19 @@ data = if @linked_stored_filter.present?
          content.send(:"#{key}_overlay")
        end
 
-if data.present?
-  api_property_definition = api_definition(definition)
+api_property_definition = api_definition(definition)
+key_new = attribute_key(key, definition)
+key_new = api_property_definition.dig('transformation', 'name') if api_property_definition.dig('transformation', 'method') == 'append'
 
-  key_new = attribute_key(key, definition)
-  key_new = api_property_definition.dig('transformation', 'name') if api_property_definition.dig('transformation', 'method') == 'append'
+if flat_graph?
+  # the ids, not the rows: a things row carries 50-200KB of jsonb that a {"@id"} never reads, per
+  # linked thing, per node. The emptiness check has to come off the ids, because data.present?
+  # loads the relation - ActiveRecord::Relation#blank? reads records. With a @linked_stored_filter
+  # the rows load regardless: filter_contents compares the ids in Ruby.
+  ids = data.pluck(:id)
+
+  json[key_new] = graph_node_references(:things, ids) if ids.present?
+elsif data.present?
   new_fields = subtree_for(key_new, options[:fields])
   new_include = subtree_for(key_new, options[:include])
 

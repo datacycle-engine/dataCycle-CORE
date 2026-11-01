@@ -22,7 +22,10 @@ module DataCycleCore
     scope :user_groups_with_permission, ->(key) { key.blank? ? none : where('permissions ? :key', key:) }
 
     DataCycleCore::Feature::UserGroupClassification.attribute_relations.each do |key, config|
-      has_many key.to_sym, -> { for_tree(config['tree_label']) }, through: :concept_user_groups, source: :concept
+      # When UserGroup joins this relation, a condition on concept_schemes would move into that
+      # table's own join: for_tree's LEFT JOIN would then filter nothing, and joins(:concept_scheme)
+      # would drop every group without a matching concept from left_joins and eager_load.
+      has_many key.to_sym, -> { where(concept_scheme_id: DataCycleCore::ConceptScheme.where(name: config['tree_label']).select(:id)) }, through: :concept_user_groups, source: :concept
 
       define_singleton_method key.to_sym do
         concepts.includes(:concept_scheme).where(concept_schemes: { name: config['tree_label'] })

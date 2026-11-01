@@ -18,6 +18,12 @@ module DataCycleCore
     scope :without_hidden, -> { where(hidden: false) }
     scope :only_hidden, -> { where(hidden: true) }
     scope :for_scheme, ->(cs_name) { includes(:concept_scheme).where(concept_scheme: { name: cs_name }) }
+    # Rows whose content lies in +things+ (e.g. an endpoint's query), as a correlated EXISTS.
+    # except(UNION_FILTER_EXCEPTS): the union clauses make the query unusable as a subquery;
+    # Concept.thing_counts_for_tree performs the same cleanup.
+    scope :for_things_in, lambda { |things|
+      where(things.where('things.id = collected_concept_contents.thing_id').except(*DataCycleCore::Filter::Common::Union::UNION_FILTER_EXCEPTS).select(1).arel.exists)
+    }
 
     def readonly?
       true

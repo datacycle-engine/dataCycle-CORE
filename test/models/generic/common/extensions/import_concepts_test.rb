@@ -33,7 +33,7 @@ module DataCycleCore
               captured = data
               [{ 'id' => 'csl-1' }]
             }) do
-              @subject.import_concept_schemes(utility_object: import_object('ics_step'), iterator: scheme_iterator, data_processor:, external_system_processor:, options: { import: {} })
+              assert(@subject.import_concept_schemes(utility_object: import_object('ics_step'), iterator: scheme_iterator, data_processor:, external_system_processor:, options: { import: {} }))
             end
 
             assert_equal([{ name: 'CS One', external_key: 'cs-1', external_source_id: @local_system.id }], captured)
@@ -44,9 +44,11 @@ module DataCycleCore
             external_system_processor = ->(**) { [] }
 
             stub_instrument do
-              assert_nothing_raised do
+              result = assert_nothing_raised do
                 @subject.import_concept_schemes(utility_object: import_object('icse_step'), iterator: scheme_iterator, data_processor:, external_system_processor:, options: { import: {} })
               end
+
+              assert_not(result)
             end
           end
 
@@ -63,7 +65,9 @@ module DataCycleCore
               [{ 'id' => 'link-1' }]
             }) do
               DataCycleCore::ConceptPolygon.stub(:upsert_all_geoms, 1) do
-                @subject.import_concepts(utility_object: import_object('ic_step'), iterator: concept_iterator, data_processor:, data_transformer:, data_mapping_processor:, data_geom_processor:, options: { import: {} })
+                result = @subject.import_concepts(utility_object: import_object('ic_step'), iterator: concept_iterator, data_processor:, data_transformer:, data_mapping_processor:, data_geom_processor:, options: { import: {} })
+
+                assert(result)
               end
             end
 
@@ -95,9 +99,11 @@ module DataCycleCore
             data_geom_processor = ->(**) { [] }
 
             stub_instrument do
-              assert_nothing_raised do
+              result = assert_nothing_raised do
                 @subject.import_concepts(utility_object: import_object('ice_step'), iterator: concept_iterator, data_processor:, data_transformer:, data_mapping_processor:, data_geom_processor:, options: { import: {} })
               end
+
+              assert_not(result)
             end
           end
 

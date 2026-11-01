@@ -3,10 +3,8 @@
 Schwesterdatei zu [`../setup.md`](../setup.md): dieselben Server, anderer Client. Claude Desktop kann die
 HTTP-Konfiguration von Claude Code **nicht** übernehmen und braucht eine stdio-Brücke.
 
-> **Was hier nicht steht, weil es genau einen Ort hat:** der eigene API-Token
-> ([`../setup.md`](../setup.md), Schritt 1), die Endpoint-UUIDs und Server-Namen
-> ([`../setup.md`](../setup.md), Schritt 2) und alle Trefferzahlen samt Tool-Anzahl
-> ([`../testabfragen.md`](../testabfragen.md)). Diese Datei ergänzt nur den Client.
+> **Was hier nicht steht, weil es genau einen Ort hat:** der eigene API-Token und die Server-URLs
+> ([`../setup.md`](../setup.md)). Diese Datei ergänzt nur den Client.
 
 Warum überhaupt eine Brücke und nicht der Weg von Claude Code, steht im nächsten Abschnitt.
 
@@ -46,13 +44,13 @@ Standardbibliothek, läuft mit dem System-Python (3.9) ohne Installation. Zwei V
 | macOS | `~/Library/Application Support/Claude/claude_desktop_config.json` |
 | Windows | `%APPDATA%\Claude\claude_desktop_config.json` |
 
-Ein Eintrag je Server. Beispiel für einen Endpoint-Server — `<UUID>` aus [`../setup.md`](../setup.md)
-Schritt 2, `<TOKEN>` aus Schritt 1:
+Ein Eintrag je Server. Beispiel für einen Endpoint-Server — `<UUID>` liefert `list_endpoints`,
+`<TOKEN>` siehe [`../setup.md`](../setup.md), Abschnitt „Zugang":
 
 ```json
 {
   "mcpServers": {
-    "datacycle-tourismus": {
+    "datacycle-endpoint": {
       "command": "/usr/bin/python3",
       "args": ["/Users/DEINNAME/.claude/bin/mcp-http-bridge.py"],
       "env": {
@@ -65,9 +63,8 @@ Schritt 2, `<TOKEN>` aus Schritt 1:
 ```
 
 Der instanzweite Server unterscheidet sich nur in der URL (`/api/mcp` statt
-`/api/v4/endpoints/<UUID>/mcp`). Die Server-Namen sollten mit denen in Claude Code übereinstimmen —
-sonst greifen die Copy-Paste-Prompts aus [`../testabfragen.md`](../testabfragen.md) nicht, die den Server
-im Text festlegen.
+`/api/v4/endpoints/<UUID>/mcp`). Die Server-Namen am besten wie in Claude Code wählen, dann gelten
+Prompts, die einen Server beim Namen nennen, in beiden Clients.
 
 Steuerung über Umgebungsvariablen:
 
@@ -116,8 +113,8 @@ Erwartet: eine `initialize`-Antwort mit `serverInfo` und danach die Tool-Liste. 
 Zeile `[mcp-http-bridge] verbinde mit … (Token: ja)` — steht dort `Token: nein`, greift `MCP_TOKEN`
 nicht.
 
-Danach in Desktop: die Prompts aus [`../testabfragen.md`](../testabfragen.md) durchgehen. Dort steht auch
-die erwartete Tool-Anzahl je Server; weicht sie ab, zeigt die Config auf die falsche URL.
+Danach in Desktop: die Tool-Liste muss dieselbe sein wie per `curl` gegen dieselbe URL (siehe
+„Parität zu Claude Code prüfen"); weicht sie ab, zeigt die Config auf die falsche URL.
 
 ## Schritt 5 — Prompts und Resources finden
 

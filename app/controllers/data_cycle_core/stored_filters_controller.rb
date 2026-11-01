@@ -8,10 +8,10 @@ module DataCycleCore
 
     def index
       @page = (index_params[:page] || 1).to_i
-      @stored_searches = current_user.stored_filters.order(updated_at: :desc).page(@page)
+      @stored_searches = current_user.stored_filters.recently_seen.page(@page)
       @history_count = @stored_searches.total_count
       @last_page = @stored_searches.last_page?
-      @stored_searches = @stored_searches.group_by { |c| l(c.updated_at&.to_date, format: :long, locale: helpers.active_ui_locale) }
+      @stored_searches = @stored_searches.group_by { |c| l(c.seen_at&.to_date, format: :long, locale: helpers.active_ui_locale) }
 
       respond_to do |format|
         format.html
@@ -63,7 +63,9 @@ module DataCycleCore
         format.json do
           partial = "data_cycle_core/stored_filters/#{index_params[:partial].presence || 'saved_searches_list'}"
 
-          @stored_searches.reorder(updated_at: :desc) if @search_param.blank?
+          # the favorites dropdown opens sorted by last open (_search_favorites_short) and reloads through
+          # here once its filter box is cleared; the saved searches list pages stay sorted by name
+          @stored_searches = @stored_searches.reorder(nil).recently_seen if @search_param.blank? && index_params[:partial] == 'saved_searches_dropdown_list'
 
           json = {
             html: render_to_string(
@@ -138,7 +140,7 @@ module DataCycleCore
     end
 
     def destroy
-      @stored_filter.filter_uses.update_all(linked_stored_filter_id: nil)
+      @stored_filter.unlink_filter_uses!
 
       if @stored_filter.update(name: nil)
         redirect_back_or_to(root_path, notice: (I18n.t 'controllers.success.destroyed', data: DataCycleCore::StoredFilter.model_name.human(count: 1, locale: helpers.active_ui_locale), locale: helpers.active_ui_locale))

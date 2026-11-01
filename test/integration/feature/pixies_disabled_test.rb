@@ -3,13 +3,14 @@
 require 'test_helper'
 
 module DataCycleCore
-  # What a project that merges the pixies without turning them on gets (#47879, #47881).
+  # What a project that merges the pixies without turning them on gets (#47879, #47881, #47878,
+  # #47882).
   #
-  # The three features own UI that is rendered into surfaces they do not own -- the focus point
+  # The pixies own UI that is rendered into surfaces they do not own -- the focus point
   # editor's button column on an image's detail page, the toolbar of every text editor, the
   # classification editors of the edit form, the upload mask -- and their routes and controller
   # mixins are wired at boot, before any flag is read. So the rollout question is not whether the
-  # pixies work, but whether everything they were woven into still works with all three off.
+  # pixies work, but whether everything they were woven into still works with all of them off.
   #
   # #with_pixies_disabled flips :enabled: and :allowed: rather than stubbing #allowed?, because
   # #enabled? reads DataCycleCore.features itself.
@@ -26,9 +27,9 @@ module DataCycleCore
       @content = pixie_image('PixiesDisabled', with_asset: true)
     end
 
-    test 'all three report themselves unavailable' do
+    test 'every pixie reports itself unavailable' do
       with_pixies_disabled do
-        ['AnnotationPixie', 'ImageDescriptionPixie', 'ClassificationPixie'].each do |name|
+        PIXIES.map(&:camelize).each do |name|
           feature = DataCycleCore::Feature[name]
 
           assert_not_predicate feature, :enabled?, "expected #{name} disabled"
@@ -95,14 +96,13 @@ module DataCycleCore
     # template opt-in but never enables the feature is the case to pin: the opt-in stands and the
     # wand still has to stay away, while the aiLector beside it is untouched.
     test 'a text editor toolbar keeps the aiLector button and loses the pixie wand' do
-      lector = DataCycleCore::Feature['AiLector']
-
       # with the feature on, the opt-in puts a wand in that toolbar -- otherwise the assertion
       # below would hold whatever the guards did
       with_text_property('description', 'alt_text') { get edit_thing_path(@content) }
 
       assert_response :success
       assert_select '.image-description-pixie-button', { minimum: 1 }, 'expected the opt-in to render a wand while the feature is on'
+      lector_buttons = css_select('.ai-lector-dropdown-button').size
 
       with_pixies_disabled do
         with_text_property('description', 'alt_text') { get edit_thing_path(@content) }
@@ -113,7 +113,7 @@ module DataCycleCore
       # the editor the wand sat in is still rendered
       assert_select 'div.form-element[data-key*=?]', 'description', { minimum: 1 }, 'expected the description editor without its wand'
       # the aiLector is enabled independently and renders from the same partial
-      assert_select '.ai-lector-dropdown-button', (lector&.enabled? ? { minimum: 1 } : 0)
+      assert_select '.ai-lector-dropdown-button', lector_buttons
     end
 
     # Every pixie route is drawn at boot -- Routes::AnnotationPixie and friends run before any flag
@@ -127,6 +127,18 @@ module DataCycleCore
         assert_response :unauthorized
 
         post description_suggestion_things_path, params: { thing_id: @content.id, attribute_key: 'description', locale: 'de' }, headers: JSON_HEADERS
+
+        assert_response :unauthorized
+
+        post generate_description_thing_path(@content), params: { attribute_key: 'description', locale: 'de' }, headers: JSON_HEADERS
+
+        assert_response :unauthorized
+
+        post generate_stock_image_thing_path(@content), params: { attribute_key: 'image', locale: 'de' }, headers: JSON_HEADERS
+
+        assert_response :unauthorized
+
+        post accept_stock_image_thing_path(@content), params: { attribute_key: 'image', stock_image: 'data:image/png;base64,', signature: 'x' }, headers: JSON_HEADERS
 
         assert_response :unauthorized
       end
@@ -184,7 +196,7 @@ module DataCycleCore
       before_state = feature_availability
 
       with_pixies_disabled do
-        assert_equal before_state, feature_availability.except('annotation_pixie', 'image_description_pixie', 'classification_pixie')
+        assert_equal before_state, feature_availability
       end
     end
 
@@ -203,7 +215,7 @@ module DataCycleCore
           end
 
         [key.to_s, available]
-      }.except('annotation_pixie', 'image_description_pixie', 'classification_pixie')
+      }.except(*PIXIES)
     end
   end
 end

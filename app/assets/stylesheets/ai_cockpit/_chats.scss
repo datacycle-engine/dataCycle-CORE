@@ -1,0 +1,117 @@
+@use "mixins" as *;
+
+// the latest chats in their tile (ai_cockpit/_chats_list.html.erb), shaped like .ac-chats-skeleton
+.ac-chats {
+  padding: 2px 16px;
+
+  @include sm {
+    padding: 4px 20px;
+  }
+}
+
+.ac-chats__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ac-chats__item + .ac-chats__item {
+  border-top: 1px solid var(--color-line-soft);
+}
+
+// a phone shows three chats, and a link to the others below them
+.ac-chats__item:nth-child(n + 4) {
+  @include mobile {
+    display: none;
+  }
+}
+
+.ac-chat {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-inline: -8px;
+  padding: 12px 8px;
+  border-radius: var(--radius-button-sm);
+  transition: background-color 150ms;
+
+  &:hover {
+    background: var(--color-surface-muted);
+  }
+
+  @include sm {
+    gap: 14px;
+    padding-block: 14px;
+  }
+}
+
+.ac-chat__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: var(--radius-button-sm);
+  background: var(--color-surface-tint);
+  color: var(--color-accent-text);
+
+  @include sm {
+    width: 36px;
+    height: 36px;
+  }
+}
+
+.ac-chat__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.ac-chat__title,
+.ac-chat__snippet {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ac-chat__title {
+  font-weight: 600;
+  color: var(--color-ink);
+
+  @include sm {
+    font-size: var(--text-chat-title);
+  }
+}
+
+.ac-chat__snippet {
+  font-size: var(--text-small);
+  color: var(--color-muted);
+}
+
+.ac-chat__time {
+  display: block;
+  font-size: var(--text-meta);
+  white-space: nowrap;
+  color: var(--color-subtle);
+}
+
+.ac-chat__chevron {
+  color: var(--color-placeholder);
+}
+
+.ac-chats__all {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  border-top: 1px solid var(--color-line-soft);
+  font-size: var(--text-small);
+  font-weight: 600;
+  color: var(--color-accent-text);
+  transition: color 150ms;
+
+  &:hover {
+    color: var(--color-accent-text-hover);
+  }
+}

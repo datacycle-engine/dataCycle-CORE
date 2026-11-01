@@ -132,20 +132,8 @@ module DataCycleCore
           id if id.is_a?(::String) && id.present?
         end
 
-        # An id in the spelling the column stores it in, nil if it is no uuid.
-        #
-        # The lookup below answers with the ids as Postgres holds them, so a reference written in
-        # another spelling has to be normalised before it can be matched against them. The
-        # column's own type does exactly that, down to the nil for something that is no uuid --
-        # which then matches nothing, just as a lookup on it would have found nothing.
-        #
-        # @param id [String, nil]
-        # @return [String, nil]
-        def stored_id(id)
-          DataCycleCore::Thing.type_for_attribute(:id).cast(id)
-        end
-
-        # Templates of the content the reference-only items point at, keyed by id.
+        # Templates of the content the reference-only items point at, keyed by id in the spelling
+        # the id column stores (Thing.stored_id), which is how the lookup answers.
         #
         # Resolved in one query up front. APIv4 reduces every embedded item to a bare id and
         # validation re-runs once per pushed locale, so looking each one up on its own would cost
@@ -154,7 +142,7 @@ module DataCycleCore
         # @param data [Array] Embedded data items
         # @return [Hash{String => String}] template_name by id, ids without content absent
         def referenced_template_names(data)
-          ids = data.filter_map { |item| stored_id(reference_id(item)) }
+          ids = data.filter_map { |item| DataCycleCore::Thing.stored_id(reference_id(item)) }
           return {} if ids.blank?
 
           DataCycleCore::Thing.where(id: ids).pluck(:id, :template_name).to_h
@@ -180,7 +168,7 @@ module DataCycleCore
           id = reference_id(item)
           return false if id.nil?
 
-          allowed_template_names.include?(referenced_templates[stored_id(id)])
+          allowed_template_names.include?(referenced_templates[DataCycleCore::Thing.stored_id(id)])
         end
 
         # Validates a single embedded item against its template.

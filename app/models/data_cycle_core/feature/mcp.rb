@@ -53,10 +53,9 @@ module DataCycleCore
           enabled? && geo_configuration[:enabled].present?
         end
 
-        # Trees in which a place name is resolved to a concept. Order = priority for ambiguous
-        # place names: in vcloud-dev "Vorarlberg" exists as a concept in four trees (Administrative
-        # Einheiten, Feratel - Orte, Feratel - Marketinggruppen, Eyebase - Tags); without a fixed
-        # order the result would hang on whichever tree is found first.
+        # Trees in which a place name is resolved to concepts. Mcp::GeoScope.resolve looks the name
+        # up in every one of them, because the trees complement each other: a content the first tree
+        # does not locate is often located by the next one.
         #
         # The default names the one tree dataCycle computes itself: data_cycle_basic's
         # administrative_unit_classifications derives "Administrative Einheiten" from the content's

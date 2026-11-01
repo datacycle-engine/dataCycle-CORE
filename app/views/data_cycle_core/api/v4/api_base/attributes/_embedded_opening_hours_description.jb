@@ -36,10 +36,19 @@ json ||= {}
 
 data = load_embedded_object(content, key, options[:languages], definition)
 
-if data.present?
-  key_name = attribute_key(key, definition)
-  api_property_definition = api_definition(definition)
-  key_name = api_property_definition.dig('transformation', 'name') if api_property_definition.dig('transformation', 'method') == 'append'
+api_property_definition = api_definition(definition)
+key_name = attribute_key(key, definition)
+key_name = api_property_definition.dig('transformation', 'name') if api_property_definition.dig('transformation', 'method') == 'append'
+
+if flat_graph?
+  # an opening hours description is an embedded Thing with a things uuid of its own, so it is hoisted
+  # like every other embedded property (see _embedded.jb). It carries no translated: true in the
+  # schema, so load_embedded_object materialises the rows either way - the pluck reads loaded records
+  # here and only keeps the emptiness check off data.present?.
+  ids = data&.pluck(:id)
+
+  json[key_name] = graph_node_references(:things, ids) if ids.present?
+elsif data.present?
   new_fields = subtree_for(key_name, options[:fields])
   new_include = subtree_for(key_name, options[:include])
   translatable_embedded = content.properties_for(key)['translated'] || false

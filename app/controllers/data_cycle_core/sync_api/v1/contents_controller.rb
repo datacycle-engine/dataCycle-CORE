@@ -97,9 +97,30 @@ module DataCycleCore
 
           query = query.watch_list_id(endpoint_id) unless @watch_list.nil?
           query = query.content_ids(params[:content_id]) if params&.dig(:content_id).present?
-          query = query.valid_since(@updated_since) if @updated_since.present?
+          @full_delivery = endpoint_changed_since?(@updated_since)
+          query = query.valid_since(@updated_since) if @updated_since.present? && !@full_delivery
 
           query
+        end
+
+        # A filter edit pulls contents into the result whose cache_valid_since predates updated_since
+        # (e.g. a concept added to the stored filter), and an edit of the linked stored filter changes
+        # the relations inside contents that did not change themselves - a delta would miss both, so
+        # the whole result is delivered instead. The same holds for every collection these filters
+        # include via their parameters (e.g. union_filter_ids), transitively. Collections bump
+        # updated_at on every assignment.
+        #
+        # @param time [ActiveSupport::TimeWithZone, nil] the requested updated_since
+        # @return [Boolean] true if the stored filter, its linked stored filter, the collection or any
+        #   collection they include was edited at or after +time+
+        def endpoint_changed_since?(time)
+          return false if time.blank?
+
+          endpoints = [@stored_filter, @linked_stored_filter, @watch_list].compact
+          collection_ids = endpoints.map(&:id) + endpoints.grep(DataCycleCore::StoredFilter).flat_map { |filter| filter.referenced_ids_nested(types: DataCycleCore::StoredFilter::COLLECTION_REFERENCE_FILTER_TYPES).to_a }
+          changed = DataCycleCore::Collection.where(id: collection_ids).exists?(['collections.updated_at >= ?', time])
+          Rails.logger.info("[SyncApi] full delivery for endpoint #{permitted_params[:id]}: changed since updated_since=#{time.iso8601}") if changed
+          changed
         end
 
         def list_api_deleted_request(contents)
@@ -136,10 +157,9 @@ module DataCycleCore
         end
 
         def api_plain_meta(count, pages)
-          {
-            total: count,
-            pages:
-          }
+          meta = { total: count, pages: }
+          meta[:fullDelivery] = true if @full_delivery
+          meta
         end
       end
     end

@@ -108,6 +108,29 @@
       "note": "no untrusted data: the payload is written by Marshal.dump in this process' own forked child and read back over the IO.pipe created here (parent holds only the read end). Nothing external can reach this buffer, and the round trip has to carry an exception class + backtrace, which json cannot represent."
     },
     {
+      "warning_type": "Remote Code Execution",
+      "warning_code": 25,
+      "fingerprint": "84fbe9db20d82d184fcccac796a2bcc67ecfa7107c39e9da3fb410c811de680d",
+      "check_name": "Deserialize",
+      "message": "Use of `Marshal.load` may be dangerous",
+      "file": "app/models/data_cycle_core/generic/common/import_functions_helper.rb",
+      "line": 110,
+      "link": "https://brakemanscanner.org/docs/warning_types/unsafe_deserialization",
+      "code": "Marshal.load(output)",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "DataCycleCore::Generic::Common::ImportFunctionsHelper",
+        "method": "page_report"
+      },
+      "user_input": null,
+      "confidence": "Weak",
+      "cwe_id": [
+        502
+      ],
+      "note": "no untrusted data: the payload is written by Marshal.dump in this process' own forked child and read back over the IO.pipe that run_page_process creates (parent holds only the read end). Nothing external can reach this buffer, and the round trip has to carry an exception class + backtrace, which json cannot represent."
+    },
+    {
       "warning_type": "Dangerous Eval",
       "warning_code": 13,
       "fingerprint": "8aaa24bf2bd5c2661459da114235ce91d4d832c2bf9615a7777f003500f85b05",
@@ -177,29 +200,6 @@
         95
       ],
       "note": "developer-only config DSL, not reachable by end users: 'download.archive_from' is a ruby expression taken from the external_system yaml config in the repository (e.g. '2.days.ago') and is evaluated to build a date. eval without an explicit binding uses the call-site binding, so this call cannot be moved into a shared helper without changing what a config string is able to reference."
-    },
-    {
-      "warning_type": "Remote Code Execution",
-      "warning_code": 25,
-      "fingerprint": "ca009151bdbdf34a1cc4ef8dd4be1d449075513ce91fd6c9e6b306e1b922a408",
-      "check_name": "Deserialize",
-      "message": "Use of `Marshal.load` may be dangerous",
-      "file": "app/models/data_cycle_core/generic/common/import_functions.rb",
-      "line": 124,
-      "link": "https://brakemanscanner.org/docs/warning_types/unsafe_deserialization",
-      "code": "Marshal.load(read.read)",
-      "render_path": null,
-      "location": {
-        "type": "method",
-        "class": "DataCycleCore::Generic::Common::ImportFunctions",
-        "method": "DataCycleCore::Generic::Common::ImportFunctions.import_sequential"
-      },
-      "user_input": null,
-      "confidence": "Weak",
-      "cwe_id": [
-        502
-      ],
-      "note": "no untrusted data: the payload is written by Marshal.dump in this process' own forked child and read back over the IO.pipe created here (parent holds only the read end). Nothing external can reach this buffer, and the round trip has to carry an exception class + backtrace, which json cannot represent."
     },
     {
       "warning_type": "Dangerous Eval",

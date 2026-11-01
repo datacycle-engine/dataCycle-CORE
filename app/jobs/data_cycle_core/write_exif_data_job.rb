@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require 'mini_exiftool_vendored'
-
 module DataCycleCore
   class WriteExifDataJob < UniqueApplicationJob
     EXIF_ARRAY_DATA_TYPES = ['Keywords', 'Subject'].freeze
@@ -59,10 +57,18 @@ module DataCycleCore
 
       return unless exif_data.changed?
 
-      exif_data.save
+      save_into_blob(exif_data, asset.file.blob)
       update_variants(thing, updated_values)
     rescue MiniExiftool::Error
       nil
+    end
+
+    # ExifTool rewrites the blob's file in place, and ActiveStorage verifies the blob's checksum whenever it
+    # opens the file, e.g. to process a variant: a stale checksum would raise ActiveStorage::IntegrityError.
+    def save_into_blob(exif_data, blob)
+      return unless exif_data.save
+
+      blob.update_columns(checksum: OpenSSL::Digest::MD5.file(exif_data.filename).base64digest)
     end
 
     def update_variants(thing, updated_values)
@@ -88,7 +94,7 @@ module DataCycleCore
 
           next unless exif_data.changed?
 
-          exif_data.save
+          save_into_blob(exif_data, asset.file.blob)
           variant.invalidate_self
         end
       end

@@ -4,6 +4,7 @@ en:
       doorkeeper/application:
         name: "Name"
         redirect_uri: "Redirect URI"
+        trusted: "Trusted"
     errors:
       models:
         doorkeeper/application:
@@ -32,9 +33,10 @@ en:
         error: "Whoops! Check your form for possible errors"
       help:
         confidential: "Application will be used where the client secret can be kept confidential. Native mobile apps and Single Page Apps are considered non-confidential."
+        trusted: "The application gets access without the consent screen, provided it is confidential."
         redirect_uri: "Use one line per URI"
         blank_redirect_uri: "Leave it blank if you configured your provider to use Client Credentials, Resource Owner Password Credentials or any other grant type that doesn't require redirect URI."
-        scopes: "Separate scopes with spaces. Leave blank to use the default scopes."
+        scopes: "Separate scopes with spaces. Left blank, the application may request any scope."
       edit:
         title: "Edit application"
       index:
@@ -43,6 +45,7 @@ en:
         name: "Name"
         callback_url: "Callback URL"
         confidential: "Confidential?"
+        trusted: "Trusted?"
         actions: "Actions"
         confidentiality:
           "yes": "Yes"
@@ -56,6 +59,7 @@ en:
         secret_hashed: "Secret hashed"
         scopes: "Scopes"
         confidential: "Confidential"
+        trusted: "Trusted"
         callback_urls: "Callback urls"
         actions: "Actions"
         not_defined: "Not defined"
@@ -170,6 +174,7 @@ en:
       email: "View your email address"
       roles: "View your role"
       groups: "View your groups"
+      mcp: "Query the content your account may see, via MCP"
       address: "View your physical address"
       phone: "View your phone number"
 

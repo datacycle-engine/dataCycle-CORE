@@ -75,7 +75,7 @@ module DataCycleCore
 
           if content.embedded?
             update_contents.concat(Array.wrap(content.related_contents(embedded: true)))
-            content = content.related_contents.first
+            content = content.embedding_owner
           end
 
           return true if content.nil?
@@ -111,6 +111,8 @@ module DataCycleCore
 
             link_delete_history
             copy_external_keys(external_source_id, external_key)
+            # after both copies the original can hold a reference twice, once as a duplicate sync
+            original.external_system_syncs.redundant_duplicates.delete_all
           end
         end
 

@@ -8,6 +8,7 @@ require_relative '../../helpers/minitest_hook_helper'
 module DataCycleCore
   class DataCycleApiV4Test < ActiveSupport::TestCase
     include DataCycleCore::MinitestHookHelper
+    include DataCycleCore::ActiveStorageHelper
 
     POSSIBLE_ENTITIES = [
       { '@type': 'Event', name: 'Test Event' },
@@ -53,6 +54,19 @@ module DataCycleCore
 
     def api_strategy
       DataCycleCore::Generic::DataCycleApiV4::Webhook.new(@external_system, nil, nil, nil)
+    end
+
+    # the webhook_source of every content the create and update webhooks are run for
+    def record_webhook_sources
+      sources = { update: [], create: [] }
+      originals = sources.keys.index_with { |action| DataCycleCore::Webhook.const_get(action.to_s.classify).method(:execute_all) }
+      sources.each_key do |action|
+        DataCycleCore::Webhook.const_get(action.to_s.classify).define_singleton_method(:execute_all) { |data, **| sources[action] << data.webhook_source }
+      end
+      yield
+      sources
+    ensure
+      originals&.each { |action, original| DataCycleCore::Webhook.const_get(action.to_s.classify).define_singleton_method(:execute_all, original) }
     end
 
     def api_strategy_minimal
@@ -870,36 +884,30 @@ module DataCycleCore
     end
 
     test 'create thing via data_cycle_api_v4 webhook with image and asset (remote_file_url)' do
-      source_file = File.join(DataCycleCore::TestPreparations::ASSETS_PATH, 'images', 'test_rgb.jpeg')
-      import_dir = Rails.root.join('private', 'import')
-      FileUtils.mkdir_p(import_dir)
-      tmp_file = Tempfile.new(['api_v4_image', '.jpeg'], import_dir)
-      FileUtils.cp(source_file, tmp_file.path)
-
-      result = api_strategy.create({
-        '@type' => 'Event',
-        '@id' => 'test-id-1',
-        'name' => 'Test Event 1',
-        'image' => [
-          {
-            '@id' => 'temp-id2',
-            '@type' => 'Bild',
-            'name' => 'Test-ImageObject 1',
-            'asset' => {
-              'remote_file_url' => tmp_file.path
+      with_local_import_file do |path|
+        result = api_strategy.create({
+          '@type' => 'Event',
+          '@id' => 'test-id-1',
+          'name' => 'Test Event 1',
+          'image' => [
+            {
+              '@id' => 'temp-id2',
+              '@type' => 'Bild',
+              'name' => 'Test-ImageObject 1',
+              'asset' => {
+                'remote_file_url' => path
+              }
             }
-          }
-        ]
-      }, @external_system, @current_user)
+          ]
+        }, @external_system, @current_user)
 
-      content = DataCycleCore::Thing.find(result.dig(:meta, :thing_id))
+        content = DataCycleCore::Thing.find(result.dig(:meta, :thing_id))
 
-      assert_predicate content.image, :present?
-      assert_predicate content.image.first.asset, :present?
-      assert_equal 'Test-ImageObject 1', content.image.first.name
-      assert_equal 'temp-id2', content.image.first.external_key
-    ensure
-      tmp_file&.close!
+        assert_predicate content.image, :present?
+        assert_predicate content.image.first.asset, :present?
+        assert_equal 'Test-ImageObject 1', content.image.first.name
+        assert_equal 'temp-id2', content.image.first.external_key
+      end
     end
 
     # 127.0.0.1 is refused by the SSRF guard before any request goes out, raising the same
@@ -1038,6 +1046,57 @@ module DataCycleCore
         assert_operator content.updated_at, :>, time_before_update
         assert_equal @current_user.id, content.updated_by
       end
+    end
+
+    test 'writes a translation pushed as language values alone via data_cycle_api_v4 webhook' do
+      poi = create_content_in_external_system(type: 'POI')
+
+      result = api_strategy.create({
+        '@id' => poi.id,
+        '@type' => poi.template_name,
+        'name' => [{ '@language' => 'en', '@value' => 'Test POI en' }]
+      }, @external_system, @current_user)
+
+      content = DataCycleCore::Thing.find(poi.id)
+
+      assert result[:success]
+      assert_equal [poi.id], result.dig(:meta, :updated).pluck(:thing_id)
+      assert_nil result[:warnings]
+      assert_equal 'Test POI', I18n.with_locale(:de) { content.name }
+      assert_equal 'Test POI en', I18n.with_locale(:en) { content.name }
+    end
+
+    test 'ignores a translation pushed in a language the system does not have via data_cycle_api_v4 webhook' do
+      poi = create_content_in_external_system(type: 'POI')
+
+      result = api_strategy.create({
+        '@id' => poi.id,
+        '@type' => poi.template_name,
+        'name' => [{ '@language' => 'en-GB', '@value' => 'Test POI en-GB' }]
+      }, @external_system, @current_user)
+
+      assert result[:success]
+      assert_empty result.dig(:meta, :updated)
+      assert_equal [{ message: "Some values were ignored: 'name' (language 'en-GB' not available)", path: [] }], result[:warnings]
+      assert_equal ['de'], DataCycleCore::Thing::Translation.where(thing_id: poi.id).pluck(:locale)
+    end
+
+    test 'skips the unavailable languages of a translated value via data_cycle_api_v4 webhook' do
+      poi = create_content_in_external_system(type: 'POI')
+
+      result = api_strategy.create({
+        '@id' => poi.id,
+        '@type' => poi.template_name,
+        'name' => [
+          { '@language' => 'en', '@value' => 'Test POI en' },
+          { '@language' => 'en-GB', '@value' => 'Test POI en-GB' }
+        ]
+      }, @external_system, @current_user)
+
+      assert_equal [poi.id], result.dig(:meta, :updated).pluck(:thing_id)
+      assert_equal [{ message: "Some values were ignored: 'name' (language 'en-GB' not available)", path: [] }], result[:warnings]
+      assert_equal ['de', 'en'], DataCycleCore::Thing::Translation.where(thing_id: poi.id).order(:locale).pluck(:locale)
+      assert_equal 'Test POI en', I18n.with_locale(:en) { DataCycleCore::Thing.find(poi.id).name }
     end
 
     test 'can delete existing fields from thing via data_cycle_api_v4 webhook' do
@@ -1361,6 +1420,27 @@ module DataCycleCore
       assert_equal 'Updated via update', DataCycleCore::Thing.find(poi.id).name
     end
 
+    # The pushing system is where the content's data comes from. Like an import, a push therefore
+    # writes with that system's name as webhook_source: the content's webhooks then skip that system
+    # (Webhook::Base.available_system_names), and features tell the source's writes from an editor's
+    # (Feature::DataHash::AutoGeocode#keep_auto_geocoded_location?).
+    test 'a push writes as its external system, like an import' do
+      poi = create_content_in_external_system(type: 'POI')
+      sources = record_webhook_sources do
+        api_strategy.update({ '@type' => 'POI', '@id' => poi.id, 'name' => 'Updated by its source' }, @external_system, @current_user)
+        api_strategy.create({ '@type' => 'POI', 'name' => 'Created by its source' }, @external_system, @current_user)
+      end
+
+      assert_equal({ update: [@external_system.name], create: [@external_system.name] }, sources.transform_values(&:uniq))
+    end
+
+    test 'a push may not write which coordinates auto-geocoding set' do
+      template = DataCycleCore::Thing.new(template_name: 'Örtlichkeit')
+
+      assert_includes template.property_names, DataCycleCore::Feature::AutoGeocode::OWNERSHIP_PROPERTY
+      assert_not_includes api_strategy.send(:allowed_property_definitions, template, @external_system).keys, DataCycleCore::Feature::AutoGeocode::OWNERSHIP_PROPERTY
+    end
+
     test 'delete without data returns no data via data_cycle_api_v4 webhook' do
       result = api_strategy.delete({}, @external_system, @current_user)
 
@@ -1432,6 +1512,32 @@ module DataCycleCore
       poi.reload
 
       assert_nil poi.external_source_id
+    end
+
+    test 'demote stores the external file as an asset of the image via data_cycle_api_v4 webhook' do
+      with_local_import_file do |path|
+        image = DataCycleCore::TestPreparations.create_content(template_name: 'Bild', data_hash: { name: 'Demote Bild', content_url: path })
+        image.update_columns(external_source_id: @external_system.id, external_key: 'demote-image-1')
+
+        result = api_strategy.demote({ 'ids' => ['demote-image-1'] }, @external_system, @current_user)
+
+        assert result[:success]
+        image.reload
+
+        assert_nil image.external_source_id
+        assert_equal @current_user.id, image.asset.creator_id
+      end
+    end
+
+    test 'demote reports an image whose file cannot be fetched per id and leaves it with its source via data_cycle_api_v4 webhook' do
+      image = DataCycleCore::TestPreparations.create_content(template_name: 'Bild', data_hash: { name: 'Demote Bild kaputt', content_url: Rails.root.join('private', 'missing.jpeg').to_s })
+      image.update_columns(external_source_id: @external_system.id, external_key: 'demote-image-2')
+
+      result = api_strategy.demote({ 'ids' => ['demote-image-2'] }, @external_system, @current_user)
+
+      assert_not result[:success]
+      assert(result[:errors].any? { |e| e[:message].to_s.include?('demote-image-2') })
+      assert_equal @external_system.id, image.reload.external_source_id
     end
 
     test 'cannot demote content from a different external system via data_cycle_api_v4 webhook' do

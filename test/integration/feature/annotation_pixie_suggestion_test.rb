@@ -31,20 +31,20 @@ module DataCycleCore
     test 'it answers with the annotated focus point of a content' do
       content = image_content('AnnotationPixieFocusPoint')
 
-      calls = stub_embedding({ 'focus_point' => { 'x' => 0.25, 'y' => 0.75 } }) do
+      calls = stub_annotation({ 'focus_point' => { 'x' => 0.25, 'y' => 0.75 } }) do
         post focus_point_suggestion_things_path, params: { thing_id: content.id }, headers: JSON_HEADERS
       end
 
       assert_response :success
       assert_in_delta 0.25, response.parsed_body.dig('focus_point', 'x')
       assert_in_delta 0.75, response.parsed_body.dig('focus_point', 'y')
-      assert_equal content.asset.public_url, calls.sole[:image_url]
+      assert_equal content.virtual_web_url, calls.sole[:image_url]
     end
 
     test 'it answers with no focus point when the service found none' do
       content = image_content('AnnotationPixieNoFocusPoint')
 
-      stub_embedding({}) do
+      stub_annotation({}) do
         post focus_point_suggestion_things_path, params: { thing_id: content.id }, headers: JSON_HEADERS
       end
 
@@ -55,19 +55,19 @@ module DataCycleCore
     test 'it works for an asset that has no content yet' do
       asset = upload_image('test_rgb.jpeg')
 
-      calls = stub_embedding({ 'focus_point' => { 'x' => 0.4, 'y' => 0.6 } }) do
+      calls = stub_annotation({ 'focus_point' => { 'x' => 0.4, 'y' => 0.6 } }) do
         post focus_point_suggestion_things_path, params: { asset_id: asset.id, template_name: TEMPLATE_NAME }, headers: JSON_HEADERS
       end
 
       assert_response :success
       assert_in_delta 0.4, response.parsed_body.dig('focus_point', 'x')
-      assert_equal asset.public_url, calls.sole[:image_url]
+      assert_equal asset.web_url, calls.sole[:image_url]
     end
 
     test 'the image url is derived from the asset, never from the request' do
       asset = upload_image('test_rgb.jpeg')
 
-      calls = stub_embedding({}) do
+      calls = stub_annotation({}) do
         post focus_point_suggestion_things_path, params: {
           asset_id: asset.id,
           template_name: TEMPLATE_NAME,
@@ -76,13 +76,13 @@ module DataCycleCore
       end
 
       assert_response :success
-      assert_equal asset.public_url, calls.sole[:image_url]
+      assert_equal asset.web_url, calls.sole[:image_url]
     end
 
     test 'a focus point the service shaped differently answers nil instead of failing' do
       content = image_content('AnnotationPixieOddFocusPoint')
 
-      stub_embedding({ 'focus_point' => [0.25, 0.75] }) do
+      stub_annotation({ 'focus_point' => [0.25, 0.75] }) do
         post focus_point_suggestion_things_path, params: { thing_id: content.id }, headers: JSON_HEADERS
       end
 
@@ -95,7 +95,7 @@ module DataCycleCore
     test 'a focus point outside the image is clamped to its edges' do
       content = image_content('AnnotationPixieOutOfRangeFocusPoint')
 
-      stub_embedding({ 'focus_point' => { 'x' => 1.4, 'y' => -0.2 } }) do
+      stub_annotation({ 'focus_point' => { 'x' => 1.4, 'y' => -0.2 } }) do
         post focus_point_suggestion_things_path, params: { thing_id: content.id }, headers: JSON_HEADERS
       end
 

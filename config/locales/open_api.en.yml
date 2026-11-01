@@ -23,7 +23,12 @@ en:
         Condition per attribute (by api_name).
 
         Each value is a `min`/`max`/`equals`/`like`/`bool` condition. Example: `attribute[price][in][max]=100`.
-      min_max: "Date or date-time."
+      min_max: "Date or date-time, or a RelativeDate resolved at request time."
+      attribute_min_max: "Number, date or date-time; a RelativeDate only for %{attributes}."
+      relative_date: |
+        A point in time relative to the request: `n` units (`unit`, default `day`) in the future (`mode: p`) or in the past (`mode: m`, default).
+
+        Example: `{ "n": 7, "unit": "day", "mode": "p" }` = in 7 days.
       schedule_all: |
         Filters over ALL schedule relations.
 
@@ -42,6 +47,18 @@ en:
       identifier_property_id: "`propertyID` of the entry: the identifier of the external system."
       identifier_match: "`equals` = exact, `like` = contains (case-insensitive); one comma-separated string = OR."
       identifier_primary: "`true` = primary source only, `false` = external system syncs only."
+      similar_to_thing: |
+        UUID of a content: its nearest neighbours are returned, the content itself is not.
+
+        Contents without a vector in the chosen vector space never appear in the result - the
+        given content needs one too, or the result is empty.
+      similar_to_query: "Freetext, embedded by the provider. Ignored when `thing` is given."
+      similar_to_external_system: |
+        The vector space (id, identifier or name of the external system). Without it, `thing` is
+        compared in the space configured for its content (the image space for an image) and `query`
+        is embedded in the text space, so a `query` finds images only with the image space named
+        here. For `query`, that system's model embeds the term.
+      similar_to_max_distance: "Upper bound on the cosine distance, e.g. `0.3`. Without it the k nearest neighbours are returned."
       graph: |
         Nested filter applied to a related attribute.
 
@@ -235,6 +252,8 @@ en:
         demote_description: |
           Turns the primary external system of the content into a connection of type `duplicate`.
           The content then has no primary system, the external key is kept.
+          A content with an asset property but no asset of its own first gets the file behind
+          `contentUrl` downloaded and stored as its asset. When that fails nothing is demoted (422).
       delivery:
         endpoint_id: "UUID of the data endpoint (stored filter)."
         content_id: "UUID of a content within the endpoint."
@@ -262,6 +281,7 @@ en:
         statistics_response_json_csv: "Aggregated statistics (JSON or CSV)."
         statistics_group_by: "Time-bucket size for the aggregation."
         statistics_time: "Time-range filter on the aggregated attribute, e.g. `time[in][min]=2026-01-01&time[in][max]=2026-12-31`. Required for schedule attributes."
+        statistics_data_format: "Shape of the `data` entries: `array` (`[x, y]` pairs, the default) or `object` (`{x, y}` objects, JSON only)."
         timeseries_summary: "Time series of a content (endpoint scope)"
         timeseries_format_summary: "Time series of a content (endpoint scope, explicit format segment)"
         timeseries_name: "Name of the attribute holding the time series."
@@ -348,6 +368,9 @@ en:
         show_summary: "Show a single user."
         show_id: "UUID of the user."
         show_response: "The requested user."
+        search_summary: "Find the user holding an email address."
+        search_description: "Looks up the user with the email address, ignoring case, among the users the caller may show. Any other address yields an empty list. POST keeps the address out of URLs and access logs."
+        search_response: "The user holding the address, or an empty list."
         create_summary: "Create a user."
         create_description: "Creates a new user. Requires the :create_user ability."
         create_response: "The created user along with a token."
@@ -383,6 +406,7 @@ en:
         show_description: "Redirects (302) to the resolved content."
         show_response: "Redirect to the resolved content."
         import_body: "System-specific payload, usually wrapped in @graph; processed by the external system's API strategy."
+        import_context: "Via @language, sets the language a create or update writes in (default: the system's default language); a delete or demote applies to all languages. ?language and ?locale are not read; the JSON-LD push rejects them with 400 if they name a different language."
         import_response: "Result of the import strategy (object or list of results)."
         timeseries_bulk_summary: "Import timeseries data (bulk)."
         timeseries_bulk_attr_summary: "Import timeseries data (bulk, per attribute)."

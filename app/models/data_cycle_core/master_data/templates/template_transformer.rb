@@ -9,7 +9,7 @@ module DataCycleCore
         include Extensions::LinkedInText
         include MixinResolutionPolicy
 
-        attr_reader :template, :mixin_paths, :linked_to_text_keys, :api_schema_types
+        attr_reader :template, :mixin_paths, :linked_to_text_keys, :api_schema_types, :pruned_parameters
 
         def initialize(template:, content_set: nil, mixins: nil)
           @template = template.with_indifferent_access
@@ -19,6 +19,7 @@ module DataCycleCore
           @errors = []
           @error_path = "#{@content_set}.#{@template[:name]}"
           @api_schema_types = []
+          @pruned_parameters = {}
         end
 
         # Merges base templates into a template, using inheritance, in order.
@@ -74,8 +75,7 @@ module DataCycleCore
 
           add_overlay_properties!(new_properties)
           add_linked_in_text_properties!(new_properties)
-          add_missing_parameters!(new_properties)
-          add_generated_properties!(new_properties) # last step: no features.generated marker may point at a property a :condition: dropped in add_missing_parameters! -> filter_conditional_properties!
+          post_process_properties!(new_properties)
 
           new_properties
         end
@@ -121,15 +121,40 @@ module DataCycleCore
           @mixin_paths.unshift("#{@content_set}.#{key} => #{mixin[:path]}")
         end
 
-        def add_missing_parameters!(properties)
+        # The steps that need the template's properties complete - mixins resolved, overlay and
+        # linked-in-text siblings added. Order matters twice: no features.generated marker may point at
+        # a property a :condition: dropped, and the pruning has to see what every other step added or
+        # dropped, contributor_generated only existing once add_generated_properties! injected it.
+        #
+        # @param properties [ActiveSupport::HashWithIndifferentAccess] the template's properties, changed in place
+        def post_process_properties!(properties)
           return properties if properties.blank?
 
           resolve_computed_params_path!(properties)
           hide_inverse_linked_in_edit_mode!(properties)
           filter_conditional_properties!(properties)
           add_classification_api_name!(properties)
+          add_generated_properties!(properties)
+          prune_computed_parameters!(properties)
 
           properties
+        end
+
+        # [#51679] Drops the :parameters: naming an attribute this template lacks (ComputeParameters) and
+        # keeps them in pruned_parameters, by property, for TemplateValidator to name where it reports a
+        # compute this leaves without a trigger. TemplateImporter adds some properties only after the
+        # transform - linked_to_text, belongs_to_aggregate, reusable, external_key, dummy - so a compute
+        # cannot rely on naming one of those.
+        #
+        # @param properties [ActiveSupport::HashWithIndifferentAccess] the template's properties, changed in place
+        # @return [void]
+        def prune_computed_parameters!(properties)
+          property_names = properties.keys.map(&:to_s)
+
+          properties.each do |key, definition|
+            removed = ComputeParameters.prune!(definition, property_names)
+            @pruned_parameters[key.to_s] = removed if removed.present?
+          end
         end
 
         def resolve_computed_params_path!(properties)
@@ -190,7 +215,7 @@ module DataCycleCore
 
           return true if keys.blank?
 
-          keys.any? { |path| properties.key?(path.split('.').first) }
+          keys.any? { |path| properties.key?(ComputeParameters.attribute_name(path)) }
         end
 
         def condition_parameters_exist_with_type?(property:, value:, properties:, **)
@@ -198,7 +223,7 @@ module DataCycleCore
 
           return true if keys.blank?
 
-          keys.any? { |path| properties.dig(path.split('.').first, 'type').in?(Array.wrap(value)) }
+          keys.any? { |path| properties.dig(ComputeParameters.attribute_name(path), 'type').in?(Array.wrap(value)) }
         end
 
         def condition_template_key?(value:, **)

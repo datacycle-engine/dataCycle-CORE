@@ -17,8 +17,6 @@ module DataCycleCore
         external_data.attributes = attributes
         external_data.save
         external_data
-      rescue ActiveRecord::RecordNotUnique
-        retry
       end
 
       def remove_external_system_data(external_system, sync_type = 'export', external_key = nil)
@@ -46,7 +44,7 @@ module DataCycleCore
         external_sync =
           external_system_syncs.find_by(**attr_hash, sync_type:) ||
           external_system_syncs.find_by(**attr_hash) ||
-          external_system_syncs.create!(**attr_hash, external_key:, sync_type:)
+          external_system_syncs.create_or_find_by!(**attr_hash, external_key:, sync_type:)
 
         update_data = {}
         update_data[:external_key] = external_key if external_key.present?
@@ -94,20 +92,51 @@ module DataCycleCore
         set_data_hash(data_hash:, prevent_history: true) if data_hash.present?
       end
 
+      # Fetches the file behind +content_url+ into an asset of this content's own, so the content no
+      # longer depends on the source system keeping that file.
+      # @param user_id [String, nil] becomes the creator of the downloaded asset
+      # @return [DataCycleCore::Asset, nil] nil when the template carries no asset property, the
+      #   content already owns an asset or has no content_url to fetch from
+      # @raise [ActiveRecord::RecordInvalid] when the asset cannot be built from the file or the
+      #   content rejects it; set_data_hash only answers false, which would leave an orphaned asset
+      # @raise [DataCycleCore::Error::Asset::RemoteFileDownloadError] when the file cannot be fetched
+      def download_external_asset(user_id = nil)
+        property_name = asset_property_names.first
+        return if property_name.blank? || send(property_name).present?
+
+        file_url = try(:content_url)
+        return if file_url.blank?
+
+        I18n.with_locale(first_available_locale) do
+          asset = asset_class(property_name).create!(name: title, remote_file_url: file_url, creator_id: user_id)
+
+          unless set_data_hash(data_hash: { property_name => asset.id, 'url' => nil }, prevent_history: true, update_search_all: false)
+            asset.destroy
+            raise ActiveRecord::RecordInvalid, self
+          end
+
+          asset
+        end
+      end
+
       # Raw, untransformed import data as stored in the external system's MongoDB.
       # `dc_mongo_collection` / `dc_mongo_key` are written onto the content during import
       # (see Generic::Common::ImportFunctionsDataHelper) and point at the document's
-      # collection name and `external_id`. Returns the document's `dump` hash
-      # (raw data keyed by locale), or nil when nothing is referenced/found.
+      # collection name and `external_id`. Returns the document's `seen_at`, `updated_at` and
+      # `created_at` followed by its `dump` hash (raw data keyed by locale), or nil when nothing
+      # is referenced/found.
       def mongo_raw_data
         collection_name = try(:dc_mongo_collection)
         key = try(:dc_mongo_key)
 
         return if external_source.blank? || collection_name.blank? || key.blank?
 
-        external_source.query(collection_name) { |collection|
+        document = external_source.query(collection_name) do |collection|
           collection.where(external_id: key).first
-        }&.dump
+        end
+        return if document.nil?
+
+        { seen_at: document.seen_at, updated_at: document.updated_at, created_at: document.created_at, dump: document.dump }
       end
 
       def view_all_external_data
@@ -133,6 +162,10 @@ module DataCycleCore
         ].flatten.compact
       end
 
+      # Makes the given connection the primary external system of this content and keeps the
+      # previous one as a +duplicate+ connection.
+      #
+      # @param external_system_sync [DataCycleCore::ExternalSystemSync] a connection of this content
       def switch_primary_external_system(external_system_sync)
         transaction(joinable: false, requires_new: true) do
           add_external_system_data(external_source, { external_key: }, 'success', 'duplicate', external_key) if external_source_id.present? && external_key.present?
@@ -143,10 +176,27 @@ module DataCycleCore
               external_key: external_system_sync.external_key,
               cache_valid_since: Time.zone.now
             )
+            carry_external_source_to_embedded_contents
 
             external_system_sync.destroy
           end
         end
+      end
+
+      # Turns the primary external system of this content into a +duplicate+ connection: the content
+      # is no longer owned by that system, but keeps its external key in that connection.
+      #
+      # The file behind +content_url+ is fetched first (download_external_asset): once demoted the
+      # content is no longer imported, so a file the source system later deletes would leave it
+      # broken (#50337). A download that fails raises before anything is demoted, so the caller can
+      # report it and the content stays with its source.
+      # @param user [DataCycleCore::User, nil] becomes the creator of the downloaded asset
+      def demote_primary_external_system(user = nil)
+        return if external_source_id.nil?
+
+        download_external_asset(user&.id)
+        external_source_to_external_system_syncs(ExternalSystemSync::SYNC_TYPES[:duplicate])
+        carry_external_source_to_embedded_contents
       end
 
       def change_primary_system(new_external_system, new_external_key)
@@ -170,6 +220,23 @@ module DataCycleCore
 
         self.external_key = new_external_key
         self.external_source_id = new_external_system&.id
+      end
+
+      private
+
+      # The embedded contents follow the primary external system of this content right away, on a
+      # promote and on a demote, as they do whenever it saves them (Content::DataHash#upsert_content).
+      # A push only writes embedded contents of its own system, so with them left behind it would treat
+      # each one addressed by external key as new and reject one addressed by id after a promote, and
+      # could still write them after a demote, while the editors own the content. They keep their
+      # external key, which the push after a promote back addresses them by.
+      # Only one whose key the new system already uses for another content stays behind (e.g. after a
+      # push recreated that module while the page was demoted), since
+      # index_things_on_external_source_id_and_external_key would reject the whole switch.
+      def carry_external_source_to_embedded_contents
+        embedded_contents
+          .where.not('EXISTS (SELECT 1 FROM things t WHERE t.external_key = things.external_key AND t.external_source_id = ?)', external_source_id)
+          .update_all(external_source_id:, cache_valid_since:)
       end
     end
   end

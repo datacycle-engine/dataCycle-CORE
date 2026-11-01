@@ -3,45 +3,25 @@
 require 'rake_helpers/db_helper'
 require 'rake_helpers/time_helper'
 
-DATABASE_DUMP_EXCLUDES = {
-  'review' => [
-    'delayed_jobs',
-    'solid_queue*',
-    'subscriptions',
-    '*histories',
-    '*history_translations',
-    'thing_history_links',
-    'activities',
-    '*caches'
-  ],
-  'caches' => [
-    'delayed_jobs',
-    'solid_queue*',
-    'subscriptions',
-    '*histories',
-    '*history_translations',
-    'thing_history_links',
-    'activities'
-  ],
-  'activities' => [
-    'delayed_jobs',
-    'solid_queue*',
-    'subscriptions',
-    '*histories',
-    '*history_translations',
-    'thing_history_links',
-    '*caches'
-  ],
-  'full' => [
-    'delayed_jobs',
-    'solid_queue*',
-    'subscriptions'
-  ]
+DATABASE_DUMP_TABLE_GROUPS = {
+  jobs: ['delayed_jobs', 'solid_queue*'],
+  subscriptions: ['subscriptions'],
+  histories: ['*histories', '*history_translations', 'thing_history_links'],
+  activities: ['activities'],
+  caches: ['*caches']
 }.freeze
+
+DATABASE_DUMP_EXCLUDES = {
+  'review' => [:jobs, :subscriptions, :histories, :activities, :caches],
+  'caches' => [:jobs, :subscriptions, :histories, :activities],
+  'activities' => [:jobs, :subscriptions, :histories, :caches],
+  'jobs' => [:subscriptions, :histories, :activities, :caches],
+  'full' => [:jobs, :subscriptions]
+}.transform_values { |groups| DATABASE_DUMP_TABLE_GROUPS.fetch_values(*groups).flatten }.freeze
 
 namespace :data_cycle_core do
   namespace :db do
-    desc 'Dumps the database to backups (mode = review|activities|full, max_age_hours = skip if a dump is younger)'
+    desc 'Dumps the database to backups (mode = review|caches|activities|jobs|full, max_age_hours = skip if a dump is younger)'
     task :dump, [:backup_name, :format, :mode, :max_age_hours] => [:environment] do |_, args|
       Rake::Task['db:dump'].invoke(*args)
       Rake::Task['db:dump'].reenable
@@ -51,27 +31,20 @@ namespace :data_cycle_core do
       desc 'Dumps a specific table to backups'
       task :table, [:table, :backup_name, :format] => [:environment] do |_, args|
         table_name = args[:table]
-        pgclusters = ''
-        pgclusters = "PGCLUSTER=#{ENV.fetch('POSTGRES_VERSION', '11')}/main " unless ENV.fetch('PGCLUSTER_DISABLED', false)
 
         if table_name.present?
           dump_fmt   = DbHelper.ensure_format(args[:format])
           dump_sfx   = DbHelper.suffix_for_format(dump_fmt)
           backup_dir = DbHelper.backup_directory(Rails.env, create: true)
-          full_path  = nil
-          cmd        = nil
 
-          DbHelper.with_config do |host, port, db, user, password|
-            full_path = if args[:backup_name].nil?
-                          "#{backup_dir}/#{Time.zone.now.strftime('%Y%m%d%H%M%S')}_#{db}.#{table_name.parameterize.underscore}.#{dump_sfx}"
-                        else
-                          "#{backup_dir}/#{args[:backup_name]}.#{dump_sfx}"
-                        end
-            cmd = "#{pgclusters}pg_dump -F #{dump_fmt} -v -O --dbname='postgresql://#{user}:#{password}@#{host}:#{port}/#{db}' -t '#{table_name}' -f '#{full_path}'"
-          end
+          full_path = if args[:backup_name].nil?
+                        "#{backup_dir}/#{Time.zone.now.strftime('%Y%m%d%H%M%S')}_#{DbHelper.database_config['database']}.#{table_name.parameterize.underscore}.#{dump_sfx}"
+                      else
+                        "#{backup_dir}/#{args[:backup_name]}.#{dump_sfx}"
+                      end
+          cmd = "pg_dump -F #{dump_fmt} -v -O --dbname='#{DbHelper.connection_url}' -t '#{table_name}' -f '#{full_path}'"
 
-          puts cmd
-          system cmd
+          DbHelper.run_pg_command(cmd, exception: true)
           puts ''
           puts "Dumped to file: #{full_path}"
           puts ''

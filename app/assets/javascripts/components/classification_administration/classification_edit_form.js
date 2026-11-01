@@ -32,6 +32,10 @@ class ClassificationEditForm {
 			input.classList.remove("active");
 		for (const input of this.item.querySelectorAll(`.ca-input > .${locale}`))
 			input.classList.add("active");
+		for (const field of this.item.querySelectorAll(
+			`.ca-input > .${locale} input[type="hidden"][disabled]`,
+		))
+			field.disabled = false;
 	}
 	resetForm(_event) {
 		this.liElement.classList.remove("active");

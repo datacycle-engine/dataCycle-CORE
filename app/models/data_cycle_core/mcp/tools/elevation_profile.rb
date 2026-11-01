@@ -11,7 +11,7 @@ module DataCycleCore
           {
             type: 'object',
             properties: {
-              id: openapi_property('getElevationProfile', 'content_id', locale:, extra: argument_description('id', locale:))
+              id: openapi_property('getElevationProfile', 'content_id', locale:)
             },
             required: ['id']
           }

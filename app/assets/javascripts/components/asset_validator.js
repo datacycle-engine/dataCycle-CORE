@@ -95,13 +95,19 @@ class AssetValidator {
 		};
 	}
 	async validateDimensions(validations) {
+		// pixel bounds do not apply to an svg, see DataCycleCore::Image#vector_graphic?
+		if (this.file.fileExtension === "svg") {
+			return {
+				valid: true,
+				message: undefined,
+			};
+		}
+
 		var additional = omit(validations, ["landscape", "portrait", "exclude"]);
 
 		if (this.file.validationOptions !== undefined) {
 			if (
-				get(validations, "exclude.format") !== null &&
-				get(validations, "exclude.format").indexOf(this.file.fileExtension) !==
-					-1
+				get(validations, "exclude.format")?.includes(this.file.fileExtension)
 			) {
 				return {
 					valid: true,

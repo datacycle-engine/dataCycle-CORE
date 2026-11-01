@@ -10,6 +10,9 @@ module DataCycleCore
         # stored filters created with it), where a value may be a JSON path into a jsonb column
         # (e.g. `metadata ->> 'upload_date'`) instead of a plain `things` column.
         DATE_RANGE_JSON_PATH = /\A\s*(?<column>\w+)\s*->>?\s*'(?<key>[^']+)'\s*\z/
+        RELATIVE_DATE_UNITS = ['minute', 'hour', 'day', 'week', 'month', 'year'].freeze
+        RELATIVE_DATE_MODES = ['p', 'm'].freeze
+        API_BOUND_KEYS = ['min', 'max'].freeze
 
         class << self
           # Runs the block with the validity filters (#validity_period, #in_validity_period and their
@@ -206,21 +209,61 @@ module DataCycleCore
         # Raises `DataCycleCore::Error::Filter::DateFilterRangeError` if bounds are inverted.
         def date_from_filter_object(value, _mode = nil)
           value ||= {}
-          value.stringify_keys!
-          min = value['from'] || value['min']
-          max = value['until'] || value['max']
+          value.deep_stringify_keys!
+          from_date = date_bound_from_value(value['from'] || value['min'])
+          to_date = date_bound_from_value(value['until'] || value['max'])
 
-          if min.is_a?(Hash) || max.is_a?(Hash)
-            from_date = relative_to_absolute_date(min)
-            to_date = relative_to_absolute_date(max)
-          else
-            from_date = date_from_single_value(min)
-            to_date = date_from_single_value(max)
-          end
-
-          raise DataCycleCore::Error::Filter::DateFilterRangeError, [from_date, to_date] if !to_date.nil? && from_date&.>(to_date)
+          raise DataCycleCore::Error::Filter::DateFilterRangeError, [from_date, to_date] if inverted_range?(from_date, to_date)
 
           return from_date, to_date
+        end
+
+        # Compares at the day boundaries `arel_date_from_filter_object` queries with: at 14:00, "from
+        # now until 2026-10-20" (today) runs until 23:59:59 and is not inverted, although the Date on
+        # its own would read as 00:00.
+        def inverted_range?(from, to)
+          return false if from.blank? || to.blank?
+
+          bound_start(from) > bound_end(to)
+        end
+
+        # A date-only bound covers its whole day, a point in time stands as it is.
+        def bound_start(bound)
+          bound.is_a?(::Date) ? bound.beginning_of_day : bound
+        end
+
+        # :nodoc:
+        def bound_end(bound)
+          bound.is_a?(::Date) ? bound.end_of_day : bound
+        end
+
+        # Replaces every relative `min`/`max` in an APIv4 filter by the ISO 8601 time it resolves to
+        # now and keeps everything else, so the download serializers, which print the filter they were
+        # given and read its bounds as strings (`.in_time_zone`), never see a relative hash:
+        #   resolve_relative_bounds({ 'schedule' => { 'in' => { 'min' => { 'n' => 7, 'unit' => 'day', 'mode' => 'p' } } } })
+        #   # => { 'schedule' => { 'in' => { 'min' => '2026-10-28T10:00:00+02:00' } } }
+        def resolve_relative_bounds(filter)
+          case filter
+          when Hash
+            filter.each_with_object(filter.class.new) do |(key, value), resolved|
+              resolved[key] = if API_BOUND_KEYS.include?(key.to_s) && value.is_a?(Hash)
+                                relative_to_absolute_date(value.deep_stringify_keys)&.iso8601 || value
+                              else
+                                resolve_relative_bounds(value)
+                              end
+            end
+          when Array
+            filter.map { |entry| resolve_relative_bounds(entry) }
+          else
+            filter
+          end
+        end
+
+        # A bound is either a point in time ("2026-11-01") or a relative hash as the dashboard's
+        # in_schedule form and APIv4 send it ({ 'n' => 7, 'unit' => 'day', 'mode' => 'p' }). Each bound
+        # decides for itself, so "2026-11-01" until "in 7 days" resolves both sides.
+        def date_bound_from_value(value)
+          value.is_a?(Hash) ? relative_to_absolute_date(value) : date_from_single_value(value)
         end
 
         # Convert the parsed from/to values into ARel nodes using the provided range conversion function (default: `cast_tstz`).
@@ -234,16 +277,8 @@ module DataCycleCore
         def arel_date_from_filter_object(value, range_function = 'cast_tstz')
           from, to = date_from_filter_object(value)
 
-          from_node = if from.blank?
-                        nil
-                      else
-                        send(range_function, from.is_a?(::Date) ? from.beginning_of_day : from)
-                      end
-          to_node = if to.blank?
-                      nil
-                    else
-                      send(range_function, to.is_a?(::Date) ? to.end_of_day : to)
-                    end
+          from_node = send(range_function, bound_start(from)) if from.present?
+          to_node = send(range_function, bound_end(to)) if to.present?
 
           return from_node, to_node
         end
@@ -258,8 +293,8 @@ module DataCycleCore
         # Time.zone. PostgreSQL adds days to years in the session TimeZone, so a session left at UTC
         # lands an hour off across a DST switch. Malformed units are the one input exception where
         # we do NOT match it: the SQL `ELSE` falls back to days, whereas here an unrecognised unit
-        # yields nil. The `case` (not `distance.send(value['unit'])`) keeps user input from invoking
-        # arbitrary Integer methods (e.g. 'abs').
+        # yields nil. The RELATIVE_DATE_UNITS allowlist (not a bare `distance.send(value['unit'])`)
+        # keeps user input from invoking arbitrary Integer methods (e.g. 'abs').
         def relative_to_absolute_date(value)
           return if value.blank?
 
@@ -268,16 +303,10 @@ module DataCycleCore
           return if distance.blank?
 
           unit = value['unit'] || 'day'
-          duration = case unit
-                     when 'minute' then distance.minutes
-                     when 'hour' then distance.hours
-                     when 'day' then distance.days
-                     when 'week' then distance.weeks
-                     when 'month' then distance.months
-                     when 'year' then distance.years
-                     end
 
-          return if duration.nil?
+          return unless RELATIVE_DATE_UNITS.include?(unit)
+
+          duration = distance.public_send(unit)
 
           value['mode'] == 'p' ? Time.zone.now + duration : Time.zone.now - duration
         end
@@ -306,6 +335,11 @@ module DataCycleCore
         end
 
         module_function :date_from_filter_object
+        module_function :date_bound_from_value
+        module_function :inverted_range?
+        module_function :bound_start
+        module_function :bound_end
+        module_function :resolve_relative_bounds
         module_function :relative_to_absolute_date
         module_function :date_from_single_value
       end

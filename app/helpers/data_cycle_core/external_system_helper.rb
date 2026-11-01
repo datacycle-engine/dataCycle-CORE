@@ -2,6 +2,9 @@
 
 module DataCycleCore
   module ExternalSystemHelper
+    # Maximum credential details shown in a step tooltip.
+    CREDENTIAL_TOOLTIP_LIMIT = 5
+
     def external_systems_tooltip(external_source, external_system_syncs)
       syncs = external_system_syncs
         &.group_by { |sync| sync.external_system.name }
@@ -142,19 +145,19 @@ module DataCycleCore
       tag.i(class: "fa #{icon_class} step-type-icon")
     end
 
-    def last_step_duration(duration, last_status = nil)
-      if last_status != 'finished' || duration.blank?
-        icon_class = case last_status
-                     when 'running'
-                       'fa-spinner fa-spin'
-                     when 'error'
-                       'fa-times'
-                     else
-                       'fa-circle'
-                     end
-
-        return tag.i(class: "fa #{icon_class} step-duration-icon")
+    def step_status_icon(status)
+      case status
+      when 'running'
+        'fa-spinner fa-spin'
+      when 'error'
+        'fa-times'
+      else
+        'fa-circle'
       end
+    end
+
+    def last_step_duration(duration, last_status = nil)
+      return tag.i(class: "fa #{step_status_icon(last_status)} step-duration-icon") if last_status != 'finished' || duration.blank?
 
       duration = duration.to_f
       duration_unit = 's'
@@ -183,17 +186,64 @@ module DataCycleCore
 
       return if last_try.blank?
 
+      run = step_run_label(data)
+
       capture do
-        concat(tag.b("#{t('import_steps.last_try', locale: active_ui_locale)}: "))
+        concat(tag.b("#{t('import_steps.last_try', locale: active_ui_locale)}#{run}: "))
         concat(import_data_time(Time.zone.parse(last_try)))
         concat(" (#{distance_of_time_in_words(Time.zone.now, Time.zone.now + last_try_time, locale: active_ui_locale)})") if last_try_time.present? && last_status != 'running'
         concat(' (<i class="fa fa-spinner fa-spin"></i>)') if last_status == 'running'
 
         if last_successful_try.present? && last_successful_try != last_try
           concat(tag.br)
-          concat(tag.b("#{t('import_steps.last_successful_try', locale: active_ui_locale)}: "))
+          concat(tag.b("#{t('import_steps.last_successful_try', locale: active_ui_locale)}#{run}: "))
           concat(import_data_time(Time.zone.parse(last_successful_try)))
           concat(" (#{distance_of_time_in_words(Time.zone.now, Time.zone.now + last_successful_try_time, locale: active_ui_locale)})") if last_successful_try_time.present?
+        end
+
+        concat(credential_step_tooltip(data))
+      end
+    end
+
+    # Labels timestamps as full or credential-scoped where both may occur.
+    # @return [String] a parenthesised label to append to the timestamp's name, or ''
+    def step_run_label(data)
+      return '' if data['credentials'].blank?
+
+      " (#{t("import_steps.#{data['full_run_timestamps'] ? 'full_run' : 'credential_run'}", locale: active_ui_locale)})"
+    end
+
+    # Shows the worst credential states behind an aggregate step status.
+    # Keep icon markup as a string so it is safely escaped into the tooltip attribute.
+    # @param data [Hash] one step row as ExternalSystem#sorted_step_times builds it
+    def credential_step_tooltip(data)
+      credentials = data['credentials']
+      return if credentials.blank?
+
+      failed = credentials.count { |_key, entry| last_step_status(entry) == 'error' }
+      # Include configured credentials without a step entry in the total.
+      total = data['credentials_total'].presence || credentials.size
+
+      capture do
+        concat(tag.br)
+        concat(tag.b(t('import_steps.per_credential', failed:, total:, locale: active_ui_locale)))
+
+        credentials.first(CREDENTIAL_TOOLTIP_LIMIT).each do |key, entry|
+          status = last_step_status(entry)
+
+          concat(tag.br)
+          # The tooltip sits outside the status-coloured table row.
+          concat(%(<i class="fa #{step_status_icon(status)} step-duration-icon #{status}"></i> ))
+          concat("#{key}: ")
+          concat(import_data_time(Time.zone.parse(entry['last_try'].to_s)))
+          concat(" (#{t("import_steps.#{entry['credential_scoped'] ? 'credential_run' : 'full_run'}", locale: active_ui_locale)})")
+        end
+
+        rest = credentials.size - CREDENTIAL_TOOLTIP_LIMIT
+
+        if rest.positive?
+          concat(tag.br)
+          concat(t('import_steps.more_credentials', rest:, locale: active_ui_locale))
         end
       end
     end

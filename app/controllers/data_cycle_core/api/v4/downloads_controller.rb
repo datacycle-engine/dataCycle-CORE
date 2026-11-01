@@ -17,11 +17,11 @@ module DataCycleCore
           @contents = query.query
           additional_data = {
             name: download_params.dig(:meta, :collection, :name),
-            filter: permitted_params[:filter].to_h
+            filter: DataCycleCore::Filter::Common::Date.resolve_relative_bounds(permitted_params[:filter].to_h)
           }
 
           raise ActiveRecord::RecordNotFound unless @collection&.persisted?
-          raise DataCycleCore::Error::Download::InvalidSerializationFormatError, "invalid serialization format: #{serialize_format}" unless DataCycleCore::Feature::Download.allowed?(@collection, :content) && DataCycleCore::Feature::Download.enabled_serializer_for_download?(@collection, :content, serialize_format)
+          raise DataCycleCore::Error::Download::InvalidSerializationFormatError, "invalid serialization format: #{serialize_format}" unless DataCycleCore::Feature::Download.downloadable_as?(@collection, :content, serialize_format)
 
           download_filtered_collection(@collection, query.query, serialize_format, @language, additional_data)
         end
@@ -33,7 +33,7 @@ module DataCycleCore
           @content = query.query.find(download_params[:content_id])
           serialize_format = download_params[:serialize_format]
 
-          raise DataCycleCore::Error::Download::InvalidSerializationFormatError, "invalid serialization format: #{serialize_format}" unless DataCycleCore::Feature::Download.allowed?(@content, :content) && DataCycleCore::Feature::Download.enabled_serializer_for_download?(@content, :content, serialize_format)
+          raise DataCycleCore::Error::Download::InvalidSerializationFormatError, "invalid serialization format: #{serialize_format}" unless DataCycleCore::Feature::Download.downloadable_as?(@content, :content, serialize_format)
 
           download_content(@content, serialize_format, @language)
         end

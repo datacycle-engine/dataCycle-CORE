@@ -1,0 +1,59 @@
+---
+# [#51679] One compute per deferral whose only parameter stays empty on a create, while its module
+# answers without it - String.value returns the configured constant. No save's diff can name the empty
+# note, so only the create's "compute everything" gives these a value.
+- :data:
+    :name: Create-Compute-Article
+    :type: object
+    :content_type: entity
+    :schema_ancestors:
+      - CreativeWork
+    :properties:
+      :id:
+        :label: id
+        :type: key
+      :name:
+        :label: Name
+        :type: string
+        :storage_location: translated_value
+      :note:
+        :label: Notiz
+        :type: string
+        :storage_location: translated_value
+      :inline_marker:
+        :label: Inline, aus note
+        :type: string
+        :storage_location: translated_value
+        :compute:
+          :module: String
+          :method: value
+          :value: inline
+          :parameters:
+            - note
+      :after_save_marker:
+        :label: Nach dem Speichern, aus note
+        :type: string
+        :storage_location: translated_value
+        :compute:
+          :module: String
+          :method: value
+          :value: after_save
+          :after_save: true
+          :parameters:
+            - note
+      :async_marker:
+        :label: Im Job, aus note
+        :type: string
+        :storage_location: translated_value
+        :compute:
+          :module: String
+          :method: value
+          :value: async
+          :async: true
+          :parameters:
+            - note
+      :schema_types:
+        :label: SchemaTypes
+        :type: classification
+        :tree_label: SchemaTypes
+        :visible: false

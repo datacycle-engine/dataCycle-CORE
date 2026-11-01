@@ -4,7 +4,7 @@ module DataCycleCore
   module Abilities
     module Segments
       class UsersByUserGroupPermission < Base
-        attr_reader :subject, :content_types
+        attr_reader :subject, :content_types, :permission_key
 
         def initialize(permission_key, *roles)
           @subject = DataCycleCore::User

@@ -24,6 +24,34 @@ module DataCycleCore
 
     scope :export, -> { where(sync_type: SYNC_TYPES[:export]) }
     scope :import, -> { where(sync_type: SYNC_TYPES[:import]) }
+    # Duplicate syncs that repeat an import sync or the primary source of their content, with the same
+    # system and external key: the backend and the api identifier then show that reference twice.
+    # Thing.by_external_key matches the primary source and syncs of any type, so imports still find
+    # the content without these rows.
+    #
+    # When the primary source deletes a content, Generic::Common::DeleteContents hands it over to a
+    # duplicate sync only, never to an import sync: once the last duplicate sync is removed, that
+    # delete destroys the content instead. DeleteContentsSafe hands over to import syncs.
+    scope :redundant_duplicates, lambda {
+      where(sync_type: SYNC_TYPES[:duplicate]).where(<<~SQL.squish, import: SYNC_TYPES[:import])
+        EXISTS (
+          SELECT 1
+          FROM external_system_syncs imports
+          WHERE imports.syncable_type = external_system_syncs.syncable_type
+            AND imports.syncable_id = external_system_syncs.syncable_id
+            AND imports.external_system_id = external_system_syncs.external_system_id
+            AND imports.external_key = external_system_syncs.external_key
+            AND imports.sync_type = :import
+        ) OR EXISTS (
+          SELECT 1
+          FROM things
+          WHERE external_system_syncs.syncable_type = 'DataCycleCore::Thing'
+            AND things.id = external_system_syncs.syncable_id
+            AND things.external_source_id = external_system_syncs.external_system_id
+            AND things.external_key = external_system_syncs.external_key
+        )
+      SQL
+    }
     # DataCycleCore::WebhookJob writes the row before it sends the request, so its existence alone
     # says nothing about the receiver. Excluded is only what demonstrably never arrived: never
     # reported a success and ended in a failure state. A row that succeeded once and failed later is

@@ -50,6 +50,7 @@ module DataCycleCore
             define_method(:changed_from) { Time.zone.now }
             define_method(:external_source) { source }
             define_method(:step_name) { 'step name' }
+            define_method(:credential_key) { nil }
           }.new
         end
 

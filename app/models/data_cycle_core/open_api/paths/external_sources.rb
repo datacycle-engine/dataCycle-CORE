@@ -169,6 +169,11 @@ module DataCycleCore
             'title' => 'ExternalSourceImport',
             'description' => t('paths.external_sources.import_body'),
             'properties' => {
+              '@context' => {
+                'type' => 'object',
+                'description' => t('paths.external_sources.import_context'),
+                'properties' => { '@language' => { 'type' => 'string', 'example' => 'en' } }
+              },
               '@graph' => { 'type' => 'array', 'items' => { 'type' => 'object', 'additionalProperties' => true } }
             },
             'additionalProperties' => true

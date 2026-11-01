@@ -62,6 +62,26 @@ module DataCycleCore
         validate_image file_name
       end
 
+      test 'upload animated Image: rgb/webp' do
+        file_name = 'test_rgb_animated.webp'
+        @image = upload_image(file_name)
+
+        assert_equal('image/webp', @image.content_type)
+        assert_equal(200, @image.metadata['ImageWidth'])
+        assert_equal(150, @image.metadata['ImageHeight'])
+
+        validate_image file_name
+      end
+
+      # without validate_image: libvips renders no preview of a bmp, so it gets no phash
+      test 'upload Image: rgb/bmp' do
+        @image = upload_image('test_rgb.bmp')
+
+        assert_equal('image/bmp', @image.content_type)
+        assert_equal(200, @image.metadata['ImageWidth'])
+        assert_equal(150, @image.metadata['ImageHeight'])
+      end
+
       test 'upload Image: cmyk/jpg' do
         file_name = 'test_cmyk.jpeg'
         @image = upload_image(file_name)

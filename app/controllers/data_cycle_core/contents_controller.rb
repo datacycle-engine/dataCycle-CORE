@@ -7,10 +7,11 @@ module DataCycleCore
     include DataCycleCore::ContentByIdOrTemplate
     include DataCycleCore::EmbeddedObjectRenderer
     include DataCycleCore::AdminPanelActions
+    include DataCycleCore::ContentDiffActions
+    include DataCycleCore::BulkCreateActions
 
     before_action :set_watch_list, except: [:asset]
     before_action :set_return_to, only: [:show, :edit]
-    before_action :authorize_bulk_create!, only: [:bulk_create]
 
     DataCycleCore.features.each_key do |key|
       feature = DataCycleCore::Feature[key]
@@ -23,68 +24,9 @@ module DataCycleCore
       redirect_back_or_to(root_path)
     end
 
-    def bulk_create
-      new_thing_params = params['thing']
-
-      return if new_thing_params.blank?
-
-      item_count = new_thing_params.keys.size
-      index = 0
-      content_ids = []
-
-      ActionCable.server.broadcast("bulk_create_#{params[:overlay_id]}_#{current_user.id}", { progress: 0, items: item_count })
-
-      new_thing_params.each_value do |thing_params|
-        thing_hash = content_params(params[:template], thing_params)
-
-        I18n.with_locale(create_locale(thing_params)) do
-          content = DataCycleCore::DataHashService.create_internal_object(params[:template], thing_hash, current_user)
-          content_ids << { id: content.id, field_id: thing_params[:uploader_field_id] } if content.try(:id).present?
-
-          ActionCable.server.broadcast("bulk_create_#{params[:overlay_id]}_#{current_user.id}", { progress: index + 1, items: item_count, error: content.try(:errors).full_messages.join(', '), id: content.id, field_id: thing_params[:uploader_field_id] })
-        rescue StandardError => e
-          ActionCable.server.broadcast("bulk_create_#{params[:overlay_id]}_#{current_user.id}", { progress: index + 1, items: item_count, error: e.message, id: content&.id, field_id: thing_params[:uploader_field_id] })
-        ensure
-          index += 1
-        end
-      end
-
-      finished = item_count == content_ids.size
-
-      sf = DataCycleCore::StoredFilter.create!(
-        user: current_user,
-        language: ['all'],
-        parameters: [{ content_ids: content_ids.pluck(:id) }]
-      )
-
-      ActionCable.server.broadcast(
-        "bulk_create_#{params[:overlay_id]}_#{current_user.id}",
-        {
-          created: finished,
-          redirect_path: finished ? root_path(stored_filter: sf.id) : nil,
-          content_ids:,
-          error: finished ? nil : I18n.t('controllers.error.bulk_created', count: item_count - content_ids.size, locale: helpers.active_ui_locale)
-        }
-      )
-
-      head(:ok)
-    rescue StandardError
-      finished = item_count == content_ids.size
-
-      ActionCable.server.broadcast(
-        "bulk_create_#{params[:overlay_id]}_#{current_user.id}",
-        {
-          created: finished,
-          redirect_path: finished ? root_path : nil,
-          content_ids:,
-          error: finished ? nil : I18n.t('controllers.error.bulk_created', count: item_count - content_ids.size, locale: helpers.active_ui_locale)
-        }
-      )
-    end
-
     def show
       @content = DataCycleCore::Thing.find(params[:id])
-      redirect_to(thing_path(@content.related_contents.first)) && return if @content.embedded?
+      redirect_to(thing_path(@content.embedding_owner)) && return if @content.embedded?
 
       I18n.with_locale(@locale = @content.first_available_locale(params[:locale])) do
         if DataCycleCore::Feature::Container.enabled? && @content.content_type?('container')
@@ -165,7 +107,7 @@ module DataCycleCore
       @content ||= DataCycleCore::Thing.find(params[:id])
       @hide_embedded = params[:hide_embedded].present?
 
-      redirect_to(edit_thing_path(@content.related_contents.first)) && return if @content.embedded?
+      redirect_to(edit_thing_path(@content.embedding_owner)) && return if @content.embedded?
 
       # get show data for split view
       if source_params.present?
@@ -230,7 +172,7 @@ module DataCycleCore
 
       raise ActiveRecord::RecordNotFound if @content.nil?
 
-      redirect_to(edit_thing_path(@content.related_contents.first)) && return if @content.embedded?
+      redirect_to(edit_thing_path(@content.embedding_owner)) && return if @content.embedded?
 
       authorize!(:edit, @content)
 
@@ -308,68 +250,6 @@ module DataCycleCore
         redirect_to(watch_list_path(watch_list_params[:watch_list_id])) && return if watch_list_params[:watch_list_id].present?
 
         redirect_to root_path
-      end
-    end
-
-    def compare
-      @content = DataCycleCore::Thing.includes(:concepts).find(params[:id])
-      authorize! :show, @content
-
-      redirect_back_or_to(root_path, alert: (I18n.t 'controllers.error.no_source', locale: helpers.active_ui_locale)) && return if source_params.blank?
-
-      @diff_source = DataCycleCore::Thing.find(source_params[:source_id])
-
-      redirect_back_or_to(root_path) && return if @diff_source.nil? || @content.nil?
-
-      I18n.with_locale(@source_locale) do
-        @target_locale = @content.first_available_locale
-        I18n.with_locale(@target_locale) { @data_schema = @content.get_data_hash }
-        @diff_schema = @diff_source.diff(@data_schema)
-
-        if @source_locale.to_s != @target_locale.to_s
-          @content.translatable_property_names.each do |key|
-            @diff_schema[key] = ['0', nil]
-          end
-        end
-
-        render
-      rescue StandardError, SystemStackError => e
-        redirect_back_or_to(root_path, alert: helpers.tag.span(I18n.t('controllers.error.definition_mismatch', locale: helpers.active_ui_locale), title: "#{e.message.truncate(250)}\n\n#{e.backtrace.first(10).join("\n")}")) && return
-      end
-    end
-
-    def history
-      @content = DataCycleCore::Thing.find_by(id: params[:id]) || DataCycleCore::Thing::History.find_by(id: params[:id])
-      @diff_source = DataCycleCore::Thing.find_by(id: params[:history_id]) || DataCycleCore::Thing::History.find_by(id: params[:history_id])
-
-      raise ActiveRecord::RecordNotFound if @content.nil? || @diff_source.nil?
-
-      authorize! :history, @content
-
-      @source_locale = @diff_source.first_available_locale(@diff_source.last_updated_locale)
-
-      I18n.with_locale(@source_locale) do
-        @target_locale = @content.first_available_locale(@content.last_updated_locale)
-        I18n.with_locale(@target_locale) { @data_schema = @content.get_data_hash }
-        @diff_schema = @diff_source.diff(@data_schema) || {}
-
-        if @source_locale.to_s != @target_locale.to_s
-          @content.translatable_property_names.each do |key|
-            if key.in?(@content.embedded_property_names)
-              if @diff_schema.dig(key, 0, 0).present?
-                @diff_schema[key][0][0] = '0'
-              else
-                @diff_schema[key] = [['0', nil]]
-              end
-            else
-              @diff_schema[key] = ['0', nil]
-            end
-          end
-        end
-
-        render
-      rescue StandardError, SystemStackError => e
-        redirect_back_or_to(root_path, alert: helpers.tag.span(I18n.t('controllers.error.definition_mismatch', locale: helpers.active_ui_locale), title: "#{e.message.truncate(100)}\n\n#{e.backtrace.first(5).join("\n")}"), allow_other_host: false) && return
       end
     end
 
@@ -503,17 +383,22 @@ module DataCycleCore
       redirect_back_or_to(root_path)
     end
 
+    # The contents an async select offers for a search term. A term that is a content's id - pasted
+    # from its URL - finds that one content, where others may share its title (one photo in several
+    # contents, #47880); any other term is looked for in the contents' texts.
     def select_search
       authorize! :show, DataCycleCore::Thing
 
+      term = select_search_params[:q].to_s.strip
+      id = term if term.uuid?
       filter = DataCycleCore::StoredFilter.new.parameters_from_hash(select_search_params[:stored_filter])
       query = filter.apply
+      query = id.nil? ? query.fulltext_search(select_search_params[:q]) : query.content_ids(id)
       query = query
-        .fulltext_search(select_search_params[:q])
         .template_names(select_search_params[:template_name])
         .exclude_ids(select_search_params[:exclude])
       query = query.limit(select_search_params[:max].to_i) if select_search_params[:max].present?
-      query = query.sort_fulltext_search('DESC', select_search_params[:q])
+      query = query.sort_fulltext_search('DESC', select_search_params[:q]) if id.nil?
 
       render plain: query.includes(:translations).map { |t| t.to_select_option(helpers.active_ui_locale) }.to_json,
              content_type: 'application/json'
@@ -696,14 +581,6 @@ module DataCycleCore
     end
 
     private
-
-    # bulk_create mirrors create's authorization: a restricted creatable scope (e.g. guest = asset-only)
-    # must not be bypassed by posting to bulk_create. Runs as a before_action so a denial returns the
-    # standard 403 instead of being swallowed by bulk_create's method-level `rescue StandardError`.
-    def authorize_bulk_create!
-      template = DataCycleCore::Thing.new(template_name: params[:template])
-      authorize!(:create, template, resolve_params(params, false)[:scope])
-    end
 
     def trigger_webhooks_params
       params.permit(:id, :webhook_action, :external_system_id)

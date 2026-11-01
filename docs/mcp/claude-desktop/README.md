@@ -1,7 +1,7 @@
 # dataCycle-MCP in Claude Desktop
 
-Alles, was **nur** für den Client Claude Desktop gilt. Die Server selbst, ihre Endpoint-UUIDs, der
-API-Token und alle Sollwerte gehören nicht hierher — Übersicht in [`../README.md`](../README.md).
+Alles, was **nur** für den Client Claude Desktop gilt. Die Server selbst und der API-Token gehören
+nicht hierher — siehe [`../setup.md`](../setup.md).
 
 | Datei | Wofür |
 |---|---|

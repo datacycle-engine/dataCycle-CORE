@@ -54,7 +54,7 @@ module DataCycleCore
       # the three text attributes Bild opts in (datacycle-feature-embedding's feature_image_description
       # template set): every one of them is read from the same annotation
       with_text_properties('description' => 'alt_text', 'name' => 'title', 'caption' => 'captions') do
-        stub_embedding(ANNOTATION) do
+        stub_annotation(ANNOTATION) do
           post description_suggestion_things_path, params: { thing_id: @content.id }, headers: JSON_HEADERS
         end
       end
@@ -63,15 +63,15 @@ module DataCycleCore
       texts = response.parsed_body['texts']
 
       # keyed by locale, but only the one being edited: the editor a wand sits in writes that
-      # translation and nothing else
-      assert_equal({ 'de' => 'Ein Feld voller Lavendel' }, texts['description'])
+      # translation and nothing else. description is a rich text editor, which takes HTML.
+      assert_equal({ 'de' => '<p>Ein Feld voller Lavendel</p>' }, texts['description'])
       assert_equal({ 'de' => 'Lavendelfeld' }, texts['name'])
       assert_equal({ 'de' => 'Lavendel im Abendlicht' }, texts['caption'])
     end
 
     test 'an attribute that did not opt in is not suggested' do
       with_text_properties('description' => 'alt_text') do
-        stub_embedding(ANNOTATION) do
+        stub_annotation(ANNOTATION) do
           post description_suggestion_things_path, params: { thing_id: @content.id }, headers: JSON_HEADERS
         end
       end
@@ -84,7 +84,7 @@ module DataCycleCore
       calls = nil
 
       with_text_properties('description' => 'alt_text') do
-        calls = stub_embedding(ANNOTATION) do
+        calls = stub_annotation(ANNOTATION) do
           post description_suggestion_things_path, params: { thing_id: @content.id }, headers: JSON_HEADERS
         end
       end
@@ -92,14 +92,14 @@ module DataCycleCore
       assert_equal 1, calls.size
       # every further language is a vision call of its own, and the editor has nowhere to put it
       assert_equal ['de'], calls.first[:languages]
-      assert_equal @content.asset.public_url, calls.first[:image_url]
+      assert_equal @content.virtual_web_url, calls.first[:image_url]
     end
 
     test 'a wand in another translation of the attribute asks for that locale' do
       calls = nil
 
       with_text_properties('description' => 'alt_text') do
-        calls = stub_embedding(ANNOTATION) do
+        calls = stub_annotation(ANNOTATION) do
           post description_suggestion_things_path, params: { thing_id: @content.id, locale: 'en' }, headers: JSON_HEADERS
         end
       end
@@ -107,14 +107,14 @@ module DataCycleCore
       # the form renders the other translations without reloading, so the request names the locale
       # of the editor the wand sits in rather than the one the backend is read in
       assert_equal ['en'], calls.first[:languages]
-      assert_equal({ 'en' => 'A field of lavender' }, response.parsed_body.dig('texts', 'description'))
+      assert_equal({ 'en' => '<p>A field of lavender</p>' }, response.parsed_body.dig('texts', 'description'))
     end
 
     test 'a locale the system does not have falls back to the request locale' do
       calls = nil
 
       with_text_properties('description' => 'alt_text') do
-        calls = stub_embedding(ANNOTATION) do
+        calls = stub_annotation(ANNOTATION) do
           post description_suggestion_things_path, params: { thing_id: @content.id, locale: 'xx' }, headers: JSON_HEADERS
         end
       end
@@ -134,7 +134,7 @@ module DataCycleCore
       assert_nil imported.asset
 
       with_text_properties('description' => 'alt_text') do
-        calls = stub_embedding(ANNOTATION) do
+        calls = stub_annotation(ANNOTATION) do
           post focus_point_suggestion_things_path, params: { thing_id: imported.id }, headers: JSON_HEADERS
         end
       end
@@ -151,7 +151,7 @@ module DataCycleCore
 
       with_feature_languages(['de', 'en']) do
         with_text_properties('description' => 'alt_text') do
-          calls = stub_embedding(ANNOTATION) do
+          calls = stub_annotation(ANNOTATION) do
             post focus_point_suggestion_things_path, params: { thing_id: @content.id }, headers: JSON_HEADERS
           end
         end
@@ -169,7 +169,7 @@ module DataCycleCore
       calls = nil
 
       with_text_properties('description' => 'alt_text') do
-        calls = stub_embedding(ANNOTATION) do
+        calls = stub_annotation(ANNOTATION) do
           post focus_point_suggestion_things_path, params: { thing_id: @content.id }, headers: JSON_HEADERS
           post description_suggestion_things_path, params: { thing_id: @content.id }, headers: JSON_HEADERS
         end
@@ -181,7 +181,7 @@ module DataCycleCore
 
     test 'an attribute the service returned nothing for is omitted' do
       with_text_properties('description' => 'alt_text', 'caption' => 'captions') do
-        stub_embedding(ANNOTATION.except('captions')) do
+        stub_annotation(ANNOTATION.except('captions')) do
           post description_suggestion_things_path, params: { thing_id: @content.id }, headers: JSON_HEADERS
         end
       end
@@ -192,7 +192,7 @@ module DataCycleCore
 
     test 'a bare string is offered under the locale it was asked for' do
       with_text_properties('description' => 'alt_text') do
-        stub_embedding({ 'alt_text' => 'A field of lavender' }) do
+        stub_annotation({ 'alt_text' => 'A field of lavender' }) do
           post description_suggestion_things_path, params: { thing_id: @content.id, locale: 'en' }, headers: JSON_HEADERS
         end
       end
@@ -200,7 +200,7 @@ module DataCycleCore
       assert_response :success
       # a provider answering without a language claims none, and the editor looks its suggestion up
       # by the locale it edits
-      assert_equal({ 'en' => 'A field of lavender' }, response.parsed_body.dig('texts', 'description'))
+      assert_equal({ 'en' => '<p>A field of lavender</p>' }, response.parsed_body.dig('texts', 'description'))
     end
 
     test 'a stored annotation answers without asking the service' do
@@ -208,7 +208,7 @@ module DataCycleCore
 
       with_text_properties('description' => 'alt_text') do
         with_stored_annotation(ANNOTATION) do
-          calls = stub_embedding(ANNOTATION) do
+          calls = stub_annotation(ANNOTATION) do
             post description_suggestion_things_path, params: { thing_id: @content.id }, headers: JSON_HEADERS
           end
         end
@@ -218,7 +218,7 @@ module DataCycleCore
       # a backfilled image has been annotated once already, and the row outlives the three day
       # cache Feature::Embedding keeps -- so the wand costs nothing and answers at once
       assert_empty calls
-      assert_equal({ 'de' => 'Ein Feld voller Lavendel' }, response.parsed_body.dig('texts', 'description'))
+      assert_equal({ 'de' => '<p>Ein Feld voller Lavendel</p>' }, response.parsed_body.dig('texts', 'description'))
     end
 
     test 'a stored annotation without the locale being edited still asks the service' do
@@ -226,7 +226,7 @@ module DataCycleCore
 
       with_text_properties('description' => 'alt_text') do
         with_stored_annotation({ 'alt_text' => { 'de' => 'Ein Feld voller Lavendel' } }) do
-          calls = stub_embedding(ANNOTATION) do
+          calls = stub_annotation(ANNOTATION) do
             post description_suggestion_things_path, params: { thing_id: @content.id, locale: 'en' }, headers: JSON_HEADERS
           end
         end
@@ -236,7 +236,7 @@ module DataCycleCore
       # the label was generated in German alone, which cannot fill an English editor: asking the
       # service is the point of this click
       assert_equal ['en'], calls.first[:languages]
-      assert_equal({ 'en' => 'A field of lavender' }, response.parsed_body.dig('texts', 'description'))
+      assert_equal({ 'en' => '<p>A field of lavender</p>' }, response.parsed_body.dig('texts', 'description'))
     end
 
     test 'a stored focus point answers the focus point endpoint whatever it was generated for' do
@@ -244,7 +244,7 @@ module DataCycleCore
 
       with_text_properties('description' => 'alt_text') do
         with_stored_annotation({ 'focus_point' => { 'x' => 0.25, 'y' => 0.75 } }) do
-          calls = stub_embedding(ANNOTATION) do
+          calls = stub_annotation(ANNOTATION) do
             post focus_point_suggestion_things_path, params: { thing_id: @content.id }, headers: JSON_HEADERS
           end
         end
@@ -260,7 +260,7 @@ module DataCycleCore
 
       with_text_properties('description' => 'alt_text') do
         with_stored_annotation({ 'alt_text' => { 'de' => 'Ein Feld voller Lavendel' } }) do
-          calls = stub_embedding(ANNOTATION) do
+          calls = stub_annotation(ANNOTATION) do
             post focus_point_suggestion_things_path, params: { thing_id: @content.id }, headers: JSON_HEADERS
           end
         end
@@ -276,13 +276,13 @@ module DataCycleCore
       calls = nil
 
       with_text_properties('description' => 'alt_text') do
-        calls = stub_embedding(ANNOTATION) do
+        calls = stub_annotation(ANNOTATION) do
           post description_suggestion_things_path, params: { asset_id: asset.id, template_name: TEMPLATE_NAME }, headers: JSON_HEADERS
         end
       end
 
       assert_response :success
-      assert_equal asset.public_url, calls.first[:image_url]
+      assert_equal asset.web_url, calls.first[:image_url]
       assert_predicate response.parsed_body.dig('texts', 'description'), :present?
     end
 
@@ -291,7 +291,7 @@ module DataCycleCore
       calls = nil
 
       with_text_properties('description' => 'alt_text') do
-        calls = stub_embedding(ANNOTATION) do
+        calls = stub_annotation(ANNOTATION) do
           post description_suggestion_things_path, params: {
             asset_id: asset.id,
             template_name: TEMPLATE_NAME,
@@ -300,12 +300,12 @@ module DataCycleCore
         end
       end
 
-      assert_equal asset.public_url, calls.first[:image_url]
+      assert_equal asset.web_url, calls.first[:image_url]
     end
 
     test 'a language the request did not ask for is not offered' do
       with_text_properties('description' => 'alt_text') do
-        stub_embedding({ 'alt_text' => { 'de' => 'Ein Feld voller Lavendel', 'it' => 'Un campo di lavanda' } }) do
+        stub_annotation({ 'alt_text' => { 'de' => 'Ein Feld voller Lavendel', 'it' => 'Un campo di lavanda' } }) do
           post description_suggestion_things_path, params: { thing_id: @content.id }, headers: JSON_HEADERS
         end
       end
@@ -313,12 +313,12 @@ module DataCycleCore
       assert_response :success
       # the service answers 'it' whenever an earlier request asked for it and the answer is still
       # cached; the editor being filled is German either way
-      assert_equal({ 'de' => 'Ein Feld voller Lavendel' }, response.parsed_body.dig('texts', 'description'))
+      assert_equal({ 'de' => '<p>Ein Feld voller Lavendel</p>' }, response.parsed_body.dig('texts', 'description'))
     end
 
     test 'an enabled service answering with nothing is reported as an outage, not as a missing feature' do
       with_text_properties('description' => 'alt_text') do
-        DataCycleCore::Feature['Embedding'].stub(:embedding, ->(**) { {} }) do
+        DataCycleCore::Feature['Embedding'].stub(:annotate, ->(**) { {} }) do
           post description_suggestion_things_path, params: { thing_id: @content.id }, headers: JSON_HEADERS
         end
       end
@@ -329,7 +329,7 @@ module DataCycleCore
 
     test 'an annotation the service shaped differently answers empty instead of failing' do
       with_text_properties('description' => 'alt_text') do
-        stub_embedding(['not', 'a', 'hash']) do
+        stub_annotation(['not', 'a', 'hash']) do
           post description_suggestion_things_path, params: { thing_id: @content.id }, headers: JSON_HEADERS
         end
       end
@@ -340,7 +340,7 @@ module DataCycleCore
 
     test 'markup in a suggestion is stripped before it reaches an editor' do
       with_text_properties('description' => 'alt_text') do
-        stub_embedding({ 'alt_text' => { 'de' => '<img src=x onerror="alert(1)">Ein Feld voller Lavendel' } }) do
+        stub_annotation({ 'alt_text' => { 'de' => '<img src=x onerror="alert(1)">Ein Feld voller Lavendel' } }) do
           post description_suggestion_things_path, params: { thing_id: @content.id }, headers: JSON_HEADERS
         end
       end
@@ -348,13 +348,24 @@ module DataCycleCore
       assert_response :success
       # the rich text editor's import pastes what it is given as HTML, so the service's answer must
       # never carry markup
-      assert_equal({ 'de' => 'Ein Feld voller Lavendel' }, response.parsed_body.dig('texts', 'description'))
+      assert_equal({ 'de' => '<p>Ein Feld voller Lavendel</p>' }, response.parsed_body.dig('texts', 'description'))
+    end
+
+    test 'markup hidden in entities reaches a rich text editor escaped' do
+      with_text_properties('description' => 'alt_text') do
+        stub_annotation({ 'alt_text' => { 'de' => '&lt;img src=x onerror="alert(1)"&gt;Lavendel' } }) do
+          post description_suggestion_things_path, params: { thing_id: @content.id }, headers: JSON_HEADERS
+        end
+      end
+
+      # stripping the tags decodes the entities, and Quill sets what it pastes as innerHTML
+      assert_equal({ 'de' => '<p>&lt;img src=x onerror=&quot;alert(1)&quot;&gt;Lavendel</p>' }, response.parsed_body.dig('texts', 'description'))
     end
 
     test 'it suggests nothing for an attribute the user may not edit' do
       with_text_properties('description' => 'alt_text') do
         DataCycleCore::Feature::ImageDescriptionPixie.stub(:attribute_editable?, ->(*) { false }) do
-          stub_embedding(ANNOTATION) do
+          stub_annotation(ANNOTATION) do
             post description_suggestion_things_path, params: { thing_id: @content.id }, headers: JSON_HEADERS
           end
         end

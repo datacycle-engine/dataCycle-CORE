@@ -31,7 +31,7 @@ module DataCycleCore
             result_header = @template_header_contract.call(template)
             merge_errors!(result_header, prefix)
 
-            validate_properties!(template[:data], prefix)
+            validate_properties!(template[:data], prefix, pruned_parameters: template[:pruned_parameters] || {})
             validate_translatable_embedded!(template, prefix)
             validate_property_names!(template.dig(:data, :properties), prefix)
             validate_overlay_properties(template[:data], prefix)
@@ -145,7 +145,9 @@ module DataCycleCore
           end
         end
 
-        def validate_properties!(template, prefix, contract = @template_property_contract)
+        def validate_properties!(template, prefix, contract = @template_property_contract, pruned_parameters: {})
+          property_names = template[:properties].keys.map(&:to_s)
+
           template[:properties].each do |key, definition|
             contract.property_name = key
             result_property = contract.call(definition)
@@ -158,8 +160,31 @@ module DataCycleCore
 
             validate_limited_by_linked!(definition, template[:properties], error_path)
 
+            validate_compute_parameters!(definition, property_names, error_path, pruned_parameters.fetch(key.to_s, []))
+
             @errors.push("#{error_path.join('.')} => must be underscored") if key.to_s != key.to_s.underscore_blanks
           end
+        end
+
+        # [#51679] Rejects a compute no save can trigger (ComputeParameters). That includes one whose
+        # parameters all named attributes the template lacks: TemplateTransformer#post_process_properties!
+        # has dropped those before this runs, and hands them over to be named.
+        #
+        # @param definition [Hash] a property definition
+        # @param property_names [Array<String>] the attributes of the template it belongs to
+        # @param prefix [Array] the property's error path
+        # @param pruned [Array<String>] the parameters the import removed from it
+        # @return [void]
+        def validate_compute_parameters!(definition, property_names, prefix, pruned = [])
+          return unless ComputeParameters.without_trigger?(definition, property_names)
+
+          hint = if pruned.present?
+                   "the import removes every parameter naming an attribute the template does not have: #{pruned.map { |parameter| "'#{parameter}'" }.join(', ')}"
+                 else
+                   'no save can trigger a compute without a parameter or content condition naming an attribute of the template'
+                 end
+
+          @errors.push("#{[*prefix, :compute, :parameters].join('.')} => is empty (HINT: #{hint})")
         end
 
         # `ui.edit.options.limited_by_linked` restricts an object browser to the
@@ -201,10 +226,11 @@ module DataCycleCore
         # A compute is handed the values of its :parameters: before it runs, so no parameter may
         # sit later in ComputeDeferral::ORDER than the compute reading it. A parameter of a later
         # pass is served from the record rather than computed: Compute::Base#load_missing_values
-        # runs a parameter only where it shares the reading compute's deferral, and reads
-        # content.attribute_to_h for every other one. So the depending compute is handed what the
-        # later pass stored the last time it ran - a value derived from the previous state of the
-        # record, and nil on a create, where that pass has never run at all.
+        # computes a parameter only where the running pass recomputes it or its inputs, which no pass
+        # of a save does for a key of a later pass, and reads content.attribute_to_h otherwise. So the
+        # depending compute is handed what the later pass stored the last time it ran - a value
+        # derived from the previous state of the record, and nil on a create, where that pass has
+        # never run at all.
         #
         # That is what dc_ai_degree_of_involvement naming contributor_generated was (#51643): the
         # inline pass read the marking of the previous save and stored a degree derived from it.
@@ -214,10 +240,7 @@ module DataCycleCore
         # after_save pass reads is no fresher than the one the inline pass reads.
         #
         # Only computes constrain each other. A parameter naming a plain attribute is always
-        # readable, and a :virtual: one is derived on read, so neither can be too late. Non-String
-        # entries are skipped: TemplatePropertyContract constrains :parameters: to an array without
-        # constraining its entries, and an entry that is not a property name is not this rule's to
-        # report.
+        # readable, and a :virtual: one is derived on read, so neither can be too late.
         #
         # @param properties [Hash] the template's properties, mixins resolved and injections added
         # @return [void]
@@ -225,10 +248,7 @@ module DataCycleCore
           return if properties.blank?
 
           properties.each do |key, definition|
-            Array.wrap(definition&.dig('compute', 'parameters')).each do |parameter|
-              next unless parameter.is_a?(::String)
-
-              parameter_key = parameter.split('.').first
+            ComputeParameters.attribute_names(definition).each do |parameter_key|
               parameter_definition = properties[parameter_key]
               next unless ComputeDeferral.later?(parameter_definition, than: definition)
 

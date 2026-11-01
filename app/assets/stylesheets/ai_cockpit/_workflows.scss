@@ -1,0 +1,264 @@
+@use "mixins" as *;
+
+// The workflow cards in their groups (ai_cockpit/_workflows_groups.html.erb), sized after the
+// prototype's WorkflowCard: a stale card is muted rather than faded, so that its text keeps 4.5:1.
+.ac-workflow-group + .ac-workflow-group {
+  margin-top: 20px;
+}
+
+.ac-workflow-group__title {
+  margin-bottom: 8px;
+  font-size: var(--text-small);
+  font-weight: 600;
+  color: var(--color-muted);
+}
+
+.ac-workflow-grid {
+  display: grid;
+  gap: 12px;
+
+  @include sm {
+    grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+    gap: 14px;
+  }
+}
+
+.ac-workflow {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid;
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  transition:
+    border-color 200ms,
+    background-color 200ms,
+    box-shadow 250ms var(--ease-arrive);
+
+  @include raised-card;
+
+  @include sm {
+    gap: 10px;
+    padding: 18px;
+  }
+}
+
+.ac-workflow--running {
+  border-color: var(--color-running-line);
+  box-shadow: 0 0 0 3px var(--color-running-ring), var(--shadow-card);
+}
+
+.ac-workflow--stale {
+  border-color: var(--color-line-soft);
+  background: var(--color-canvas);
+  box-shadow: none;
+
+  .ac-workflow__trigger,
+  .ac-workflow__text {
+    color: var(--color-subtle);
+  }
+
+  .ac-workflow__title {
+    color: var(--color-ink-3);
+  }
+}
+
+.ac-workflow__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+
+.ac-workflow__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-meta);
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+
+.ac-workflow__title {
+  font-size: var(--text-h3);
+  font-weight: 700;
+  line-height: var(--text-h3--line-height);
+}
+
+.ac-workflow__text {
+  font-size: var(--text-small);
+  color: var(--color-muted);
+}
+
+.ac-workflow__log {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  font-weight: 600;
+  color: var(--color-accent-text);
+  text-decoration: underline;
+
+  &:hover {
+    color: var(--color-accent-text-hover);
+  }
+}
+
+.ac-workflow__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: auto;
+  // the first action's text lines up with the card's, unless the run button leads
+  margin-left: -12px;
+
+  &:has(> .ac-run) {
+    margin-left: 0;
+  }
+}
+
+.ac-workflow__action {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: 12px;
+  border-radius: var(--radius-button-sm);
+  font-size: var(--text-body);
+  font-weight: 600;
+  color: var(--color-ink-3);
+  transition: color 150ms;
+
+  &:hover {
+    color: var(--color-ink);
+  }
+
+  @include sm {
+    min-height: 40px;
+    font-size: var(--text-small);
+  }
+}
+
+.ac-badge {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: var(--radius-chip);
+  background: var(--color-neutral-bg);
+  font-size: var(--text-badge);
+  font-weight: 600;
+  color: var(--color-neutral);
+  transition: background-color 200ms, color 200ms;
+}
+
+.ac-badge--success {
+  background: var(--color-success-bg);
+  color: var(--color-success);
+}
+
+.ac-badge--error {
+  background: var(--color-error-bg);
+  color: var(--color-error);
+}
+
+// a paused workflow's last failure no longer calls for attention
+.ac-badge--paused {
+  background: var(--color-neutral-bg);
+  color: var(--color-neutral);
+}
+
+.ac-badge--running {
+  background: var(--color-running-bg);
+  color: var(--color-running);
+}
+
+.ac-workflow--stale .ac-badge {
+  background: var(--color-surface);
+}
+
+// adds a workflow after the user's own, the whole tile a link where it has one choice
+.ac-workflow-new {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 10px;
+  min-height: 60px;
+  padding: 8px 16px;
+  border: 2px dashed var(--color-line-strong);
+  border-radius: var(--radius-card);
+  font-weight: 600;
+  color: var(--color-ink-2);
+
+  @include sm {
+    grid-column: 1 / -1;
+    min-height: 64px;
+  }
+}
+
+.ac-workflow-new--link {
+  transition: border-color 150ms, background-color 150ms;
+
+  &:hover {
+    border-color: var(--color-placeholder);
+    background: var(--color-surface);
+  }
+}
+
+.ac-workflows-all {
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+}
+
+// n8n does not answer, and the cards are the ones last read
+.ac-stale {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-warning-line);
+  border-radius: var(--radius-toast);
+  background: var(--color-warning-bg);
+  font-size: var(--text-small);
+  color: var(--color-warning-text);
+
+  @include sm {
+    flex-direction: row;
+    align-items: center;
+  }
+}
+
+.ac-stale__icon {
+  flex-shrink: 0;
+  color: var(--color-warning);
+}
+
+.ac-stale__text {
+  flex: 1;
+}
+
+.ac-stale__retry {
+  height: 44px;
+  padding-inline: 12px;
+  border: 1px solid var(--color-warning-button-line);
+  border-radius: var(--radius-button-sm);
+  background: var(--color-surface);
+  font-size: var(--text-meta);
+  font-weight: 600;
+  color: var(--color-warning-text);
+  white-space: nowrap;
+  transition: background-color 150ms;
+
+  &:hover {
+    background: var(--color-surface-muted);
+  }
+
+  @include sm {
+    height: 36px;
+  }
+}

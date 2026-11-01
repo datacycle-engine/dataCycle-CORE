@@ -17,6 +17,11 @@
   .tips {
     --pixie-accent: var(--orange);
   }
+
+  // the text pixies' wand, which keeps its colour as a row
+  .text-pixie {
+    --pixie-accent: var(--pixie-brand);
+  }
 }
 
 // Everything but the press: _pixie_generate_button.scss carries the look this button shares with

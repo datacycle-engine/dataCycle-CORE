@@ -17,6 +17,15 @@ module DataCycleCore
           :update_search_all, :version_name, :save_time, :ui_locale
         ].freeze
 
+        # Recomputes keys outside a save of their own: the dashboard task, a dependency on another
+        # content, a classification change and the asset previewer call it.
+        #
+        # The first available locale recomputes every key and the others only the translated ones, so
+        # it runs first: a translated key of another locale reads an untranslated one from the record,
+        # where that pass has to have stored it already.
+        #
+        # @param keys [Array<String>] property names to recompute
+        # @return [void]
         def update_computed_values(keys:)
           return if keys.blank?
 
@@ -24,9 +33,9 @@ module DataCycleCore
           translated_computed = computed_keys.intersection(translatable_property_names)
 
           if translated_computed.present?
-            available_locales.each do |locale|
-              keys = locale == first_available_locale ? computed_keys : translated_computed
-              update_computed_values_for_locale(keys:, locale:)
+            main_locale = first_available_locale
+            available_locales.partition { |locale| locale == main_locale }.flatten.each do |locale|
+              update_computed_values_for_locale(keys: locale == main_locale ? computed_keys : translated_computed, locale:)
             end
           else
             update_computed_values_for_locale(keys: computed_keys)
@@ -58,9 +67,7 @@ module DataCycleCore
         # on previous_datahash_changes (Feature::DataHash::AutoGeocode, ::Aggregate), which during
         # the recompute pass holds the recomputed key instead of the caller's diff. Neither can fire
         # for the primary-icon computes, whose only written key is neither a watched address key nor
-        # an aggregate_for. Widening the gate to cover prepended hooks is deliberately not
-        # attempted: AutoGeocode's stale-tag cleanup emits a webhook from its own nested
-        # set_data_hash on purpose, so a blanket suppression would swallow an intended effect.
+        # an aggregate_for, so the gate leaves prepended hooks alone.
         #
         # @return [Boolean]
         def updating_after_save_computed_values?
@@ -144,19 +151,50 @@ module DataCycleCore
           @deferred_async_computed_keys = nil
         end
 
-        def add_computed_values(data_hash:, keys:, current_user: nil)
+        # [#51679] A create computes every computed property its data hash does not already hold - a
+        # caller's value takes precedence, also over the compute.async and after_save passes, which
+        # start from an empty data hash. Its diff only names the attributes it fills, so a compute
+        # whose parameters stay empty would never get a value, although its module may answer from
+        # the content alone (created_at, a constant).
+        # Its inline pass is forced past the presence check of
+        # Utility::Compute::Base#skip_compute_value?, since a create's data need not carry the
+        # parameters at all - the editor's DataHashService.create_internal_object drops blank ones.
+        #
+        # @param options [DataCycleCore::Content::DataHashOptions] options of the running save
+        # @return [void]
+        def check_update_computed(options)
+          keys = options.new_content ? computed_property_names - options.data_hash.keys : computed_property_names_for_update(options)
+
+          add_computed_values(**options.to_h.slice(:data_hash, :current_user), keys:, force: options.new_content)
+        end
+
+        # The diff is taken before the computed values are added to the data hash.
+        #
+        # @param options [DataCycleCore::Content::DataHashOptions] options of the running update
+        # @return [Array<String>] the computed properties depending on what the save changes, plus
+        #   those depending on an untranslatable property when the save adds the locale
+        def computed_property_names_for_update(options)
+          differ = diff_obj(options.data_hash, update_schema(options))
+          keys = flat_dependent_computed_property_names(differ.diff_hash.keys)
+          keys += flat_dependent_computed_property_names(untranslatable_property_names) if available_locales.present? && available_locales.exclude?(I18n.locale)
+          keys.uniq
+        end
+
+        # @param force [Boolean] whether the inline pass skips the presence gate of
+        #   Utility::Compute::Base#skip_compute_value? - on a create, see #check_update_computed
+        def add_computed_values(data_hash:, keys:, current_user: nil, force: false)
           return if keys.blank?
 
           inline_keys = inline_computed_property_names.intersection(keys)
           async_keys = async_computed_property_names.intersection(keys)
           after_save_keys = after_save_computed_property_names.intersection(keys)
 
-          calculate_computed_values(data_hash:, current_user:, keys: inline_keys) if inline_keys.present?
+          calculate_computed_values(data_hash:, current_user:, keys: inline_keys, force:) if inline_keys.present?
           defer_async_computed_values(async_keys, I18n.locale) if async_keys.present?
           defer_after_save_computed_values(after_save_keys, I18n.locale) if after_save_keys.present?
         end
 
-        # [#51643] Records the compute.async keys DataHash#check_update_computed scheduled, so that
+        # [#51643] Records the compute.async keys #check_update_computed scheduled, so that
         # #enqueue_async_computed_values can hand them to the queue once the save is written.
         #
         # @param keys [Array<String>] compute.async keys to recalculate
@@ -170,7 +208,7 @@ module DataCycleCore
         # Records what #update_after_save_computed_values has to recalculate once the save is
         # written. Deferring here rather than re-deriving it post-save keeps the decision with the
         # diff that produced it, including the "locale does not exist yet" case in
-        # DataHash#check_update_computed. Fed only from after_save_computed_property_names, which
+        # #check_update_computed. Fed only from after_save_computed_property_names, which
         # is what lets DataHash#set_data_hash gate the entire mode on this being present.
         #
         # @param keys [Array<String>] compute.after_save keys to recalculate
@@ -215,9 +253,25 @@ module DataCycleCore
         def calculate_computed_values(keys:, data_hash: {}, current_user: nil, force: false)
           return if keys.blank?
 
-          Array.wrap(keys).each do |computed_property|
-            DataCycleCore::Utility::Compute::Base.compute_values(computed_property, data_hash, self, current_user, force)
+          keys = Array.wrap(keys)
+          given_keys = data_hash.keys
+
+          keys.each do |computed_property|
+            DataCycleCore::Utility::Compute::Base.compute_values(computed_property, data_hash, self, current_user, force, keys)
           end
+
+          computed_output.merge!(data_hash.except(*given_keys))
+        end
+
+        # What the compute itself put into a data hash of this content, by key. A value a caller
+        # passes for a computed attribute is not in it, although set_data_hash stores that one too:
+        # Utility::Compute::Base.compute_values leaves a key the data hash already holds alone.
+        # Content::EmbeddedReferenceGuard lets a computed attribute link another content's block
+        # only when the compute chose it.
+        #
+        # @return [Hash{String => Object}]
+        def computed_output
+          @computed_output ||= {}
         end
 
         def update_computed_values_async(keys, language)

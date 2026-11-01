@@ -70,6 +70,47 @@ module DataCycleCore
       end
     end
 
+    # #49708: APIv4 hands the bounds over with symbol keys and may mix an absolute with a relative one.
+    test 'date_from_filter_object resolves each bound on its own, whatever the key type' do
+      travel_to Time.zone.local(2026, 7, 1, 12, 0, 0) do
+        from, to = DataCycleCore::Filter::Common::Date.date_from_filter_object({ min: '2026-06-01', max: { n: 7, unit: 'day', mode: 'p' } })
+
+        assert_equal(::Date.new(2026, 6, 1), from)
+        assert_equal(7.days.from_now, to)
+      end
+    end
+
+    # A date-only bound covers its whole day, so "from now until today" is not inverted at 14:00.
+    test 'date_from_filter_object compares the bounds at the day boundaries the query uses' do
+      travel_to Time.zone.local(2026, 7, 1, 14, 0, 0) do
+        from, to = DataCycleCore::Filter::Common::Date.date_from_filter_object({ min: { n: 0, mode: 'p' }, max: '2026-07-01' })
+
+        assert_equal(Time.zone.now, from)
+        assert_equal(::Date.new(2026, 7, 1), to)
+
+        assert_raises(DataCycleCore::Error::Filter::DateFilterRangeError) do
+          DataCycleCore::Filter::Common::Date.date_from_filter_object({ min: { n: 0, mode: 'p' }, max: '2026-06-30' })
+        end
+      end
+    end
+
+    test 'resolve_relative_bounds replaces relative bounds by absolute times and keeps the rest' do
+      travel_to Time.zone.local(2026, 7, 1, 12, 0, 0) do
+        filter = {
+          schedule: { in: { min: { n: 7, unit: 'day', mode: 'p' }, max: '2026-07-31' } },
+          attribute: { width: { in: { min: 3 } } },
+          union: [{ schedule: { in: { max: { n: 1, unit: 'week' } } } }]
+        }.with_indifferent_access
+
+        resolved = DataCycleCore::Filter::Common::Date.resolve_relative_bounds(filter)
+
+        assert_equal(7.days.from_now.iso8601, resolved.dig(:schedule, :in, :min))
+        assert_equal('2026-07-31', resolved.dig(:schedule, :in, :max))
+        assert_equal(3, resolved.dig(:attribute, :width, :in, :min))
+        assert_equal(1.week.ago.iso8601, resolved.dig(:union, 0, :schedule, :in, :max))
+      end
+    end
+
     # ---------- Filter::Common::Geo ----------
 
     test 'geo_filter and not_geo_filter dispatch by type and reject unknown filters' do

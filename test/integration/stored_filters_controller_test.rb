@@ -169,6 +169,58 @@ module DataCycleCore
       assert_response :redirect
     end
 
+    # #50673: opening records access in seen_at, so updated_at only moves on real edits
+    test 'opening a stored filter sets seen_at and leaves updated_at untouched' do
+      @filter.update_columns(seen_at: 1.day.ago, updated_at: 1.day.ago)
+      updated_at = @filter.reload.updated_at
+
+      get root_path, params: { stored_filter: @filter.id }
+
+      assert_in_delta Time.zone.now, @filter.reload.seen_at, 1.minute
+      assert_equal updated_at, @filter.updated_at
+    end
+
+    test 'search favorites list the last opened stored filter first' do
+      edited = DataCycleCore::StoredFilter.create!(name: 'Cov Fav Edited', user: @admin, language: ['de'])
+      @filter.update_columns(seen_at: 1.minute.from_now, updated_at: 1.day.ago)
+      edited.update_columns(seen_at: 30.seconds.from_now, updated_at: 2.minutes.from_now)
+
+      get remote_render_path, params: { partial: 'data_cycle_core/stored_filters/search_favorites_short' }
+
+      assert_response :success
+      assert_operator response.body.index(@filter.name), :<, response.body.index(edited.name)
+    end
+
+    test 'a cleared favorites filter box keeps the dropdown sorted by last open, the saved searches list by name' do
+      seen = DataCycleCore::StoredFilter.create!(name: 'Cov Z Seen', user: @admin, language: ['de'])
+      named = DataCycleCore::StoredFilter.create!(name: 'Cov A Named', user: @admin, language: ['de'])
+      seen.update_columns(seen_at: 1.minute.from_now)
+      named.update_columns(seen_at: 1.day.ago)
+
+      positions = lambda do |partial|
+        get saved_searches_stored_filters_path(format: :json), params: { q: '', partial:, ids: [seen.id, named.id] }
+        html = response.parsed_body['html']
+        [html.index(seen.name), html.index(named.name)]
+      end
+
+      seen_pos, named_pos = positions.call('saved_searches_dropdown_list')
+
+      assert_operator seen_pos, :<, named_pos
+
+      seen_pos, named_pos = positions.call('saved_searches_list')
+
+      assert_operator named_pos, :<, seen_pos
+    end
+
+    test 'index groups the search history by seen_at' do
+      @filter.update_columns(seen_at: Time.zone.local(2020, 1, 2, 10), updated_at: Time.zone.now)
+
+      get stored_filters_path
+
+      assert_response :success
+      assert_includes response.body, I18n.l(Date.new(2020, 1, 2), format: :long, locale: @admin.ui_locale)
+    end
+
     # ---------- create ----------
     test 'create a new stored filter and redirect' do
       assert_difference -> { @admin.stored_filters.where.not(name: nil).count }, 1 do
@@ -185,10 +237,13 @@ module DataCycleCore
     end
 
     test 'create updates an existing stored filter by id' do
+      @filter.update_columns(updated_at: 1.day.ago)
+
       post stored_filters_path, params: { stored_filter: { id: @filter.id, name: 'Cov Renamed' } }
 
       assert_response :redirect
       assert_equal 'Cov Renamed', @filter.reload.name
+      assert_in_delta Time.zone.now, @filter.updated_at, 1.minute
     end
 
     # updating a filter's parameters must persist ONLY the form-derived parameters, NOT the creator's user

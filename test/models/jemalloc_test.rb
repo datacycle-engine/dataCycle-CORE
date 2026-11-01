@@ -8,20 +8,9 @@ module DataCycleCore
       skip 'this process does not run on jemalloc' unless DataCycleCore::Jemalloc.available?
     end
 
-    # +exit!+ because a child that leaves through Process.fork's own exit runs the parent's at_exit
-    # handlers, SimpleCov's among them: it writes the seven lines the child covered as a result of
-    # its own, named "Minitest (subprocess: 1)", which the report merges and coverage/.resultset.json
-    # carries into later runs.
     # @return [Object] whatever the block answered in a forked child
     def in_fork
-      read, write = IO.pipe
-      pid = Process.fork do
-        read.close
-        Marshal.dump(yield, write)
-        write.close
-        exit!(0)
-      end
-      write.close
+      pid, read = fork_with_pipe { |write| Marshal.dump(yield, write) }
       result = read.read
       Process.waitpid(pid)
       read.close

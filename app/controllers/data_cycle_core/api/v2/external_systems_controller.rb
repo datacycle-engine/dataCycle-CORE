@@ -11,6 +11,8 @@ module DataCycleCore
           external_system = DataCycleCore::ExternalSystem.find(read_id(permitted_params[:id]))
           raise unless external_system.identifier == 'outdooractive'
 
+          external_system.ensure_activated!(:export)
+
           ids = permitted_params[:ids].split(',')
           contents = DataCycleCore::Thing.where(id: ids)
 

@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require 'date'
-
 $LOAD_PATH.push File.expand_path('lib', __dir__)
 
 version = File.read(File.expand_path('./GEM_VERSION', __dir__)).strip
@@ -98,8 +96,9 @@ Gem::Specification.new do |s|
   s.add_dependency 'mini_mime'
 
   # File Upload
+  s.add_dependency 'exiftool_vendored', '>= 13.0'
   s.add_dependency 'image_processing', '~> 1.2'
-  s.add_dependency 'mini_exiftool_vendored'
+  s.add_dependency 'mini_exiftool'
   s.add_dependency 'pdf-reader'
   s.add_dependency 'ruby-vips'
   s.add_dependency 'streamio-ffmpeg'

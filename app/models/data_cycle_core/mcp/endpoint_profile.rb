@@ -3,8 +3,8 @@
 module DataCycleCore
   module Mcp
     # The profile of ONE endpoint (or of the instance-wide result space): identity, content volume,
-    # templates, the detail dimensions it carries (Mcp::ContentDetails) and -- derived from those --
-    # a verdict on every tool of this mount.
+    # templates, how many contents carry each detail dimension (Mcp::ContentDetails) and -- derived
+    # from those -- a verdict on every tool of this mount.
     #
     # The verdict is the purpose of the class. In tools/list a client sees WHICH tools exist, but not
     # which of them answer anything in THIS endpoint: timeseries and elevation_profile stand there
@@ -42,6 +42,32 @@ module DataCycleCore
         .to_h
         .freeze
 
+      # The lists of a detail entry: the templates and api_names declaring the dimension, and the
+      # tools hanging off it, which #tools names as well. The profile leaves them to list_details: on
+      # the instance-wide mount of kaernten-werbung they made up 5 of the profile's 11 kB, and a
+      # conversation carries the profile from its first call to its end.
+      LIST_KEYS = [:api_names, :templates, :tools].freeze
+
+      # Content volume, templates and detail dimensions of a result space, measured in one cached
+      # pass that describe_endpoint and list_details share: ~5 s on Rheinland-Pfalz, as every
+      # dimension is a pass of its own over the result space.
+      #
+      # @param base_query [DataCycleCore::Filter::Search] result space of the described endpoint
+      # @return [Hash] { content_count:, templates:, details: }, details as Mcp::ContentDetails#to_a
+      def self.measure(base_query)
+        DataCycleCore::Mcp::Measurement.cached('endpoint_profile', base_query.query.to_sql) do
+          content_count = base_query.query.count
+          templates = DataCycleCore::Mcp::TemplateCounts.call(base_query)
+          details = DataCycleCore::Mcp::ContentDetails.new(
+            base_query:,
+            template_names: templates.pluck(:template_name),
+            content_count:
+          ).to_a
+
+          { content_count:, templates:, details: }
+        end
+      end
+
       # @param stored_filter [DataCycleCore::StoredFilter, nil] nil = the instance-wide result space
       # @param base_query [DataCycleCore::Filter::Search] result space of the described endpoint
       # @param tool_names [Array<String>] the tools of THIS mount (Servers::Base puts them into the
@@ -58,13 +84,14 @@ module DataCycleCore
         @locale = locale
       end
 
-      # @return [Hash] { endpoint:, content_count:, templates:, details:, tools: }
+      # @return [Hash] { endpoint:, content_count:, templates:, details:, tools: }, details without
+      #   their LIST_KEYS
       def call
         {
           endpoint:,
           content_count:,
           templates:,
-          details:,
+          details: details.map { |entry| entry.except(*LIST_KEYS) },
           tools:
         }
       end
@@ -79,17 +106,14 @@ module DataCycleCore
       #
       # The instance-wide result space has NO name and is not given one here either: it is not an
       # endpoint, and an invented name ("Alle Inhalte") would be indistinguishable from a real
-      # endpoint name. Instead scope: 'global' plus the description the tool descriptions of this
-      # mount use as well (Mcp::Translations).
+      # endpoint name. Instead scope: 'global' plus a description of that scope (mcp.scope.global).
       def endpoint
         return { scope: 'global', description: DataCycleCore::Mcp::Translations.t('scope.global', locale: @locale), queryable_here: @queryable_here } if @stored_filter.nil?
 
         {
           id: @stored_filter.id,
           name: @stored_filter.name,
-          # description_stripped as in Tools::ListEndpoints: the editorial description is maintained
-          # as HTML in the backend, and markup is only noise to a client.
-          description: @stored_filter.description_stripped.presence,
+          description: DataCycleCore::Utility::Sanitize::String.plain_text(@stored_filter.description),
           # The maintained language from the DATABASE, not from the object: building the result space
           # sets `filter.language` to Mcp::QUERY_LANGUAGE ('all') -- in the controller on the endpoint
           # mount (FilterConcern#build_search_query), in Mcp::ApiScope for a foreign endpoint_id --
@@ -103,24 +127,19 @@ module DataCycleCore
       end
 
       def content_count
-        @content_count ||= @base_query.query.count
+        measurements[:content_count]
       end
 
       def templates
-        @templates ||= DataCycleCore::Mcp::TemplateCounts.call(@base_query)
+        measurements[:templates]
       end
 
-      # The tools per dimension are restricted to those of this mount: for the classifications the
-      # catalogue also names list_concepts, which exists only instance-wide. Unfiltered, a tool would
-      # stand recommended on the endpoint mount that does not appear in its tools/list at all -- the
-      # client calls it and gets "Method not found" in reply to a recommendation by the server.
       def details
-        @details ||= DataCycleCore::Mcp::ContentDetails.new(
-          base_query: @base_query,
-          stored_filter: @stored_filter,
-          template_names: templates.pluck(:template_name),
-          content_count:
-        ).to_a.map { |entry| entry.merge(tools: entry[:tools] & @tool_names) }
+        measurements[:details]
+      end
+
+      def measurements
+        @measurements ||= self.class.measure(@base_query)
       end
 
       # One verdict per tool of the mount. Three levels, so that "does not work" and "works, but is
@@ -129,7 +148,7 @@ module DataCycleCore
       #   recommended  carries data in this endpoint (a core tool, or a dimension at or above
       #                MIN_DETAIL_SHARE)
       #   available    runs, but is not the entry point here: either the tool hangs off no measured
-      #                dimension (e.g. suggest, statistics -- then "detail" is absent), or its
+      #                dimension (e.g. get_schema -- then "detail" is absent), or its
       #                dimension is occupied but too thin for a recommendation (then "detail" names
       #                it, and its "share" in details says how thin)
       #   no_data      the tool's dimension is not declared here, or EMPTY -- every call answers
@@ -165,21 +184,23 @@ module DataCycleCore
       # share, that would mean no_data, i.e. the promise "every call answers empty" -- but for that
       # one content the tool does answer, and after a no_data a client would stop calling it for that
       # content too. Occupied means something different per dimension: for the measured ones,
-      # contents carrying the detail; for classifications/attributes, the number of offerable trees
-      # or attributes. A dimension that is not declared at all is missing from details and is
-      # therefore not occupied.
+      # contents carrying the detail; for attributes, the number of offerable attributes.
+      # Classifications carry no number (ContentDetails#classifications_detail) and count as occupied
+      # once declared, as almost every content carries some assignment. A dimension that is not
+      # declared at all is missing from details and is therefore not occupied.
       def populated?(entry)
         return false if entry.nil?
 
-        entry.values_at(:content_count, :concept_schemes, :filterable_attributes).compact.sum.positive?
+        counts = entry.values_at(:content_count, :filterable_attributes).compact
+        counts.empty? || counts.sum.positive?
       end
 
       # The share MIN_DETAIL_SHARE compares against. The measured dimensions already carry it as
       # "share" (computed against the endpoint's content volume, ContentDetails#measured).
-      # classifications/attributes count offerable TREES or attributes rather than contents and have
-      # no share -- one would make no sense there either (4 trees out of how many?) and the question
-      # does not arise: a single offerable tree makes facet_values worthwhile. For them, "present"
-      # therefore means full coverage.
+      # attributes counts offerable attributes rather than contents and classifications counts
+      # nothing, so neither has a share -- one would make no sense there either (4 attributes out of
+      # how many?) and the question does not arise: a single offerable attribute makes
+      # list_attributes worthwhile. For them, "present" therefore means full coverage.
       def share_of(entry)
         entry[:share] || 1.0
       end

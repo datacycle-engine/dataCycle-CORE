@@ -4,6 +4,11 @@ module DataCycleCore
   module Content
     module Extensions
       module DefaultValue
+        CONTENT_TYPE_CLASSIFICATION_KEYS = [
+          'data_type',
+          'schema_types'
+        ].freeze
+
         def add_default_values(data_hash:, current_user: nil, new_content: false, force: false, partial: false, keys: nil)
           default_value_keys = Array.wrap(keys.presence || default_value_property_names).intersection(default_value_property_names)
 
@@ -25,6 +30,24 @@ module DataCycleCore
           end
 
           data_hash
+        end
+
+        # Writes the defaults for a template change (#52674) into every locale: the content-type
+        # classifications follow the new template, and every attribute left blank gets its default as on
+        # creation. A conversion drops what the import re-maps (TemplateConversion#obsolete_property_names_for),
+        # so an attribute the import does not deliver would otherwise stay blank.
+        #
+        # @return [Boolean] whether every locale was saved
+        def set_template_default_values
+          # a content without any translation still needs the content-type classifications of its new template
+          (available_locales.presence || [I18n.locale]).all? do |locale|
+            I18n.with_locale(locale) do
+              data_hash = {}
+              add_default_values(data_hash:, force: true, keys: CONTENT_TYPE_CLASSIFICATION_KEYS)
+              add_default_values(data_hash:, new_content: true)
+              set_data_hash(data_hash:, template_changed: true)
+            end
+          end
         end
 
         def default_value(key, user, data_hash = {})

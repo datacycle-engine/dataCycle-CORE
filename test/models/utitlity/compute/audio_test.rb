@@ -34,11 +34,22 @@ module DataCycleCore
 
         test 'duration converts the metadata length to a float' do
           audio = struct_double(metadata: { 'audio_properties' => { 'length' => 123 } })
+          looked_up = nil
 
-          DataCycleCore::Audio.stub(:find_by, audio) do
+          DataCycleCore::Audio.stub(:find_by, ->(id:) { (looked_up = id) && audio }) do
             value = subject.duration(computed_parameters: { 'asset' => 'audio-id' }, data_hash: {}, key: 'duration', content: nil)
 
             assert_in_delta(123.0, value)
+          end
+
+          assert_equal('audio-id', looked_up)
+        end
+
+        # [#51679] a create computes every compute, so an audio object saved without an asset reaches
+        # this too
+        test 'duration looks nothing up for an audio object whose asset is empty' do
+          DataCycleCore::Audio.stub(:find_by, ->(*) { flunk('no lookup without an asset') }) do
+            assert_nil(subject.duration(computed_parameters: { 'asset' => nil }, data_hash: {}, key: 'duration', content: nil))
           end
         end
       end

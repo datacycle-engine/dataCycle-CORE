@@ -23,7 +23,12 @@ de:
         Bedingung je Attribut (nach api_name).
 
         Jeder Wert ist eine `min`/`max`/`equals`/`like`/`bool`-Bedingung. Beispiel: `attribute[price][in][max]=100`.
-      min_max: "Datum oder Datum-Uhrzeit."
+      min_max: "Datum oder Datum-Uhrzeit, oder ein RelativeDate, das zum Abfragezeitpunkt aufgelöst wird."
+      attribute_min_max: "Zahl, Datum oder Datum-Uhrzeit; ein RelativeDate nur für %{attributes}."
+      relative_date: |
+        Ein Zeitpunkt relativ zur Abfrage: `n` Einheiten (`unit`, Standard `day`) in der Zukunft (`mode: p`) oder in der Vergangenheit (`mode: m`, Standard).
+
+        Beispiel: `{ "n": 7, "unit": "day", "mode": "p" }` = in 7 Tagen.
       schedule_all: |
         Filtert über ALLE Schedule-Relationen.
 
@@ -42,6 +47,18 @@ de:
       identifier_property_id: "`propertyID` des Eintrags: der Identifier des externen Systems."
       identifier_match: "`equals` = exakt, `like` = enthält (ohne Groß-/Kleinschreibung); ein komma-getrennter String = ODER."
       identifier_primary: "`true` = nur die Primärquelle, `false` = nur Syncs mit externen Systemen."
+      similar_to_thing: |
+        UUID eines Inhalts: geliefert werden seine nächsten Nachbarn, er selbst nicht.
+
+        Inhalte ohne Vektor im gewählten Vektorraum kommen im Ergebnis nicht vor - auch der
+        angegebene Inhalt muss einen haben, sonst ist das Ergebnis leer.
+      similar_to_query: "Freitext, der beim Provider in einen Vektor übersetzt wird. Wird ignoriert, wenn `thing` gesetzt ist."
+      similar_to_external_system: |
+        Vektorraum (ID, Identifier oder Name des External Systems). Ohne Angabe wird `thing` im für
+        seinen Inhalt konfigurierten Raum verglichen (bei einem Bild im Bildraum) und `query` im
+        Textraum übersetzt - Bilder findet `query` also nur, wenn hier der Bildraum angegeben ist.
+        Bei `query` übersetzt das Modell dieses Systems den Suchbegriff.
+      similar_to_max_distance: "Obere Schranke der Kosinus-Distanz, z.B. `0.3`. Ohne Angabe gelten die k nächsten Nachbarn."
       graph: |
         Verschachtelter Filter über ein verknüpftes Attribut.
 
@@ -237,6 +254,9 @@ de:
         demote_description: |
           Wandelt das primäre externe System des Inhaltes in eine Verknüpfung vom Typ `duplicate`
           um. Danach hat der Inhalt kein Primärsystem mehr, der externe Schlüssel bleibt erhalten.
+          Hat der Inhalt eine Datei-Property, aber noch keine eigene Datei, wird die Datei hinter
+          `contentUrl` vorher heruntergeladen und beim Inhalt hinterlegt. Schlägt das fehl, wird
+          nichts umgewandelt (422).
       delivery:
         endpoint_id: "UUID des Datenendpunkts (gespeicherter Filter)."
         content_id: "UUID eines Inhalts innerhalb des Endpunkts."
@@ -264,6 +284,7 @@ de:
         statistics_response_json_csv: "Aggregierte Statistik (JSON oder CSV)."
         statistics_group_by: "Zeit-Bucket-Größe für die Aggregation."
         statistics_time: "Zeitraum-Filter auf das aggregierte Attribut, z. B. `time[in][min]=2026-01-01&time[in][max]=2026-12-31`. Für Schedule-Attribute verpflichtend."
+        statistics_data_format: "Form der `data`-Einträge: `array` (`[x, y]`-Paare, Standard) oder `object` (`{x, y}`-Objekte, nur JSON)."
         timeseries_summary: "Zeitserie eines Inhalts (im Endpunkt-Scope)"
         timeseries_format_summary: "Zeitserie eines Inhalts (Endpunkt-Scope, explizites Format-Segment)"
         timeseries_name: "Name des Attributs, das die Zeitserie enthält."
@@ -350,6 +371,9 @@ de:
         show_summary: "Einzelnen Benutzer anzeigen."
         show_id: "UUID des Benutzers."
         show_response: "Der angeforderte Benutzer."
+        search_summary: "Benutzer zu einer E-Mail-Adresse finden."
+        search_description: "Sucht den Benutzer mit der E-Mail-Adresse, ohne Rücksicht auf Groß- und Kleinschreibung, unter den Benutzern, die der Aufrufer anzeigen darf. Für jede andere Adresse ist die Liste leer. POST hält die Adresse aus URLs und Zugriffsprotokollen heraus."
+        search_response: "Der Benutzer mit der Adresse oder eine leere Liste."
         create_summary: "Benutzer anlegen."
         create_description: "Legt einen neuen Benutzer an. Erfordert die Berechtigung :create_user."
         create_response: "Der angelegte Benutzer samt Token."
@@ -385,6 +409,7 @@ de:
         show_description: "Leitet (302) auf den aufgelösten Inhalt weiter."
         show_response: "Weiterleitung zum aufgelösten Inhalt."
         import_body: "Systemspezifische Nutzlast, üblicherweise in @graph verpackt; wird von der API-Strategie des externen Systems verarbeitet."
+        import_context: "Legt über @language die Sprache fest, in die ein Anlegen oder Aktualisieren schreibt (Standard: die Standardsprache des Systems); ein Löschen oder Herabstufen gilt für alle Sprachen. ?language und ?locale werden nicht gelesen; der JSON-LD-Push lehnt sie mit 400 ab, wenn sie eine andere Sprache nennen."
         import_response: "Ergebnis der Import-Strategie (Objekt oder Liste von Ergebnissen)."
         timeseries_bulk_summary: "Zeitserien-Daten importieren (Bulk)."
         timeseries_bulk_attr_summary: "Zeitserien-Daten importieren (Bulk, je Attribut)."

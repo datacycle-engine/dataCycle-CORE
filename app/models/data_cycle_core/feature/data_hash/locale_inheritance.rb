@@ -49,10 +49,10 @@ module DataCycleCore
 
         # Creates a translation for every locale one of the inherited linked contents has and this
         # content does not. Writing the linked ids in the missing locale is what materializes it:
-        # DataHash#check_update_computed recomputes every computed property with untranslatable
-        # dependencies for a locale that does not exist yet, so the new translation comes out filled
-        # with the inherited values — and is created even when those are all blank, a locale that
-        # does not exist yet differing in its slug and dummy defaults alone.
+        # Content::Extensions::ComputedValue#check_update_computed recomputes every computed property
+        # with untranslatable dependencies for a locale that does not exist yet, so the new
+        # translation comes out filled with the inherited values — and is created even when those are
+        # all blank, a locale that does not exist yet differing in its slug and dummy defaults alone.
         #
         # @param options [DataCycleCore::Content::DataHashOptions, nil] options of the triggering
         #   save, which the writes below continue on the same record and therefore have to run with.

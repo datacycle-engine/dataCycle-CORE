@@ -230,9 +230,18 @@ user_actions:
   parameters: [[super_admin, system_admin]]
 
 user_group_actions:
-  actions: [read, create, update, destroy]
+  actions: read
   segment: SubjectByConditions
   parameters: DataCycleCore::UserGroup
+
+# a user group that grants the AI cockpit (common.yml) is changed, members included, only by an admin
+# who holds those of its permissions through a user group of their own
+user_group_edit_actions:
+  actions: [create, update, destroy]
+  segment: UserGroupsWithinOwnPermissions
+  parameters:
+    - openwebui_chat
+    - n8n_workflows
 
 download_content:
   actions: download

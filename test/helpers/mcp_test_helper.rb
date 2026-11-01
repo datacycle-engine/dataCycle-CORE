@@ -10,15 +10,13 @@ module DataCycleCore
     SCOPED_TOOL_ARGUMENTS = {
       'search_contents' => {},
       'get_content' => { 'id' => SecureRandom.uuid },
-      'suggest' => { 'text' => 'a' },
-      'suggest_by_title' => { 'text' => 'a' },
       'list_facets' => {},
       'facet_values' => { 'classification_tree_label_id' => SecureRandom.uuid },
       'resolve_concepts' => {},
       'list_attributes' => {},
       'resolve_place' => { 'place' => 'Vorarlberg' },
       'list_templates' => {},
-      'statistics' => { 'attribute' => 'dct:created', 'group_by' => 'day' },
+      'list_details' => {},
       'timeseries' => { 'id' => SecureRandom.uuid, 'attribute' => 'x' },
       'elevation_profile' => { 'id' => SecureRandom.uuid },
       'describe_endpoint' => {}
@@ -35,7 +33,9 @@ module DataCycleCore
     # NOTIFICATION -- the difference is protocol-relevant and not cosmetic: the server answers a
     # notification with 202 and an empty body, whereas a message with an id always gets a result.
     # `notifications/initialized` WITH an id is consequently acknowledged as "Method not found".
-    def jsonrpc_post(method, params, token: nil, endpoint_id: nil, language: nil, id: 1, host: 'localhost')
+    # env: Rack env entries a server sets and Rack::Test does not, such as Puma's
+    # rack.response_finished.
+    def jsonrpc_post(method, params, token: nil, endpoint_id: nil, language: nil, id: 1, host: 'localhost', env: {})
       # StreamableHTTPTransport's default DNS-rebinding guard only allows the loopback
       # hosts (127.0.0.1/::1/localhost); Rails' integration test default host
       # (www.example.com) is not among them, so it must be set explicitly here.
@@ -48,7 +48,33 @@ module DataCycleCore
       body = { jsonrpc: '2.0', method:, params: }
       body[:id] = id unless id.nil?
 
-      post path, params: body, as: :json, headers:
+      post path, params: body, as: :json, headers:, env:
+    end
+
+    # tools/call as #mcp_token's user on #mcp_endpoint_id's mount: a suite overrides those two for
+    # its fixture rather than copying these three.
+    def call_tool_raw(name, arguments, token: mcp_token, endpoint_id: mcp_endpoint_id, language: nil)
+      jsonrpc_post('tools/call', { 'name' => name, 'arguments' => arguments }, token:, endpoint_id:, language:)
+
+      assert_response :success
+      response.parsed_body
+    end
+
+    def call_tool_envelope(name, arguments, **)
+      call_tool_raw(name, arguments, **).dig('result', 'structuredContent')
+    end
+
+    def call_tool(name, arguments, **)
+      call_tool_envelope(name, arguments, **)&.dig('data')
+    end
+
+    def mcp_token
+      @user.access_token
+    end
+
+    # nil: the global mount.
+    def mcp_endpoint_id
+      nil
     end
 
     # Releases the write tools on the named mounts for the block. Here rather than per test file

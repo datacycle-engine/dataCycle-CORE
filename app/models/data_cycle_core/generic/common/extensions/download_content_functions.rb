@@ -147,6 +147,8 @@ module DataCycleCore
                   loaded_data = item_data
                   item_id = data_id.call(item_data)&.to_s || data_id.call(item_data.values&.first)&.to_s
                   item = mongo_items[item_id] || mongo_item.new(external_id: item_id)
+                  # a source can list one id twice in a slice (Eyebase: an asset once per folder it sits in)
+                  mongo_items[item_id] = item if item_id.present?
                   item.dump ||= {}
 
                   locales.each do |locale|
@@ -406,7 +408,7 @@ module DataCycleCore
 
                 return true
               rescue StandardError => e
-                download_object.logger.phase_failed(e, download_object.external_source, step_label, download_object.step_name)
+                download_object.logger.phase_failed(e, download_object.external_source, step_label, download_object.step_name, 'download_failed.datacycle', download_object.credential_key)
 
                 raise
               ensure

@@ -7,7 +7,7 @@ class AddGrafanaDoorkeeperApplication < ActiveRecord::Migration[8.0]
   def up
     return unless ENV['GRAFANA_OAUTH_CLIENT_ID'].present? && ENV['GRAFANA_OAUTH_CLIENT_SECRET'].present?
 
-    DataCycleCore::RunTaskJob.perform_later('dc:oauth:clients:upsert_grafana')
+    DataCycleCore::RunTaskJob.perform_later('dc:oauth:clients:upsert')
   end
 
   def down

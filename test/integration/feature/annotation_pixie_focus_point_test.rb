@@ -84,7 +84,7 @@ module DataCycleCore
     test 'the suggested point is stored through the focus point editor endpoint' do
       content = create_image('AnnotationPixieFocusPointGenerate', with_asset: true)
 
-      stub_embedding({ 'focus_point' => { 'x' => 0.25, 'y' => 0.75 } }) do
+      stub_annotation({ 'focus_point' => { 'x' => 0.25, 'y' => 0.75 } }) do
         post focus_point_suggestion_things_path, params: { thing_id: content.id }, headers: JSON_HEADERS
       end
 

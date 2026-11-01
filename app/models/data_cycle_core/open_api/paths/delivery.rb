@@ -4,7 +4,7 @@ module DataCycleCore
   module OpenApi
     module Paths
       # OpenAPI 3.1 paths for the v4 data-delivery endpoints (routes.rb → endpoints/*):
-      # content lists/details, suggest, facets, statistics (GET only), timeseries,
+      # content lists/details, suggest, facets, statistics, timeseries,
       # elevation profile and downloads. Path keys relative to the /api/v4 server base.
       module Delivery
         module_function
@@ -113,30 +113,45 @@ module DataCycleCore
           get_post('getEndpointFacetsForClassification', t('paths.delivery.facets_for_classification_summary'), params, responses, body: Common.filter_request_body, tags: TAGS_FACETS)
         end
 
-        # ---- statistics (GET only) ------------------------------------------
+        # ---- statistics ------------------------------------------------------
 
-        # GET /endpoints/{id}/statistics/{attribute} — aggregated statistics.
+        # GET/POST /endpoints/{id}/statistics/{attribute} — aggregated statistics.
         def statistics
           params = [endpoint_id, Common.string_path_param('attribute', t('paths.delivery.statistics_attribute'))] + Common.list_parameters + statistics_parameters
           responses = { '200' => Common.json_object_response(t('paths.delivery.statistics_response'), schema: DataCycleCore::OpenApi::Schemas::ResponseBodies.statistics_data) }.merge(Common.error_responses)
-          { 'get' => Common.operation(operation_id: 'getEndpointStatistics', summary: t('paths.delivery.statistics_summary'), tags: TAGS_STATISTICS, parameters: params, responses:) }
+          get_post('getEndpointStatistics', t('paths.delivery.statistics_summary'), params, responses, body: statistics_request_body, tags: TAGS_STATISTICS)
         end
 
-        # GET /endpoints/{id}/statistics/{attribute}/{format} — statistics (json|csv).
+        # GET/POST /endpoints/{id}/statistics/{attribute}/{format} — statistics (json|csv).
         def statistics_format
           params = [endpoint_id, Common.string_path_param('attribute', t('paths.delivery.statistics_attribute')), Common.parameter_ref('format')] + Common.list_parameters + statistics_parameters
           responses = { '200' => Common.json_csv_response(t('paths.delivery.statistics_response_json_csv'), schema: DataCycleCore::OpenApi::Schemas::ResponseBodies.statistics_data) }.merge(Common.error_responses)
-          { 'get' => Common.operation(operation_id: 'getEndpointStatisticsWithFormat', summary: t('paths.delivery.statistics_format_summary'), tags: TAGS_STATISTICS, parameters: params, responses:) }
+          get_post('getEndpointStatisticsWithFormat', t('paths.delivery.statistics_format_summary'), params, responses, body: statistics_request_body, tags: TAGS_STATISTICS)
         end
 
-        # `groupBy`/`time` query parameters for the statistics operations -- real
+        # `groupBy`/`time`/`dataFormat` query parameters for the statistics operations -- real
         # ContentsController#statistics_params parameters not covered by
         # Common.list_parameters.
         def statistics_parameters
           [
             Common.group_by_parameter(t('paths.delivery.statistics_group_by'), enum: DataCycleCore::ApiRenderer::StatisticsRenderer::DEFAULT_GROUPS),
-            Common.time_parameter(t('paths.delivery.statistics_time'))
+            Common.time_parameter(t('paths.delivery.statistics_time')),
+            {
+              'name' => 'dataFormat',
+              'in' => 'query',
+              'required' => false,
+              'description' => t('paths.delivery.statistics_data_format'),
+              'schema' => { 'type' => 'string', 'enum' => ['array', 'object'], 'default' => 'array' }
+            }
           ]
+        end
+
+        # POST body for the statistics operations: ContentQuery plus statistics_parameters, which
+        # DocumentBuilder#strip_post_query_parameters removes from the POST query parameters.
+        def statistics_request_body
+          properties = statistics_parameters.to_h { |param| [param['name'], param['schema'].merge('description' => param['description'])] }
+          schema = { 'allOf' => [{ '$ref' => '#/components/schemas/ContentQuery' }, { 'type' => 'object', 'properties' => properties }] }
+          Common.json_request_body(schema, required: false)
         end
 
         # ---- timeseries -----------------------------------------------------

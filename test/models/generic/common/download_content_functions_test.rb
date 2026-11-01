@@ -294,6 +294,33 @@ module DataCycleCore
       assert_operator item.updated_at, :>, STAMPED_AT
     end
 
+    # [#51599] Eyebase lists an asset once per folder it sits in, so one id can occur twice in a slice.
+    # The second occurrence used to store a second document next to the one the first had just created.
+    # Later downloads updated only one of them; the other kept a stale delete marker, which made the next
+    # full import delete the content.
+    test 'download_content stores one document for an id that occurs twice in a slice' do
+      object = download_object('dcf_repeated_id')
+      iterator = lambda { |**_kwargs|
+        [
+          { 'id' => 'rep-1', 'name' => 'Repeated', 'folder' => 'Brandnertal' },
+          { 'id' => 'rep-1', 'name' => 'Repeated', 'folder' => 'Wandern' }
+        ]
+      }
+
+      SUBJECT.download_content(
+        download_object: object,
+        iterator:,
+        data_id: ->(data) { data['id'] },
+        data_name: ->(data) { data['name'] },
+        options: { locales: [:de], download: {} }
+      )
+
+      items = all_items(object)
+
+      assert_equal 1, items.size
+      assert_equal 'Wandern', items.first.dump.dig('de', 'folder')
+    end
+
     # [#51228] A single item mongo refuses to store (#51161: a Feratel document past the 16 MB BSON
     # limit) used to raise out of item.save!, through with_logging's rescue, and abort the whole step.
     # An oversized payload is built rather than stubbed: MaxBSONSize comes out of the driver's own

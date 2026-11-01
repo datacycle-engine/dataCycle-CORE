@@ -8,6 +8,7 @@ import uploadDuplicate from "../../templates/uploadDuplicate";
 import AssetValidator from "../asset_validator";
 import ConfirmationModal from "../confirmation_modal";
 import AssetDetailLoader from "./asset_detail_loader";
+import MetadataValidation from "./metadata_validation";
 
 class AssetFile {
 	// how many per-file pixie lookups may be in flight at once, see #_applyPixieToAllFiles
@@ -25,6 +26,8 @@ class AssetFile {
 		this.fileField;
 		this.fileFormField;
 		this.uploading = false;
+		this.validating = false;
+		this.metadataValidation = new MetadataValidation(this);
 		this.valid = {
 			valid: false,
 		};
@@ -107,15 +110,12 @@ class AssetFile {
 	}
 	_renderSpecificFields(fields, all = false, primaryAttributeKey = null) {
 		if (all) {
-			for (const file of this.uploader.files) {
+			this.updateFileField(fields);
+
+			for (const file of this._neighbors())
 				file.updateFileField(
-					file.id === this.id
-						? fields
-						: fields.filter(
-								(v) => !v.name.includes(`[${primaryAttributeKey}]`),
-							),
+					fields.filter((v) => !v.name.includes(`[${primaryAttributeKey}]`)),
 				);
-			}
 
 			this._updateNeighborForms();
 		} else {
@@ -140,9 +140,7 @@ class AssetFile {
 
 		if (typeof data?.fieldsForFile !== "function") return;
 
-		const neighbors = this.uploader.files.filter(
-			(file) => file.id !== this.id && file.assetId(),
-		);
+		const neighbors = this._neighbors().filter((file) => file.assetId());
 
 		// A file whose form was never rendered has no handler for this, and needs none. Storing is
 		// per file and independent, and every store resolves each of its uuid valued fields against
@@ -247,8 +245,21 @@ class AssetFile {
 			this.fileField.triggerHandler("dc:form:renderPixieMessage", entry);
 	}
 
+	/**
+	 * The other files an edit in this file's form may be applied to. A file being saved is left
+	 * out: its values are already on their way to /things/bulk_create, and its tile and form go
+	 * once it is saved -- which, since a save may leave incomplete files in the dialog (#52687),
+	 * can happen while the user works in another file's form.
+	 *
+	 * @return [Array<AssetFile>]
+	 */
+	_neighbors() {
+		return this.uploader.files.filter(
+			(file) => file.id !== this.id && !file.fileField.hasClass("creating"),
+		);
+	}
 	_updateNeighborForms() {
-		const neighbors = this.uploader.files.filter((file) => file.id !== this.id);
+		const neighbors = this._neighbors();
 
 		window.requestAnimationFrame(() => {
 			for (const file of neighbors) {
@@ -269,19 +280,6 @@ class AssetFile {
 		if (!this.asset) return;
 
 		return this.asset.id;
-	}
-	updateValidated(data) {
-		if (data?.errors && Object.keys(data.errors).length) {
-			this.attributeFieldsValidated = false;
-		} else {
-			this.attributeFieldsValidated = true;
-			this.fileField
-				.add(this.fileFormField)
-				.addClass("validated")
-				.removeAttr("title");
-		}
-
-		this.uploader.updateCreateButton();
 	}
 	async updateFileField(fields) {
 		if (!this.valid.valid) return;
@@ -304,7 +302,7 @@ class AssetFile {
 	}
 	async _updateAttributeFieldValues() {
 		await this.setAttributeValues();
-		this.validateAttributes();
+		this.metadataValidation.validate();
 		this._renderAllAttributes();
 	}
 	async setAttributeValues() {
@@ -372,39 +370,6 @@ class AssetFile {
 		const text = escapeHtml(v);
 
 		return `<span class="file-label" title="${label}">${label}</span><span class="file-attribute-value" title="${text}">${text}</span>`;
-	}
-	async validateAttributes() {
-		if (this.uploader.showNewForm && !this.attributeFieldValues?.length) {
-			this.updateValidated({
-				errors: {
-					metadata: await I18n.translate("frontend.upload.missing_metadata"),
-				},
-			});
-			return;
-		}
-
-		const formData = new FormData();
-		formData.append("template", this.uploader.templateName);
-		formData.append("strict", "1");
-		formData.append(
-			`thing[datahash][${this.uploader.assetKey}]`,
-			this.assetId(),
-		);
-
-		if (this.attributeFieldValues)
-			for (const data of this.attributeFieldValues)
-				formData.append(data.name, data.value);
-
-		DataCycle.httpRequest("/things/validate", {
-			method: "POST",
-			body: formData,
-		})
-			.then((data) => {
-				this.updateValidated(data);
-			})
-			.catch((response) => {
-				this.updateValidated({ errors: { reponse: response.statusText } });
-			});
 	}
 	_renderAllAttributes() {
 		Object.keys(this.attributeValues).forEach((field, i, arr) => {
@@ -559,7 +524,9 @@ class AssetFile {
 				this._updateAttributeFieldValues();
 			})
 			.catch((e) => {
-				if (e.status !== 404) console.error(e.statusText);
+				if (e.message !== "404") console.error(e);
+
+				this.metadataValidation.validate();
 			});
 
 		return promise;
@@ -645,6 +612,8 @@ class AssetFile {
 
 			if (data.warning) this._renderWarning(data.warning);
 
+			// its metadata is validated once the default values are in, see #_loadDefaultValues
+			if (this.uploader.showNewForm) this.metadataValidation.start();
 			this.uploaded = true;
 			this.fileField
 				.add(this.fileFormField)
@@ -654,7 +623,7 @@ class AssetFile {
 				.html(await I18n.translate("frontend.upload.uploaded_successfully"));
 			this.asset = Object.assign({}, this.asset, data);
 			if (!this.uploader.showNewForm) {
-				this.updateValidated({});
+				this.metadataValidation.finish();
 			} else {
 				this._loadDefaultValues();
 				this._initEditForm();
@@ -705,6 +674,9 @@ class AssetFile {
 			return this._updateFileAttributes(this.dataImported || {});
 
 		this.uploading = true;
+		// a retry starts over, and an error of the attempt before would keep the file from being saved
+		this.errors = undefined;
+		this.uploader.updateCreateButton();
 		this.uploader.uploadForm.find(".upload-file").attr("disabled", true);
 		DataCycle.disableElement(this.uploader.assetReloadButton);
 
@@ -768,6 +740,7 @@ class AssetFile {
 
 				this._updateOverlayButtons();
 				this.uploading = false;
+				this.uploader.updateCreateButton();
 				this.uploader.startNextFileUpload();
 				DataCycle.enableElement(this.uploader.assetReloadButton);
 			});

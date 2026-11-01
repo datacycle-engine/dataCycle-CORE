@@ -105,13 +105,46 @@ module DataCycleCore
         assert_equal 9, events_of(:error).size
       end
 
-      test 'a failed attempt is pushed back in priority so it does not starve fresh work' do
+      def deactivated_error
+        DataCycleCore::Error::ExternalSystemDeactivatedError.new(DataCycleCore::ExternalSystem.new(name: 'Off'), :export)
+      end
+
+      # nothing changes between attempts for a deactivated system, so retrying would only report the
+      # same refusal ten times (#52097); dropped, but unlike a plain discard_on still reported once
+      def assert_refusal_reported_once_and_dropped(job)
+        levels = notified_levels { assert_nothing_raised { job.perform_now } }
+
+        assert_equal 1, job.executions
+        assert_equal [[:failure, :failure]], events_of(:failure)
+        assert_empty events_of(:error)
+        assert_equal ['failure.active_job'], levels
+      end
+
+      test 'a queued job refused for a deactivated system is reported once and not retried' do
+        job = queued_job(raise_with: deactivated_error)
+        priority = job.priority
+
+        assert_refusal_reported_once_and_dropped(job)
+        assert_equal priority, job.priority
+      end
+
+      # an inline webhook (queue: inline) runs this way inside the save that triggered it, which must go through
+      test 'an inline job refused for a deactivated system is reported and does not raise into the caller' do
+        TestJob.raise_with = deactivated_error
+        job = TestJob.new('key')
+
+        assert_nil job.enqueued_at
+        assert_refusal_reported_once_and_dropped(job)
+      end
+
+      # on a queue that never runs dry, a retry at a lower priority is never claimed (#52182)
+      test 'a failed attempt is retried at the priority it had' do
         job = queued_job(raise_with: StandardError.new('boom'))
         priority = job.priority
 
         job.perform_now
 
-        assert_equal priority + 1, job.priority
+        assert_equal priority, job.priority
       end
 
       test 'an inline job fails on its first attempt: there is no queue to come back from' do
@@ -191,14 +224,12 @@ module DataCycleCore
       # the around_perform is registered before every other :perform callback so that it wraps them
       test 'a callback that raises before perform is reported like any other failure' do
         job = queued_job(FailingCallbackJob)
-        priority = job.priority
 
         levels = notified_levels { job.perform_now }
 
         assert_equal ['error.active_job'], levels
         assert_equal [[:error, :error]], events_of(:error)
         assert_empty events_of(:performed)
-        assert_equal priority + 1, job.priority
       end
 
       test 'a plain job refreshes the dashboard when it finishes, not when it starts' do

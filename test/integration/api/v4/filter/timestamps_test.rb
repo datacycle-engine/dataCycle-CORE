@@ -15,6 +15,45 @@ module DataCycleCore
             @thing_count = DataCycleCore::Thing.where.not(content_type: 'embedded').size
           end
 
+          # #49708: a bound may be relative to now, as the dashboard's date filters send it
+          test 'api/v4/things parameter filter[dct:created] with relative bounds' do
+            orig_ts = @food_establishment_a.created_at
+            @food_establishment_a.update_column(:created_at, 10.days.from_now)
+
+            post api_v4_things_path({
+              fields: 'dct:modified',
+              filter: {
+                attribute: {
+                  'dct:created': {
+                    in: {
+                      min: { n: 5, unit: 'day', mode: 'p' }
+                    }
+                  }
+                }
+              }
+            })
+
+            assert_api_count_result(1)
+            assert_equal(@food_establishment_a.id, response.parsed_body['@graph'].first['@id'])
+
+            post api_v4_things_path({
+              fields: 'dct:modified',
+              filter: {
+                attribute: {
+                  'dct:created': {
+                    notIn: {
+                      min: { n: 5, unit: 'day', mode: 'p' }
+                    }
+                  }
+                }
+              }
+            })
+
+            assert_api_count_result(@thing_count - 1)
+          ensure
+            @food_establishment_a.update_column(:created_at, orig_ts)
+          end
+
           test 'api/v4/things parameter filter[dct:created]' do
             orig_ts = @food_establishment_a.created_at
             @food_establishment_a.update_column(:created_at, 10.days.from_now)

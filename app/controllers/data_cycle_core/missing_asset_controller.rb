@@ -4,6 +4,7 @@ module DataCycleCore
   class MissingAssetController < ApplicationController
     include DataCycleCore::ErrorHandler
     include DataCycleCore::AssetLoaderConcern
+    include DataCycleCore::AssetFileSending
 
     protect_from_forgery with: :exception, except: :imgproxy_url
 
@@ -27,7 +28,7 @@ module DataCycleCore
       headers['Last-Modified'] = @asset_version&.blob&.created_at&.httpdate
       headers.delete 'X-Frame-Options'
 
-      send_file @asset_path, disposition: 'inline', filename: @filename, type: @content_type
+      send_asset_file @asset_path, type: @content_type, filename: @filename
     rescue StandardError => e
       not_found(e)
     end

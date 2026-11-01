@@ -4,6 +4,7 @@ module DataCycleCore
   module Filter
     module Sortable
       include Proximity
+      include Semantic
 
       def reset_sort
         reflect(query_without_order)

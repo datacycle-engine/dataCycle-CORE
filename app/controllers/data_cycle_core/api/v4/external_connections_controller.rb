@@ -91,13 +91,16 @@ module DataCycleCore
         end
 
         # Turns the content's primary external system into a +duplicate+ connection, so the external
-        # key is preserved while the content is no longer owned by that system.
+        # key is preserved while the content is no longer owned by that system. The file behind
+        # content_url is stored as the content's own asset first; when that fails nothing is demoted.
         def demote
           return render_missing_primary_error if @content.external_source_id.blank?
 
-          @content.external_source_to_external_system_syncs(ExternalSystemSync::SYNC_TYPES[:duplicate])
+          @content.demote_primary_external_system(current_user)
 
           render_connections
+        rescue DataCycleCore::Error::Asset::RemoteFileDownloadError, ActiveRecord::RecordInvalid => e
+          render_api_error(:unprocessable_content, "the file behind content_url could not be stored as an asset of this content, so it was not demoted: #{e.message}")
         end
 
         private

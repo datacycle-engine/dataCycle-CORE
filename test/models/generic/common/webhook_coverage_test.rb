@@ -27,6 +27,16 @@ module DataCycleCore
         test 'import_content returns nil when an argument is blank' do
           assert_nil(webhook.import_content(import_config: nil, data_name: 'x', data: { 'a' => 1 }, locale: 'de'))
         end
+
+        # pushed contents are imported past ExternalSystem#import_step, so the strategy refuses a
+        # deactivated system itself (#52097)
+        test 'a deactivated external system cannot push contents in' do
+          deactivated = DataCycleCore::ExternalSystem.new(name: 'Deactivated Push ES', deactivated: true)
+
+          error = assert_raises(DataCycleCore::Error::ExternalSystemDeactivatedError) { DataCycleCore::Generic::Common::Webhook.new(deactivated, nil, nil, nil) }
+          assert_equal(:import, error.action)
+          assert_nothing_raised { DataCycleCore::Generic::Common::Webhook.new(DataCycleCore::ExternalSystem.new(name: 'Active Push ES'), nil, nil, nil) }
+        end
       end
     end
   end

@@ -39,11 +39,13 @@ module DataCycleCore
             'IdFilter' => id_in_not_in.merge('title' => 'IdFilter'),
             'AttributeCondition' => attribute_condition.merge('title' => 'AttributeCondition'),
             'ScheduleFilter' => schedule_filter.merge('title' => 'ScheduleFilter'),
+            'RelativeDate' => relative_date.merge('title' => 'RelativeDate'),
             'ClassificationFilter' => classification_filter.merge('title' => 'ClassificationFilter'),
             'GeoFilter' => geo_filter.merge('title' => 'GeoFilter'),
             'SearchFilter' => search_filter.merge('title' => 'SearchFilter'),
             'IdentifierFilter' => identifier_filter.merge('title' => 'IdentifierFilter'),
-            'DuplicateCandidateFilter' => duplicate_candidate_filter.merge('title' => 'DuplicateCandidateFilter')
+            'DuplicateCandidateFilter' => duplicate_candidate_filter.merge('title' => 'DuplicateCandidateFilter'),
+            'SimilarToFilter' => similar_to_filter.merge('title' => 'SimilarToFilter')
           }
         end
 
@@ -82,6 +84,7 @@ module DataCycleCore
               'externalSystem' => ref('IdFilter'),
               'identifier' => ref('IdentifierFilter'),
               'duplicateCandidates' => ref('DuplicateCandidateFilter'),
+              'similarTo' => ref('SimilarToFilter'),
               'graph' => nested_filter_map(t('filter.graph')),
               'union' => {
                 'type' => 'array',

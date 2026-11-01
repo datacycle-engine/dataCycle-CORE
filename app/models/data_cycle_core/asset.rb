@@ -30,6 +30,15 @@ module DataCycleCore
     has_one :asset_content, dependent: :destroy
     has_one :thing, through: :asset_content
 
+    # The subclass an asset property of this :asset_type: stores (image -> DataCycleCore::Image).
+    #
+    # @param asset_type [String] e.g. image, video, text_file
+    # @raise [NameError] for a type without a class
+    # @return [Class]
+    def self.class_for(asset_type)
+      "DataCycleCore::#{asset_type.to_s.classify}".constantize
+    end
+
     # @todo: disable default for audio and pdf assets
     DEFAULT_ASSET_VERSIONS = [:original, :default].freeze
 

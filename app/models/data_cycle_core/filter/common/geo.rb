@@ -92,64 +92,6 @@ module DataCycleCore
           )
         end
 
-        def geo_within_classification(ids)
-          return self if ids.blank?
-
-          # The approach of chaining ORs is still the most efficient though not the prettiest
-          # Following variants where considered:
-          # * ST_Union of all classification-geometries -> does not use an index on the resulting multi-geometry
-          # * ST_Intersect on all classification-geometries whith pre-filter on concept_id and a BBOX-filter on geometries (&&) -> inides not optimally used
-          contains_queries = []
-          ids.each do |id|
-            sub_query = DataCycleCore::ConceptPolygon
-              .select(:geom)
-              .limit(1)
-              .where(concept_id: id)
-              .arel
-
-            contains_queries << st_intersects(sub_query, geometries_table[:geom_simple])
-          end
-
-          reflect(
-            @query
-              .where(
-                DataCycleCore::Geometry.select(1).arel
-                .where(
-                  geometries_table[:thing_id].eq(thing[:id])
-                  .and(geometries_table[:is_primary].eq(true))
-                  .and(contains_queries.reduce(:or))
-                ).exists
-              )
-          )
-        end
-
-        def not_geo_within_classification(ids)
-          return self if ids.blank?
-
-          contains_queries = []
-          ids.each do |id|
-            sub_query = DataCycleCore::ConceptPolygon
-              .select(:geom)
-              .limit(1)
-              .where(concept_id: id)
-              .arel
-
-            contains_queries << st_intersects(sub_query, geometries_table[:geom_simple]).not
-          end
-
-          reflect(
-            @query
-              .where(
-                DataCycleCore::Geometry.select(1).arel
-                .where(
-                  geometries_table[:thing_id].eq(thing[:id])
-                  .and(geometries_table[:is_primary].eq(true))
-                  .and(contains_queries.reduce(:or))
-                ).exists
-              )
-          )
-        end
-
         def with_geometry
           reflect(
             @query

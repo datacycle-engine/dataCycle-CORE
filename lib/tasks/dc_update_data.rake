@@ -135,14 +135,22 @@ namespace :dc do
         .where.not(translated_model: { content_type: 'embedded' })
 
       thing_translations.find_each do |thing_translation|
-        slug_properties = thing_translation.translated_model&.slug_property_names
+        content = thing_translation.translated_model
+        slug_properties = content&.slug_property_names
 
         next if slug_properties.blank?
 
+        # an aggregate's slug is computed and falls back to generate_slug itself (Utility::Compute::Slug)
+        computed_slugs = slug_properties.intersection(content.computed_property_names)
+        default_slugs = slug_properties - computed_slugs
+
         I18n.with_locale(thing_translation.locale) do
+          content.update_computed_values_for_locale(keys: computed_slugs, locale: thing_translation.locale) if computed_slugs.present?
+          next if default_slugs.blank?
+
           data_hash = {}
-          thing_translation.translated_model.add_default_values(data_hash:, force: true, keys: slug_properties)
-          thing_translation.translated_model.set_data_hash(data_hash:)
+          content.add_default_values(data_hash:, force: true, keys: default_slugs)
+          content.set_data_hash(data_hash:)
         end
       end
     end

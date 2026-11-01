@@ -76,6 +76,9 @@ require File.expand_path('../test/dummy/config/environment.rb', __dir__)
   'rake_helpers/cleanup_helper',
   'rake_helpers/import_helper',
   'rake_helpers/concept_filter_upgrade_helper',
+  'rake_helpers/json_ld_export_fingerprint',
+  'rake_helpers/json_ld_node_renderer',
+  'rake_helpers/json_ld_export_helper',
   'data_cycle_core/acknowledgments',
   'data_cycle_core/rufus_yaml_scheduler',
   'generators/rails/data_migration/data_migration_generator'
@@ -135,11 +138,19 @@ require 'helpers/mongo_helper'
 require 'helpers/api_v4_helper'
 require 'helpers/active_storage_helper'
 require 'helpers/struct_double_helper'
+require 'helpers/repeated_failure_helper'
+require 'helpers/fork_helper'
 require 'helpers/mcp_test_helper'
+require 'helpers/mcp_endpoint_test_helper'
 require 'helpers/i18n_test_helper'
 require 'helpers/asset_preview_double_helper'
 require 'helpers/oembed_provider_helper'
 require 'helpers/solid_queue_helper'
+require 'helpers/throwaway_user_helper'
+require 'helpers/concept_test_helper'
+require 'helpers/n8n_test_helper'
+require 'helpers/ai_cockpit_test_helper'
+require 'helpers/n8n_public_api_fake'
 
 # The ThingTemplate process-level caches (import performance) hand out shared state for the whole
 # process, and a per-test transaction rollback does not touch it. Tests mutate a template's schema as

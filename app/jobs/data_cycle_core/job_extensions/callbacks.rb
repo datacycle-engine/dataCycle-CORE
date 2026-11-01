@@ -39,13 +39,9 @@ module DataCycleCore
         rescue StandardError => e
           job.last_error = e
 
-          # a discarded exception is dropped on purpose: there is nothing to report and nothing to
-          # come back for
+          # a discarded exception is dropped on purpose: there is nothing to come back for, and
+          # whatever is to be reported, its +discard_on+ block reports
           raise if job.discarded_exception?(e)
-
-          # to_i because a host-project job may include this without a priority of its own, and a
-          # NoMethodError raised here would replace the failure this block exists to report
-          job.priority = job.priority.to_i + 1
 
           # the last attempt runs the :failure callbacks via retry_on instead, and an inline job is
           # never retried at all, so only fire :error for attempts that will actually come back
@@ -65,12 +61,22 @@ module DataCycleCore
 
         # A subclass must not add a +retry_on+ of its own: +executions_for+ counts attempts per
         # handler, so a second one would no longer move in lockstep with +executions+ and the
-        # :error/:failure split above would fire for the wrong attempts.
+        # :error/:failure split above would fire for the wrong attempts. Nor a +rescue_from+
+        # covering StandardError: declared later, it would also shadow the +discard_on+s below,
+        # which win over this catch-all only by being declared after it.
+        #
+        # A retry keeps the job's priority. SolidQueue claims ready jobs strictly by priority, so on a
+        # queue that never runs dry a retry moved from 5 to 6 waits behind every new job at 5 and is
+        # never claimed at all.
         retry_on StandardError, attempts: ATTEMPTS, wait: :polynomially_longer do |job, exception|
           job.fail_permanently(exception)
         end
 
         discard_on ActiveJob::DeserializationError, ActiveRecord::RecordNotFound
+
+        # nothing changes between attempts for a deactivated system, so retrying would only report
+        # the same refusal +ATTEMPTS+ times; reported once and dropped instead (#52097)
+        discard_on('DataCycleCore::Error::ExternalSystemDeactivatedError') { |job, error| job.report_failure(error) }
       end
 
       class_methods do
@@ -97,7 +103,8 @@ module DataCycleCore
       # Whether +discard_on+ will throw this exception away instead of retrying or failing the job.
       # The +:error+ callbacks must not run for one: subclasses use them to record a failure —
       # +WebhookJob+ marks its external sync as errored — and a job that was dropped on purpose
-      # (a deleted record, an argument that no longer deserializes) did not fail.
+      # (a deleted record, an argument that no longer deserializes) did not fail. One that did fail
+      # without a retry being any use reports itself from its +discard_on+ block, via +report_failure+.
       # String class names are resolved here rather than at declaration time, which is the point of
       # passing one to +discard_on+: the gem defining the exception may not be loaded yet.
       # @param exception [StandardError]
@@ -115,11 +122,19 @@ module DataCycleCore
       # @param exception [StandardError] the failure to report
       # @return [void]
       def fail_permanently(exception)
+        report_failure(exception)
+
+        raise exception unless try(:discard_on_failure?)
+      end
+
+      # Runs the :failure callbacks for the exception — the monitoring notice, and whatever a
+      # subclass records for a failed job — without letting it out.
+      # @param exception [StandardError] the failure to report
+      # @return [void]
+      def report_failure(exception)
         self.last_error = exception
         self.last_error_level = :failure
         run_callbacks :failure
-
-        raise exception unless try(:discard_on_failure?)
       end
 
       # +retry_on+ cannot tell an inline run from a queued one, so a failing +perform_now+ would be

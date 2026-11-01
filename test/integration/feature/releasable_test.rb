@@ -39,6 +39,7 @@ module DataCycleCore
       end
 
       test 'change release status after finished editing content' do
+        sign_in(@data_link.receiver)
         get data_link_path(@data_link)
 
         assert_redirected_to edit_thing_path(@content)

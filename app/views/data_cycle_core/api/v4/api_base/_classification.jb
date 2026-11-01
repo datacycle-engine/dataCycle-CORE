@@ -15,6 +15,8 @@ def external_identifier(content)
 end
 
 def render_classification(attribute, partial, content, options)
+  return graph_node_reference(content) if flat_graph?
+
   Rails.cache.fetch(api_v4_cache_key(content, options[:languages], options[:include], options[:fields], @api_subversion, nil), expires_in: 1.year + Random.rand(7.days)) do
     I18n.with_locale(content.first_available_locale(options[:languages])) do
       render(partial, content:, options: options, key: attribute)
@@ -41,31 +43,6 @@ def render_pref_label(content, languages)
     end
 
     return_data = value_container.presence || [{ '@language' => I18n.default_locale, '@value' => content.internal_name }]
-  end
-
-  return_data.presence
-end
-
-def render_description(content, languages)
-  return if languages.blank?
-
-  return_data = nil
-
-  if languages.one?
-    return_data = I18n.with_locale(languages.first) { content.description }
-  else
-    value_container = []
-
-    languages.each do |language|
-      I18n.with_locale(language) do
-        next if content.description.blank?
-
-        value_container << { '@language' => language, '@value' => content.description }
-      end
-    end
-
-    # return_data = value_container
-    return_data = value_container.presence || (content.description.present? ? [{ '@language' => I18n.default_locale, '@value' => content.description }] : nil)
   end
 
   return_data.presence

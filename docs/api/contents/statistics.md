@@ -8,6 +8,34 @@ Zu jedem Datenendpunkt lässt sich eine Statistik über ein Attribut abrufen: Di
 _/api/v4/endpoints/<ENDPOINT-ID>/statistics/<ATTRIBUT>?token=<YOUR_ACCESS_TOKEN>&groupBy=day&time[in][min]=2026-01-01&time[in][max]=2026-12-31
 ```
 
+#### HTTP-POST:
+
+Wie beim Abruf der Inhalte können alle Parameter auch als JSON-Body übergeben werden. Das empfiehlt sich bei umfangreichen Filtern, die eine URL über ihre Längenbeschränkung hinaus wachsen lassen würden.
+
+```url
+_/api/v4/endpoints/<ENDPOINT-ID>/statistics/<ATTRIBUT>
+```
+JSON-Body:
+```json
+{
+  "token": "YOUR_ACCESS_TOKEN",
+  "groupBy": "day",
+  "time": {
+    "in": {
+      "min": "2026-01-01",
+      "max": "2026-12-31"
+    }
+  },
+  "filter": {
+    "classifications": {
+      "in": {
+        "withSubtree": ["3b9b4787-99e5-47c1-8d09-db65c1db43cc"]
+      }
+    }
+  }
+}
+```
+
 Über ein zusätzliches Format-Segment kann statt JSON auch CSV angefordert werden:
 
 ```url

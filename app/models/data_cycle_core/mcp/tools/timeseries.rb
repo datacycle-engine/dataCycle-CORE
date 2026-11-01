@@ -7,14 +7,16 @@ module DataCycleCore
       # ApiRenderer::TimeseriesRenderer.
       class Timeseries < Base
         self.tool_name = 'timeseries'
+        # time keeps the OpenAPI shape but not its text, whose example is the REST query string
+        # (time[in][min]=...) where a tool takes a JSON object.
         input_schema do |locale|
           {
             type: 'object',
             properties: {
-              id: openapi_property('getEndpointTimeseries', 'content_id', locale:, extra: argument_description('id', locale:)),
+              id: openapi_property('getEndpointTimeseries', 'content_id', locale:),
               attribute: openapi_property('getEndpointTimeseries', 'timeseries', locale:, extra: argument_description('attribute', locale:)),
               group_by: openapi_property('getEndpointTimeseries', 'groupBy', locale:),
-              time: openapi_property('getEndpointTimeseries', 'time', locale:)
+              time: openapi_property('getEndpointTimeseries', 'time', locale:).merge(description: argument_description('time', locale:))
             },
             required: ['id', 'attribute']
           }

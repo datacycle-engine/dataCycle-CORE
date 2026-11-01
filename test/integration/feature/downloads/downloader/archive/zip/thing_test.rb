@@ -38,6 +38,16 @@ module DataCycleCore
                 assert_equal(302, response.status)
               end
 
+              test 'downloads controller rejects thing collections while zip is disabled' do
+                assert_not DataCycleCore::Feature::Download.allowed?(@content, [:archive, :zip])
+
+                get "/downloads/thing_collections/#{@content.id}", params: { serialize_format: 'gpx' }, headers: {
+                  referer: thing_path(@content)
+                }
+
+                assert_equal(302, response.status)
+              end
+
               test 'enable content collection and test zip download' do
                 DataCycleCore.features[:serialize][:serializers][:asset] = true
                 DataCycleCore.features[:serialize][:serializers][:json] = true

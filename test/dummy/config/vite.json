@@ -6,7 +6,7 @@
       "../../app/assets/{images,fonts}/**/*"
     ],
     "watchAdditionalPaths": [
-      "../../app/assets/**/*"
+      "../../app/assets"
     ],
     "publicOutputDir": "assets/build",
     "assetsDir": ""

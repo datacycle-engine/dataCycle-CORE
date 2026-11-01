@@ -223,6 +223,71 @@ module DataCycleCore
             assert_api_count_result(1)
           end
 
+          # #49708: a bound may be relative to now, as the dashboard's in_schedule filter sends it
+          test 'api/v4/things parameter filter[schedule] with relative bounds' do
+            post api_v4_things_path({
+              fields: 'dct:modified',
+              filter: {
+                schedule: {
+                  in: {
+                    min: { n: 7, unit: 'day', mode: 'm' }
+                  }
+                }
+              }
+            })
+
+            assert_api_count_result(6)
+
+            post api_v4_things_path({
+              fields: 'dct:modified',
+              filter: {
+                schedule: {
+                  all: {
+                    in: {
+                      max: { n: 7, unit: 'day' }
+                    }
+                  }
+                }
+              }
+            })
+
+            assert_api_count_result(1)
+          end
+
+          test 'api/v4/things parameter filter[attribute][eventSchedule] with relative and mixed bounds' do
+            post api_v4_things_path({
+              fields: 'dct:modified',
+              filter: {
+                attribute: {
+                  eventSchedule: {
+                    in: {
+                      min: { n: 2, unit: 'day', mode: 'p' },
+                      max: { n: 72, unit: 'hour', mode: 'p' }
+                    }
+                  }
+                }
+              }
+            })
+
+            assert_api_count_result(1)
+
+            post api_v4_things_path({
+              fields: 'dct:modified',
+              filter: {
+                attribute: {
+                  eventSchedule: {
+                    in: {
+                      min: 2.days.from_now.to_fs(:iso8601),
+                      max: { n: 3, unit: 'day', mode: 'p' }
+                    }
+                  }
+                }
+              }
+            })
+
+            assert_api_count_result(1)
+          end
+
           test 'api/v4/things parameter filter[schedule][all] ignores schedule_exceptions' do
             original_exceptions = DataCycleCore.features[:advanced_filter][:config][:schedule_exceptions]
             DataCycleCore.features[:advanced_filter][:config][:schedule_exceptions] = ['opening_hours_specification']

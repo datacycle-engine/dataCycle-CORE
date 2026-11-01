@@ -24,8 +24,8 @@ module DataCycleCore
       OPENING_TIME_PROPERTY_TYPES = ['opening_time'].freeze
       TIMESERIES_PROPERTY_TYPES = ['timeseries'].freeze
       ASSET_PROPERTY_TYPES = ['asset'].freeze
-      COLLECTION_PROPERTY_TYPES = ['collection'].freeze
-      TABLE_PROPERTY_TYPES = ['table'].freeze
+      COLLECTION_PROPERTY_TYPES = ThingTemplateExtensions::PropertyTypes::COLLECTION_PROPERTY_TYPES
+      TABLE_PROPERTY_TYPES = ThingTemplateExtensions::PropertyTypes::TABLE_PROPERTY_TYPES
       OEMBED_PROPERTY_TYPES = ['oembed'].freeze
       SIMPLE_OBJECT_PROPERTY_TYPES = ['object'].freeze
       SLUG_PROPERTY_TYPES = ['slug'].freeze
@@ -166,6 +166,14 @@ module DataCycleCore
         return @webhook_data if defined? @webhook_data
 
         @webhook_data = OpenStruct.new
+      end
+
+      # An embedded enqueues the jobs of its own save or destroy, which runs inside that of the content
+      # above it, so they reach the receivers that content may reach.
+      def inherit_webhook_receivers(content)
+        self.webhook_source = content.webhook_source
+        self.prevent_webhooks = content.prevent_webhooks
+        self.allowed_webhooks = content.allowed_webhooks
       end
 
       def method_missing(name, *args, &)
@@ -473,10 +481,6 @@ module DataCycleCore
         name_property_selector(include_overlay) { |definition| definition.key?('virtual') }
       end
 
-      def table_property_names(include_overlay = false)
-        name_property_selector(include_overlay) { |definition| TABLE_PROPERTY_TYPES.include?(definition['type']) }
-      end
-
       def oembed_property_names(include_overlay = false)
         name_property_selector(include_overlay) { |definition| OEMBED_PROPERTY_TYPES.include?(definition['type']) }
       end
@@ -487,10 +491,6 @@ module DataCycleCore
 
       def inverse_linked_property_names(include_overlay = false)
         name_property_selector(include_overlay) { |definition| LINKED_PROPERTY_TYPES.include?(definition['type']) && definition['link_direction'] == 'inverse' }
-      end
-
-      def collection_property_names(include_overlay = false)
-        name_property_selector(include_overlay) { |definition| COLLECTION_PROPERTY_TYPES.include?(definition['type']) }
       end
 
       def embedded_property_names(include_overlay = false)
@@ -592,26 +592,14 @@ module DataCycleCore
         }.keys
       end
 
-      # The attributes of this content a compute reads: its declared :parameters: and the attributes
-      # its :compute: :condition: looks up on the content. A condition of :type: content is as much
-      # a dependency as a parameter, and treating it as one is what makes the injected
-      # "only while the editorial attribute is empty" rule of the _generated companions work
-      # (#51643, see docs/generated_attributes.md) - emptying that attribute has to schedule the
-      # companion that may now fill it, while the producer's own computed_parameters stay exactly
-      # what its template declared.
-      #
+      # The attributes of this content a compute reads (MasterData::Templates::ComputeParameters).
       # Same content only: the cross-content tracking of Thing::PropertyDependency is fed by the
       # content_computed_properties view, which reads :parameters: alone.
       #
       # @param definition [Hash, nil] a property definition
       # @return [Array<String>] property names, dotted paths reduced to their first segment
       def compute_dependency_names(definition)
-        condition_names = Array.wrap(definition&.dig('compute', 'condition'))
-          .filter_map { |condition| condition['name'] if condition.is_a?(::Hash) && condition['type'] == 'content' }
-
-        (Array.wrap(definition&.dig('compute', 'parameters')) + condition_names)
-          .map { |p| p.to_s.split('.').first }
-          .uniq
+        DataCycleCore::MasterData::Templates::ComputeParameters.dependency_names(definition)
       end
 
       def default_value_property_names(include_overlay = false)
@@ -620,6 +608,14 @@ module DataCycleCore
 
       def asset_property_names
         memoized_property_names(:asset) { |definition| ASSET_PROPERTY_TYPES.include?(definition['type']) }
+      end
+
+      # The Asset subclass an asset property stores (Asset.class_for).
+      #
+      # @param property_name [String] an asset property, the template's first unless given
+      # @return [Class]
+      def asset_class(property_name = asset_property_names.first)
+        DataCycleCore::Asset.class_for(properties_for(property_name)['asset_type'])
       end
 
       def schedule_property_names(include_overlay = false)
@@ -887,7 +883,9 @@ module DataCycleCore
       delegate :convert_to_type, to: :'DataCycleCore::MasterData::DataConverter'
       delegate :convert_to_string, to: :'DataCycleCore::MasterData::DataConverter'
       delegate :string_to_geographic, to: :'DataCycleCore::MasterData::DataConverter'
-      delegate :geo_properties, :geo_property_names, :classification_properties, :classification_property_names, to: :thing_template
+      delegate :geo_properties, :geo_property_names, :classification_properties, :classification_property_names,
+               :collection_properties, :collection_property_names, :table_properties, :table_property_names,
+               to: :thing_template
 
       def parent_templates
         DataCycleCore::ThingTemplate
@@ -1095,12 +1093,19 @@ module DataCycleCore
         remove_instance_variable(:@_current_rc_with_leafs) if instance_variable_defined?(:@_current_rc_with_leafs)
         remove_instance_variable(:@_current_recursive_ccs) if instance_variable_defined?(:@_current_recursive_ccs)
         remove_instance_variable(:@datahash_changes) if instance_variable_defined?(:@datahash_changes)
+        remove_instance_variable(:@embedding_owner) if instance_variable_defined?(:@embedding_owner)
 
         if key.present?
-          @get_property_value&.delete(key)
+          forget_memoized_value(key)
         elsif instance_variable_defined?(:@get_property_value)
           remove_instance_variable(:@get_property_value)
         end
+      end
+
+      # Drops one memoized property value and nothing else, unlike reload_memoized, which also
+      # discards datahash_changes.
+      def forget_memoized_value(key)
+        @get_property_value&.delete(key)
       end
 
       # [TODO] initialize attributes from template properties

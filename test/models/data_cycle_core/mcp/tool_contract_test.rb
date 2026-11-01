@@ -18,12 +18,6 @@ module DataCycleCore
       def locales = I18n.available_locales
       CONDITION_OPERATORS = [:in, :not_in].freeze
 
-      # The limit parameters derived from the OpenAPI document: tool => OpenAPI operation.
-      OPENAPI_LIMIT_TOOLS = {
-        DataCycleCore::Mcp::Tools::Suggest => 'suggestEndpoint',
-        DataCycleCore::Mcp::Tools::SuggestByTitle => 'suggestEndpointByTitle'
-      }.freeze
-
       # Without this boundary a mistyped parameter name is a no-op rather than an error:
       # "template_name" instead of "template_names" filters nothing, and search_contents answers with
       # the endpoint's total -- read as an answer, a massively inflated number.
@@ -37,7 +31,7 @@ module DataCycleCore
         ALL_TOOLS.each do |tool|
           assert_predicate tool.tool_name, :present?
           locales.each do |locale|
-            description = tool.description(locale:, endpoint_name: 'Testendpoint')
+            description = tool.description(locale:)
 
             assert_predicate description, :present?
             assert_not_includes description, 'translation missing', "#{tool.tool_name} (#{locale})"
@@ -61,72 +55,62 @@ module DataCycleCore
 
       # A concept NAME instead of the UUID ("wandern" rather than the alias id) is the likeliest LLM
       # mistake at these parameters, and items: {type: 'string'} invites it. Without the declaration
-      # it is not a schema error but runs all the way into the query -- in Mcp::FilterDescription
-      # into a ::uuid[] cast that aborts with a PG::InvalidTextRepresentation instead of saying what
-      # to change.
+      # nothing rejects it and it runs all the way into the query -- in Mcp::FilterDescription into
+      # a ::uuid[] cast that aborts with a PG::InvalidTextRepresentation instead of saying what to
+      # change.
       #
       # Over the registry and not per tool, so a newly added id parameter cannot slip past the
       # declaration (the same argument as for additionalProperties above). The pattern catches BOTH
       # spellings -- `ids` without a prefix as well as `content_ids` -- because the first cut
       # (/_ids\z/) let 9 of the 13 id parameters through unnoticed: the singular `id`/`*_id` ones and
-      # select_things' `ids`.
+      # a bare `ids`.
       ID_PARAMETER_NAME = /(\A|_)ids?\z|_id_groups\z/
       test 'every id parameter declares the uuid form' do
         offenders = ALL_TOOLS.flat_map do |tool|
           tool.input_schema[:properties].to_h.filter_map do |name, property|
             next unless name.to_s.match?(ID_PARAMETER_NAME)
 
-            # slice rather than an individual assertion: it checks along that the length bounds are
-            # there -- without them the pattern does not keep the promise (see Mcp::UUID_CONSTRAINTS).
-            constraints = value_schema(property).slice(*DataCycleCore::Mcp::UUID_CONSTRAINTS.keys)
-
-            "#{tool.tool_name}.#{name}" unless constraints == DataCycleCore::Mcp::UUID_CONSTRAINTS
+            "#{tool.tool_name}.#{name}" unless value_schema(property)[:format] == 'uuid'
           end
         end
 
-        assert_empty offenders, "id parameters must declare format: 'uuid' (Tools::Base.enforce_uuid_format turns it into an enforceable assertion); an id that is NOT a UUID belongs out of ID_PARAMETER_NAME with a reason"
+        assert_empty offenders, "id parameters must declare format: 'uuid' (Tools::Base.reject_non_uuids! enforces it); an id that is NOT a UUID belongs out of ID_PARAMETER_NAME with a reason"
       end
 
-      # The declaration in the tool schema is format: 'uuid'; it only takes effect through the
-      # centrally added pattern/minLength/maxLength. Checked against a throwaway tool rather than the
-      # real ones, because what has to be covered here are the DEPTHS: nested objects and the array
-      # of arrays each occur only once in the real set, and a lost recursion level would not be
-      # recognisable from outside as a missing check.
-      test 'input_schema turns format uuid into an enforceable assertion at every depth' do
-        properties = uuid_format_probe_tool.input_schema[:properties]
-
-        assert_equal DataCycleCore::Mcp::UUID_CONSTRAINTS, properties[:id].slice(*DataCycleCore::Mcp::UUID_CONSTRAINTS.keys)
-        assert_equal DataCycleCore::Mcp::UUID_CONSTRAINTS, properties.dig(:ids, :items).slice(*DataCycleCore::Mcp::UUID_CONSTRAINTS.keys)
-        assert_equal DataCycleCore::Mcp::UUID_CONSTRAINTS, properties.dig(:id_groups, :items, :items).slice(*DataCycleCore::Mcp::UUID_CONSTRAINTS.keys)
-        assert_equal DataCycleCore::Mcp::UUID_CONSTRAINTS, properties.dig(:nested, :properties, :id).slice(*DataCycleCore::Mcp::UUID_CONSTRAINTS.keys)
-        # A parameter without the declaration stays untouched, and a narrower shape of its own wins.
-        assert_not properties[:name].key?(:pattern)
-        assert_equal '^dc-', properties.dig(:prefixed_id, :pattern)
-      end
-
-      # The shipped assertion (Mcp::UUID_CONSTRAINTS) and the server-side check in Ruby
-      # (String#uuid?, applied in Mcp::FilterDescription#descendant_ids_for) are two representations
-      # of the same shape -- one as an ECMA-262 string for JSON Schema, one as a Ruby regexp. They
-      # MUST accept the same inputs, or one is a promise the other does not keep. This test is the
-      # reason the MCP layer may carry its own representation without being a drifting duplicate.
-      #
-      # Checked through the mcp gem rather than against Regexp.new(pattern), because only its
-      # compilation makes the difference at issue here: json_schemer translates the pattern into a
-      # RUBY regexp, where ^ and $ are LINE anchors. "wandern\n<uuid>" therefore satisfies
-      # "^<uuid>$" and got through the schema before the length bounds existed.
-      test 'the shipped uuid assertion and the ruby side check accept the same values' do
+      # Checked against a throwaway tool rather than the real ones, because what has to be covered
+      # here are the DEPTHS: nested objects and the array of arrays each occur only once in the real
+      # set, and a lost recursion level would not be recognisable from outside as a missing check.
+      test 'reject_non_uuids! checks format uuid at every depth and names the path' do
         uuid = SecureRandom.uuid
-        accepted = [uuid, uuid.upcase]
-        rejected = ['wandern', '', uuid.delete('-'), "#{uuid} ", "x#{uuid}", "wandern\n#{uuid}", "#{uuid}\nwandern"]
+        tool = uuid_format_probe_tool
 
-        accepted.each do |value|
-          assert_nothing_raised { validate_uuid_argument(value) }
-          assert_predicate value, :uuid?
+        assert_nothing_raised { tool.reject_non_uuids!({ id: uuid, ids: [uuid], id_groups: [[uuid]], nested: { id: uuid }, name: 'wandern' }.with_indifferent_access) }
+
+        {
+          'id' => { id: 'wandern' },
+          'ids[1]' => { ids: [uuid, 'wandern'] },
+          'id_groups[0][1]' => { id_groups: [[uuid, 'wandern']] },
+          'nested.id' => { nested: { id: 'wandern' } }
+        }.each do |path, arguments|
+          error = assert_raises(DataCycleCore::Error::Api::BadRequestError) { tool.reject_non_uuids!(arguments.with_indifferent_access) }
+
+          assert_equal path, error.data[:parameter_path]
+        end
+      end
+
+      # String#uuid? anchors with \A/\z, so a UUID with a second line appended does not pass -- the
+      # schema pattern this check replaces let it through, because json_schemer reads ^/$ as line
+      # anchors.
+      test 'reject_non_uuids! accepts exactly the canonical uuid form' do
+        uuid = SecureRandom.uuid
+        tool = uuid_format_probe_tool
+
+        [uuid, uuid.upcase].each do |value|
+          assert_nothing_raised { tool.reject_non_uuids!({ id: value }.with_indifferent_access) }
         end
 
-        rejected.each do |value|
-          assert_raises(MCP::Tool::InputSchema::ValidationError, value.inspect) { validate_uuid_argument(value) }
-          assert_not_predicate value, :uuid?
+        ['wandern', '', uuid.delete('-'), "#{uuid} ", "x#{uuid}", "wandern\n#{uuid}", "#{uuid}\nwandern"].each do |value|
+          assert_raises(DataCycleCore::Error::Api::BadRequestError, value.inspect) { tool.reject_non_uuids!({ id: value }.with_indifferent_access) }
         end
       end
 
@@ -147,6 +131,19 @@ module DataCycleCore
         assert_empty offenders, 'measured counts belong in code comments/docs, not in shipped descriptions'
       end
 
+      # Descriptions and input schemas of every tool go to the LLM with each request of a chat, before
+      # the question is even read. The budget turns growth into a decision rather than a drift.
+      TOOL_CONTEXT_BUDGET = 12_500
+      private_constant :TOOL_CONTEXT_BUDGET
+
+      test 'the tool definitions stay within their context budget' do
+        locales.each do |locale|
+          size = ALL_TOOLS.sum { |tool| tool.description(locale:).size + tool.input_schema(locale:).to_json.size }
+
+          assert_operator size, :<=, TOOL_CONTEXT_BUDGET, "#{locale}: #{size} characters of tool descriptions and input schemas"
+        end
+      end
+
       # A limit parameter's default belongs in the schema as a JSON Schema `default` -- that is where
       # Base#limit_from reads it at runtime AND the client reads it up front. Without it, limit_from
       # falls to an error rather than to nil.to_i == 0, but only at call time: this assertion pulls
@@ -164,9 +161,7 @@ module DataCycleCore
       # computes a limit does hit 0 (or a negative number).
       #
       # The boundary belongs in the SCHEMA and not in #call: there the mcp gem rejects it with an
-      # error message before the tool runs, and the client sees the rule up front. The limit
-      # parameters derived from the OpenAPI document (suggest, suggest_by_title) carry minimum: 1
-      # anyway -- this assertion brings the MCP-owned declarations up to that.
+      # error message before the tool runs, and the client sees the rule up front.
       test 'every tool with a limit declares a lower bound of at least one' do
         with_limit = ALL_TOOLS.select { |tool| tool.input_schema.dig(:properties, :limit).present? }
 
@@ -175,21 +170,6 @@ module DataCycleCore
         offenders = with_limit.reject { |tool| tool.input_schema.dig(:properties, :limit, :minimum).to_i >= 1 }
 
         assert_empty offenders.map(&:tool_name), 'limit property must declare minimum: 1 -- limit 0 returns an empty list that reads like "nothing found"'
-      end
-
-      # The actual drift guard: on these tools the limit schema comes from the OpenAPI document
-      # (openapi_property), so the applied default has to be the same. Previously it was a
-      # hand-copied second version -- a changed OpenAPI default would have had the tool name the new
-      # value and apply the old one, without an error.
-      test 'openapi-derived limit defaults match the OpenAPI document' do
-        document = DataCycleCore::Mcp::Document.new
-
-        OPENAPI_LIMIT_TOOLS.each do |tool, operation_id|
-          expected = document.path_parameter_schema(operation_id, 'limit')&.dig('default')
-
-          assert_predicate expected, :present?, "OpenAPI operation #{operation_id} lost its limit default"
-          assert_equal expected, tool.default_limit, "#{tool.tool_name} applies a different limit default than #{operation_id} declares"
-        end
       end
 
       # tool_name and description_key were the same, doubly declared string in every tool. After the
@@ -220,6 +200,18 @@ module DataCycleCore
         assert_empty offenders
       end
 
+      # A text taken over from the OpenAPI document describes the REST route, whose deepObject
+      # parameters read time[in][min]=...; a tool takes the same value as a JSON object.
+      test 'no tool argument description shows the REST query-string syntax' do
+        offenders = ALL_TOOLS.flat_map do |tool|
+          locales.flat_map do |locale|
+            schema_descriptions(tool.input_schema(locale:)).filter_map { |path, text| "#{locale}.#{tool.tool_name}.#{path}" if text.match?(/\w\[\w+\]\S*=/) }
+          end
+        end
+
+        assert_empty offenders
+      end
+
       # The schema cache hung off ONE slot (@input_schema ||=) and thereby froze the language to that
       # of the first access in the process -- which language a worker served depended on which
       # request hit it first. Both are checked: that the language takes effect and that caching still
@@ -235,42 +227,27 @@ module DataCycleCore
         assert_not_same tool.input_schema(locale: :de), tool.input_schema(locale: :en)
       end
 
-      # Names of import sources and classification trees of ONE installation. Naming them in a
-      # shipped tool description makes the statement wrong for every other installation -- and
-      # unnoticed at that, because nothing simply matches there.
-      INSTANCE_MARKERS = /Feratel|Bergfex|Kategoriebaum/
+      # Names of import sources, trees and regions of ONE installation: in a shipped text they are
+      # wrong for every other installation, and unnoticed at that, because nothing matches there.
+      INSTANCE_MARKERS = /Feratel|Bergfex|Kategoriebaum|Vorarlberg/
       private_constant :INSTANCE_MARKERS
 
-      # What is NOT forbidden here: place names in example QUESTIONS ("in Gemeinde Egg"). Those
-      # illustrate the shape of a question and claim nothing about the data. What is forbidden are
-      # the identifiers a concrete installation hangs off.
-      #
-      # Instance knowledge belongs in api.mcp.instance_notes instead (which hangs off the server
-      # instructions) or, for a single endpoint, in its description, which list_endpoints delivers.
-      test 'no shipped description claims facts about one installation' do
-        offenders = []
-
-        locales.each do |locale|
-          I18n.t('mcp.tools', locale:).each do |key, value|
-            offenders << "#{locale}.#{key}" if value[:description]&.match?(INSTANCE_MARKERS)
-
-            value[:arguments].to_h.each do |argument, text|
-              offenders << "#{locale}.#{key}.#{argument}" if text.is_a?(String) && text.match?(INSTANCE_MARKERS)
-            end
-          end
+      # Instance knowledge belongs in the instance: :mcp: :instance_notes:, endpoint descriptions.
+      test 'no shipped text claims facts about one installation' do
+        offenders = locales.flat_map do |locale|
+          shipped_texts(I18n.t('mcp', locale:)).filter_map { |path, text| "#{locale}.#{path}" if text.match?(INSTANCE_MARKERS) }
         end
 
-        assert_empty offenders, 'instance-specific names belong in api.mcp.instance_notes, not in a shipped description'
+        assert_empty offenders, 'instance-specific names belong in the instance, not in a shipped text'
       end
 
-      # Descriptions must not fix a language the code does not keep to: without a locale argument,
-      # suggest and suggest_by_title fell back to the literal 'de' while the description promised the
-      # session language -- a mount asked for 'en' silently returned suggestions from the German
-      # index. Checked over the registry, because the same mistake can recur in every tool with a
-      # language argument.
+      # Descriptions must not fix a language the code does not keep to: a tool falling back to the
+      # literal 'de' while its description promises the session language silently answers an 'en'
+      # mount from the German index. Checked over the registry, because the same mistake can recur in
+      # every tool with a language argument.
       #
-      # The fallback belongs exclusively in Base#locale_from (argument -> mount ->
-      # I18n.default_locale): a fixed value in the gem is a silent false assumption on every
+      # The fallback is argument -> mount (context[:locale]) -> I18n.default_locale: a fixed value
+      # in the gem is a silent false assumption on every
       # differently configured instance -- the query then runs against the index of a language the
       # endpoint does not carry and returns too few hits without erroring. That is why the pattern
       # catches every locale source, not only the argument.
@@ -282,7 +259,7 @@ module DataCycleCore
           source.match?(/\[:locale\][^\n]*\|\|\s*['"][a-z]{2}['"]/)
         end
 
-        assert_empty offenders.map(&:tool_name), 'locale fallbacks belong on #locale_from, not on a literal'
+        assert_empty offenders.map(&:tool_name), 'locale fallbacks belong on the mount language or I18n.default_locale, not on a literal'
       end
 
       # The tools that announce a write. A guard rather than a second list: the read case is the
@@ -329,9 +306,8 @@ module DataCycleCore
         schema
       end
 
-      # A tool that exists only for the depth test: it declares format: 'uuid' at every level it
-      # occurs at in real schemas, plus the two counter-checks (without a declaration, and with a
-      # narrower shape of its own).
+      # A tool that exists only for the uuid tests: it declares format: 'uuid' at every level it
+      # occurs at in real schemas, plus a counter-check without the declaration.
       def uuid_format_probe_tool
         Class.new(DataCycleCore::Mcp::Tools::Base) do
           self.tool_name = 'uuid_format_probe'
@@ -343,19 +319,11 @@ module DataCycleCore
                 ids: { type: 'array', items: { type: 'string', format: 'uuid' } },
                 id_groups: { type: 'array', items: { type: 'array', items: { type: 'string', format: 'uuid' } } },
                 nested: { type: 'object', properties: { id: { type: 'string', format: 'uuid' } } },
-                name: { type: 'string' },
-                prefixed_id: { type: 'string', format: 'uuid', pattern: '^dc-' }
+                name: { type: 'string' }
               }
             }
           end
         end
-      end
-
-      # Validates a single value exactly as the MCP server validates the tool arguments.
-      def validate_uuid_argument(value)
-        MCP::Tool::InputSchema
-          .new({ type: 'object', properties: { id: { type: 'string', format: 'uuid' }.reverse_merge(DataCycleCore::Mcp::UUID_CONSTRAINTS) } })
-          .validate_arguments({ 'id' => value })
       end
 
       # { "properties.path" => description } across the whole schema, items and nested objects
@@ -368,6 +336,14 @@ module DataCycleCore
         schema_descriptions(node[:items], path + ['items'], out)
 
         out
+      end
+
+      # [["tools.search_contents.description", "..."], ...] for every string below node.
+      def shipped_texts(node, path = [])
+        return [[path.join('.'), node]] if node.is_a?(String)
+        return [] unless node.is_a?(Hash)
+
+        node.flat_map { |key, child| shipped_texts(child, path + [key]) }
       end
     end
   end

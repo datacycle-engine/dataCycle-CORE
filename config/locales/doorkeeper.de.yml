@@ -4,6 +4,8 @@ de:
       doorkeeper/application:
         name: "Name"
         redirect_uri: "Weiterleitungs-URI"
+        confidential: "Vertraulich"
+        trusted: "Vertrauenswürdig"
     errors:
       models:
         doorkeeper/application:
@@ -32,9 +34,10 @@ de:
         error: "Ups! Das Formular auf mögliche Fehler überprüfen"
       help:
         confidential: "Anwendung wird verwendet, wenn das Client-Secret vertraulich behandelt werden kann. Native Mobile Apps und Single Page Apps gelten als nicht vertraulich."
+        trusted: "Die Anwendung erhält den Zugriff ohne Zustimmungs-Dialog, sofern sie vertraulich ist."
         redirect_uri: "Eine Zeile pro URI verwenden"
         blank_redirect_uri: "Leer lassen, wenn der Provider für Client Credentials, Resource Owner Password Credentials oder einen anderen Grant-Type konfiguriert ist, der keine Weiterleitungs-URI benötigt."
-        scopes: "Scopes mit Leerzeichen trennen. Leer lassen, um die Standard-Scopes zu verwenden."
+        scopes: "Scopes mit Leerzeichen trennen. Leer gelassen, darf die Anwendung jeden Scope anfordern."
       edit:
         title: "Anwendung bearbeiten"
       index:
@@ -43,6 +46,7 @@ de:
         name: "Name"
         callback_url: "Callback-URL"
         confidential: "Vertraulich?"
+        trusted: "Vertrauenswürdig?"
         actions: "Aktionen"
         confidentiality:
           "yes": "Ja"
@@ -56,6 +60,7 @@ de:
         secret_hashed: "Secret gehashed"
         scopes: "Scopes"
         confidential: "Vertraulich"
+        trusted: "Vertrauenswürdig"
         callback_urls: "Callback-URLs"
         actions: "Aktionen"
         not_defined: "Nicht definiert"
@@ -170,6 +175,7 @@ de:
       email: "E-Mail-Adresse ansehen"
       roles: "Rolle ansehen"
       groups: "Gruppen ansehen"
+      mcp: "Inhalte, die das Konto sehen darf, über MCP abfragen"
       address: "Anschrift ansehen"
       phone: "Telefonnummer ansehen"
 

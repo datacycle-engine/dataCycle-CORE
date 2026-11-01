@@ -20,7 +20,9 @@ Devise.setup do |config|
   config.maximum_attempts = 5
   config.unlock_strategy = :time
   config.unlock_in = 1.hour
-  config.http_authenticatable = true
+  # Devise would check basic auth on every route, outside the login throttles in rack_attack.rb;
+  # EmailPasswordStrategy takes it on the API login route only
+  config.http_authenticatable = false
   config.secret_key = ENV['SECRET_KEY_BASE']
 
   if ENV['PIXELPOINT_AAD_V2_CLIENT_ID'].present?

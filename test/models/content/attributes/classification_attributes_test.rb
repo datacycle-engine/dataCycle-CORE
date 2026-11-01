@@ -123,6 +123,25 @@ module DataCycleCore
           assert_equal [@tags[0].id], persisted_ids(content)
         end
 
+        # AR's changes_applied replaces an attribute nobody assigned with its serialized value, so a
+        # save that did not touch the tags must not leave the setter comparing against []
+        test 'a save that did not assign tags does not hide the persisted rows' do
+          content = fresh_content
+          content.tags = @tags.first(2)
+          content.save!
+          content = fresh_content
+          content.save!
+
+          content.tags = []
+
+          assert_predicate content, :tags_changed?
+          assert_equal @tags.first(2).map(&:id).sort, content.tags_was
+
+          content.save!
+
+          assert_empty persisted_ids(content)
+        end
+
         test 'set_data_hash still writes classifications through the attribute' do
           content = fresh_content
           content.set_data_hash(data_hash: { tags: [@tags[2].id] }, prevent_history: true, update_search_all: false)

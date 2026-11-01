@@ -585,16 +585,14 @@ module DataCycleCore
 
       # config/translate path items are siblings of /api/v4 and must override the
       # server base; the self-describing GET /openapi is documented too.
+      # Translate comes from datacycle-feature-translate, which the dummy app does not load.
       test 'config and translate path items override the server base (#50193)' do
-        document = DocumentBuilder.new(locale: :en).call
+        document = DocumentBuilder.stub(:translate_enabled?, true) { DocumentBuilder.new(locale: :en).call }
 
         assert_equal '/api/config', document.dig('paths', '/openapi', 'servers', 0, 'url')
         assert document.dig('paths', '/openapi', 'get'), 'GET /openapi must be documented'
-
-        if DataCycleCore::Feature['Translate']&.enabled?
-          assert_equal '/api/translate', document.dig('paths', '/text', 'servers', 0, 'url'),
-                       'translate path must be served from /api/translate'
-        end
+        assert_equal '/api/translate', document.dig('paths', '/text', 'servers', 0, 'url'),
+                     'translate path must be served from /api/translate'
       end
 
       # Turn a Rails route spec into the candidate OpenAPI path templates: strip the

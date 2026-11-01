@@ -30,8 +30,12 @@ module DataCycleCore
 
       authorize! :demote_primary_external_system, @content
 
-      @content.external_source_to_external_system_syncs(ExternalSystemSync::SYNC_TYPES[:duplicate])
-      flash[:success] = I18n.t('external_connections.demote_to_sync.success', locale: helpers.active_ui_locale)
+      begin
+        @content.demote_primary_external_system(current_user)
+        flash[:success] = I18n.t('external_connections.demote_to_sync.success', locale: helpers.active_ui_locale)
+      rescue DataCycleCore::Error::Asset::RemoteFileDownloadError, ActiveRecord::RecordInvalid => e
+        flash[:error] = I18n.t('external_connections.demote_to_sync.download_error', error: e.message, locale: helpers.active_ui_locale)
+      end
 
       respond_to do |format|
         format.html { redirect_back_or_to(root_path) }

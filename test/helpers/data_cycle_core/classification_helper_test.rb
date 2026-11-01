@@ -141,6 +141,17 @@ module DataCycleCore
       assert result.first.key?(:key)
     end
 
+    # #47879: the "Inhaltswerkzeuge" tab offers one checkbox per pixie, each with its own label
+    test 'the content tools group offers a labelled checkbox for each pixie' do
+      content_tools = grouped_concept_scheme_visibilities(struct_double(id: 'cs-1')).find { |group| group[:key] == :content_tools }
+
+      assert_equal ['content_classifier', 'annotation_pixie'], content_tools[:visibilities]
+      [:de, :en].each do |locale|
+        assert_equal 'annotationPixie', I18n.t('classification_visibilities.entries.annotation_pixie', locale:, raise: true)
+        assert I18n.exists?('classification_visibilities.entry_tooltips.annotation_pixie', locale)
+      end
+    end
+
     test 'async_concept_select_options builds options from concepts' do
       concept = DataCycleCore::Concept.for_tree('Inhaltstypen').first
 

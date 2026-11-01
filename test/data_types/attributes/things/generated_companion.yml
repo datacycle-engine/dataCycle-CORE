@@ -6,8 +6,9 @@
 # transformer injects it - the condition could not be evaluated inline.
 #
 # dc_ai_degree_of_involvement mirrors the ai_involvement mixin of the schema gems, including
-# contributor_generated among its parameters - and therefore :async: too, because a compute cannot
-# read a parameter that is computed after it (TemplateValidator#validate_compute_deferral_order!).
+# contributor_generated among its parameters. It declares no :async:: [#51679] the transformer makes
+# every compute reading contributor_generated async, because a compute cannot read a parameter that
+# is computed after it (TemplateValidator#validate_compute_deferral_order!).
 - :data:
     :name: Generated-Image
     :type: object
@@ -61,7 +62,6 @@
         :compute:
           :module: Classification
           :method: from_linked
-          :async: true
           :fallback: false
           :parameters:
             - contributor

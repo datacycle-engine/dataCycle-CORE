@@ -142,6 +142,12 @@ module DataCycleCore
         Arel::Nodes::Subtraction.new(value1, value2)
       end
 
+      # One flat OR: `conditions.reduce(:or)` nests a Grouping per condition, and Arel's visitor recurses
+      # once per level - 1,939 polygon rectangles overflowed the stack (AppSignal #283889).
+      def or_all(conditions)
+        Arel::Nodes::Grouping.new(Arel::Nodes::Or.new(conditions))
+      end
+
       def in_json(json, key)
         Arel::Nodes::InfixOperation.new('->>', json, quoted(key))
       end

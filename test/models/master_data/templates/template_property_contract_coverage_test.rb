@@ -102,6 +102,26 @@ module DataCycleCore
       assert(result.errors.map(&:text).any? { |m| m.include?('either async') })
     end
 
+    # [#51679] overlay_present's default_value: false, which dc:update_data:add_defaults wrote over
+    # its computed true
+    test 'rule(:default_value) rejects a default on a computed property' do
+      result = call_contract({
+        'type' => 'boolean',
+        'storage_location' => 'translated_value',
+        'default_value' => false,
+        'compute' => { 'module' => 'Overlay', 'method' => 'overlay_present', 'parameters' => ['name_override'] }
+      })
+
+      assert result.errors.to_h.key?(:default_value)
+      assert(result.errors.map(&:text).any? { |m| m.include?('either compute or default_value') })
+    end
+
+    test 'rule(:default_value) accepts a default without a compute' do
+      result = call_contract({ 'type' => 'boolean', 'storage_location' => 'translated_value', 'default_value' => false })
+
+      assert_not result.errors.to_h.key?(:default_value)
+    end
+
     # undeclared keys are dropped from the contract's output, and ThingTemplate reads compute.tree_label
     # to gate recompute_on_classification_change
     test 'compute.tree_label is type-checked and kept in the output' do

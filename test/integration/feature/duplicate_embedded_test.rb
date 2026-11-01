@@ -104,6 +104,37 @@ module DataCycleCore
         assert_equal 0, DataCycleCore::Thing.where(template_name: 'Embedded-With-Translations-2').count
       end
 
+      # an expanded saved block sends the ids of its nested items along; the copy renders them as
+      # copies of their own and leaves the source's nested items untouched
+      test 'a copy of a block with saved nested items renders them as copies' do
+        content = DataCycleCore::TestPreparations.create_content(
+          template_name: 'Embedded-With-Translations',
+          data_hash: { 'name' => 'nested parent', 'embedded_creative_work' => [{ 'name' => 'block', 'embedded_creative_work' => [{ 'template_name' => 'Embedded-With-Translations-2', 'name' => 'child' }] }] }
+        )
+        block = content.embedded_creative_work.first
+        child = block.embedded_creative_work.first
+
+        copy = Nokogiri::HTML.fragment(render_embedded(
+          content:,
+          duplicated_content: true,
+          embedded_template: 'Embedded-With-Translations-1',
+          copy_data: {
+            'datahash' => {
+              'id' => block.id,
+              'template_name' => 'Embedded-With-Translations-1',
+              'name' => 'block 2',
+              'embedded_creative_work' => [{ 'datahash' => { 'id' => child.id, 'template_name' => 'Embedded-With-Translations-2', 'name' => 'child edited' } }]
+            }
+          }
+        )['html'])
+
+        nested = copy.css('.content-object-item .content-object-item')
+
+        assert_equal(['child edited'], nested.map { |n| field_value(n, '[datahash][name]') })
+        assert_empty copy.css('input[type="hidden"][name$="[id]"]')
+        assert_equal 'child', child.reload.name
+      end
+
       test 'a copy the validation rejects answers with the errors instead of an empty item' do
         body = render_embedded(
           status: :unprocessable_content,

@@ -56,10 +56,12 @@ module DataCycleCore
       assert_equal [[['async_key'], 'de']], called
     end
 
-    test 'update_async_computed_properties builds the concurrency key' do
+    # [#51679] Solid Queue runs the jobs of one content one at a time, whatever their keys or locale.
+    test 'update_async_computed_properties keys its concurrency by the content alone' do
       job = DataCycleCore::UpdateAsyncComputedPropertiesJob.new(UUID, ['a', 'b'], 'de')
 
-      assert_equal "DataCycleCore::UpdateAsyncComputedPropertiesJob/#{UUID}/a,b/de", job.concurrency_key
+      assert_equal "DataCycleCore::UpdateAsyncComputedPropertiesJob/#{UUID}", job.concurrency_key
+      assert_equal job.concurrency_key, DataCycleCore::UpdateAsyncComputedPropertiesJob.new(UUID, ['c'], 'en').concurrency_key
       assert_equal 10, job.priority
     end
 

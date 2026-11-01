@@ -1,0 +1,49 @@
+// below 640 px the page is laid out for a phone
+@mixin mobile {
+  @media (max-width: 639.98px) {
+    @content;
+  }
+}
+
+@mixin sm {
+  @media (min-width: 640px) {
+    @content;
+  }
+}
+
+// the header grows to the website's height from here
+@mixin md {
+  @media (min-width: 768px) {
+    @content;
+  }
+}
+
+@mixin lg {
+  @media (min-width: 1024px) {
+    @content;
+  }
+}
+
+@mixin sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+// A card rests on its shadow, its border transparent so that its size stays, and one with something
+// to click rises under the pointer. :where() keeps the hover as specific as the card, so that a
+// modifier of the card declared after it wins.
+@mixin raised-card {
+  border-color: transparent;
+  box-shadow: var(--shadow-card);
+
+  &:where(:has(a, button):hover) {
+    box-shadow: var(--shadow-card-hover);
+  }
+}

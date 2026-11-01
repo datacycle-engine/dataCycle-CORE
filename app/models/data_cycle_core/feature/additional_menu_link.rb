@@ -27,8 +27,8 @@ module DataCycleCore
           end
         end
 
-        # Base.reload clears only `@configuration` and `@enabled`, so the memoized links would
-        # otherwise survive a configuration reload.
+        # Base.reload clears only its own memos, so the memoized links would otherwise survive a
+        # configuration reload.
         #
         # @return [self]
         def reload

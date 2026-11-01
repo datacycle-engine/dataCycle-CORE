@@ -51,6 +51,32 @@ module DataCycleCore
       assert_equal(['gpx'], DataCycleCore::Feature::Download.enabled_serializers_for_download(@poi).keys.sort)
     end
 
+    test 'a bare :content scope checks the template release and serializers like [:content]' do
+      webpage = DataCycleCore::TestPreparations.create_content(template_name: 'Webpage', data_hash: { name: 'Webpage without download release' })
+
+      assert_equal(['gpx'], DataCycleCore::Feature::Download.enabled_serializers_for_download(webpage, [:content]).keys)
+      assert_not(DataCycleCore::Feature::Download.allowed?(webpage, [:content]))
+      assert_not(DataCycleCore::Feature::Download.allowed?(webpage, :content))
+
+      assert_equal(
+        DataCycleCore::Feature::Download.enabled_serializers_for_download(@content, [:content]),
+        DataCycleCore::Feature::Download.enabled_serializers_for_download(@content, :content)
+      )
+    end
+
+    test 'downloadable_as? needs the release and every requested format' do
+      webpage = DataCycleCore::TestPreparations.create_content(template_name: 'Webpage', data_hash: { name: 'Webpage without download release' })
+
+      assert_equal(['gpx'], DataCycleCore::Feature::Download.downloadable_formats(@poi, :content))
+      assert_empty(DataCycleCore::Feature::Download.downloadable_formats(webpage, :content))
+      assert(DataCycleCore::Feature::Download.downloadable_as?(@poi, :content, 'gpx'))
+      assert(DataCycleCore::Feature::Download.downloadable_as?(@poi, [:content], ['gpx']))
+      assert_not(DataCycleCore::Feature::Download.downloadable_as?(webpage, :content, 'gpx'))
+      assert_not(DataCycleCore::Feature::Download.downloadable_as?(@poi, :content, ['gpx', 'json']))
+      assert_not(DataCycleCore::Feature::Download.downloadable_as?(@poi, :content, nil))
+      assert_not(DataCycleCore::Feature::Download.downloadable_as?(@poi, :content, []))
+    end
+
     # only gps download must be enabled
     test 'disable content downloader' do
       assert_equal(['gpx', 'id_mapping', 'license'], DataCycleCore::Feature::Serialize.available_serializers.keys.sort)

@@ -131,9 +131,7 @@ module DataCycleCore
       recipient = DataCycleCore::User.first
       skip 'no user seeded' if recipient.nil?
 
-      sq_job = queued_digest_for(recipient)
-      SolidQueue::ReadyExecution.where(job_id: sq_job.id).delete_all
-      SolidQueue::ClaimedExecution.create!(job_id: sq_job.id, created_at: Time.current)
+      sq_job = claim_queue_row(queued_digest_for(recipient))
 
       separate = delivered_changes_for(recipient, ['c-new'])
 

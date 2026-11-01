@@ -8,7 +8,7 @@ module DataCycleCore
       # The v4 API authenticates via a JSON Web Token sent either as an
       # `Authorization: Bearer <jwt>` header (see Api::V4::AuthenticationController
       # / JsonWebToken) or as a `token` query parameter. (Email/password is only
-      # accepted as the request body of POST /auth/login, not as an HTTP Basic
+      # accepted by POST /auth/login, in the request body or as an HTTP Basic
       # header — see DataCycleCore::EmailPasswordStrategy — so it is not a global
       # security scheme.)
       module SecuritySchemes

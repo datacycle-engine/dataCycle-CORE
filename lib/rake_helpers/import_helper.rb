@@ -2,12 +2,15 @@
 
 class ImportHelper
   class << self
-    # Check if external source exists and has an import config
+    # Check if external source exists, is activated and has an import config. Checking activation
+    # here too, not only in the import step, makes a schedule entry for a deactivated system fail in
+    # the scheduler run instead of queueing a job that fails later in the worker.
     # @param external_source_name [String]
     # @param type [Array<String>] optional array of 'download' or 'import' to check for specific config. If nil, both are checked
     # @return [DataCycleCore::ExternalSystem]
     def external_system(external_source_name, type = ['download', 'import'])
       external_source = DataCycleCore::ExternalSystem.find_unique_by_names_identifiers_or_ids!(external_source_name)
+      external_source.ensure_activated!(Array.wrap(type).presence&.join('/') || 'download/import')
       raise "No import config found for external source: #{external_source_name}" if external_source.import_config.blank? && (type.blank? || type.include?('import'))
       raise "No download config found for external source: #{external_source_name}" if external_source.download_config.blank? && (type.blank? || type.include?('download'))
 

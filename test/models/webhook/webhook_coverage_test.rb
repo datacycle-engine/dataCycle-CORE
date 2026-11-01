@@ -145,7 +145,7 @@ module DataCycleCore
       end
 
       test 'Generic::Common::Webhook#download_content builds the download pipeline' do
-        external_source = struct_double(default_options: {})
+        external_source = DataCycleCore::ExternalSystem.new(name: 'Webhook Coverage ES', default_options: {})
         webhook = DataCycleCore::Generic::Common::Webhook.new(external_source, nil, nil, nil)
 
         assert_nil webhook.download_content(download_config: nil, data_name: nil, data: nil)
@@ -164,7 +164,7 @@ module DataCycleCore
       end
 
       test 'Generic::Common::Webhook#import_content builds the import pipeline' do
-        external_source = struct_double(default_options: {})
+        external_source = DataCycleCore::ExternalSystem.new(name: 'Webhook Coverage ES', default_options: {})
         webhook = DataCycleCore::Generic::Common::Webhook.new(external_source, nil, nil, nil)
 
         assert_nil webhook.import_content(import_config: nil, data_name: nil, data: nil, locale: nil)

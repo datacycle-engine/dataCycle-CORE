@@ -78,8 +78,11 @@ module DataCycleCore
           data_type = Concept.id_for_tree_with_name('Inhaltstypen', 'Übersetzung')
           return { 'error' => 'Data Type not found (Classification)!' } if data_type.blank?
 
-          tlocales = DataCycleCore::Feature['Translate'].allowed_target_languages
-          endpoint = DataCycleCore::Feature['Translate'].endpoint
+          translate_feature = DataCycleCore::Feature['Translate']
+          return { 'error' => 'Translate feature not installed!' } if translate_feature.nil?
+
+          tlocales = translate_feature.allowed_target_languages
+          endpoint = translate_feature.endpoint
 
           translations_done = {}
           additional_translations.each do |content|

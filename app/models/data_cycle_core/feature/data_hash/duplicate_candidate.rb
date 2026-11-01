@@ -15,7 +15,7 @@ module DataCycleCore
           # add job to check for possible duplicates and add them as duplicate_candidates
           add_check_for_duplicates_job if affected_by_change?(saved_changes&.keys, options.template_changed)
 
-          add_dependent_check_for_duplicates_job if cached_related_contents?
+          add_dependent_check_for_duplicates_job if linked_by_contents?
         end
 
         # Recalculates this content's duplicate candidates: everything the configured detection

@@ -16,6 +16,40 @@
 
   .confirmation-text {
     text-align: center;
+
+    .import-preview {
+      margin: 1.25rem 0 1.5rem;
+      text-align: left;
+    }
+
+    .import-preview-label {
+      margin-bottom: 0.35rem;
+      font-size: 0.75rem;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--attribute-label-color);
+    }
+
+    // The two local gradients cover the two scroll shadows while the text sits at that end, so a
+    // shadow only shows where more text is hidden past the edge.
+    .import-preview-text {
+      max-height: 10rem;
+      padding: 0.75rem 1rem;
+      overflow-y: auto;
+      white-space: pre-line;
+      font-size: 0.9375rem;
+      line-height: 1.55;
+      border: 1px solid var(--very-light-gray);
+      border-radius: var(--medium-radius);
+      scrollbar-width: thin;
+      background:
+        linear-gradient(var(--nearly-white) 30%, transparent) top / 100% 2.5rem no-repeat local,
+        linear-gradient(transparent, var(--nearly-white) 70%) bottom / 100% 2.5rem no-repeat local,
+        radial-gradient(farthest-side at 50% 0, rgba($black, 0.15), transparent) top / 100% 0.6rem no-repeat scroll,
+        radial-gradient(farthest-side at 50% 100%, rgba($black, 0.15), transparent) bottom / 100% 0.6rem no-repeat scroll,
+        var(--nearly-white);
+    }
   }
 
   .confirmation-info {

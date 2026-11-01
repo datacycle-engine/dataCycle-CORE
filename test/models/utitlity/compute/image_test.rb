@@ -67,6 +67,11 @@ module DataCycleCore
           assert_in_delta(1.7777, value, 0.001)
         end
 
+        test 'aspect_ratio coerces a missing or string dimension instead of raising' do
+          assert_predicate(subject.aspect_ratio(computed_parameters: { 'width' => nil, 'height' => nil }), :nan?)
+          assert_in_delta(1.7777, subject.aspect_ratio(computed_parameters: { 'width' => '1920', 'height' => '1080' }), 0.001)
+        end
+
         test 'aspect_ratio_classification maps ratios above the threshold to classifications' do
           definition = { 'tree_label' => 'Seitenverhältnis', 'compute' => { 'min_values' => [{ '16:9' => 1.7 }, { '4:3' => 1.3 }] } }
 

@@ -62,6 +62,19 @@ module DataCycleCore
       assert_select 'li.grid-item > .inner > .title', group_name
     end
 
+    test 'an update that fails validation leaves the members of the user_group unchanged' do
+      user_group = DataCycleCore::UserGroup.find_by(name: 'TestUserGroup')
+      member_ids = user_group.user_ids
+      guest = DataCycleCore::User.find_by(email: 'guest@datacycle.at')
+
+      assert_not_includes member_ids, guest.id
+
+      patch user_group_path(user_group), params: { user_group: { name: ' ', user_ids: [guest.id] } }
+
+      assert_response :success
+      assert_equal member_ids.sort, user_group.reload.user_ids.sort
+    end
+
     test 'delete user_group' do
       user_group = DataCycleCore::UserGroup.find_by(name: 'TestUserGroup')
 

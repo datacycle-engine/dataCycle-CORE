@@ -18,6 +18,18 @@ module DataCycleCore
       connection.select_all(query).first&.values&.first
     end
 
+    # The rectangles of geom_bounds (see AddGeomBoundsToConceptPolygons) of the relation's polygons,
+    # which together cover each polygon. Unlike to_bbox they come from geom, not geom_simple: a box
+    # around the simplified polygon can be narrower than the polygon ST_Intersects tests in
+    # Filter::Common::ConceptArea#geo_within_classification.
+    #
+    # @return [Array<Array<Float>>] one [xmin, ymin, xmax, ymax] per rectangle; polygons without a geometry have none
+    def self.bounds
+      reorder(nil)
+        .joins('CROSS JOIN LATERAL ST_Dump(concept_polygons.geom_bounds) AS bounds')
+        .pluck(*['ST_XMin', 'ST_YMin', 'ST_XMax', 'ST_YMax'].map { |function| Arel.sql("#{function}(bounds.geom)") })
+    end
+
     def self.to_mvt(x, y, z, layer_name)
       select_sql = <<~SQL.squish
         concept_polygons.concept_id AS id,

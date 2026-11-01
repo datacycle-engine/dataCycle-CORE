@@ -124,3 +124,51 @@
         :type: string
         :storage_location: column
         :visible: false
+
+# copies embedded_value the way the compute of an aggregate attribute does (MasterData::Templates::AggregateTemplate);
+# a short name, as the xlsx schema export truncates sheet names to 31 characters
+- :data:
+    :name: Computed-Embedded-Copy
+    :type: object
+    :content_type: entity
+    :schema_ancestors:
+      - CreativeWork
+    :boost: 100.0
+    :properties:
+      :schema_types:
+        :label: SchemaTypes
+        :type: classification
+        :tree_label: SchemaTypes
+        :visible: false
+      :id:
+        :label: id
+        :type: key
+      :name:
+        :label: Value 1
+        :type: string
+        :storage_location: value
+      :copied_from:
+        :label: Copied from
+        :type: linked
+        :template_name: Computed-Common-attribute_value_from_first_existing_linked
+      :embedded_value:
+        :label: Embedded Value
+        :type: embedded
+        :template_name: Computed-Common-attribute_value_from_first_existing_linked-Embedded-1
+        :compute:
+          :module: Common
+          :method: attribute_value_from_first_existing_linked
+          :fallback: false
+          :parameters:
+            - copied_from.embedded_value
+      :translated_embedded_value:
+        :label: Embedded Value
+        :type: embedded
+        :translated: true
+        :template_name: Computed-Common-attribute_value_from_first_existing_linked-Embedded-1
+        :compute:
+          :module: Common
+          :method: attribute_value_from_first_existing_linked
+          :fallback: false
+          :parameters:
+            - copied_from.translated_embedded_value

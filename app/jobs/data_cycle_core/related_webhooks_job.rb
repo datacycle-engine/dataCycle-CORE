@@ -10,12 +10,10 @@ module DataCycleCore
     # resolves links and enqueues without ever talking to a receiver, so it has no business holding
     # one of the three threads that queue keeps for HTTP pushes.
     queue_as :cache_invalidation
-    # 5 carrying an invalidation: the job stands in for the DataCycleCore::CacheInvalidationJob the
-    # save stood down, and until it runs the contents it re-exports hold the caches that invalidation
-    # is there to lift. 10 carrying none: .fan_out invalidated its whole set before it enqueued, so
-    # the job replaces nothing and has no claim on the queue ahead of the invalidations a save waits
-    # on — it sits level with DataCycleCore::CacheInvalidationJob instead.
-    queue_with_priority { arguments[3] ? 5 : 10 }
+    # Level with DataCycleCore::CacheInvalidationJob, whose place a job carrying an invalidation takes.
+    # SolidQueue claims by priority before age, so at 5 an import's wave of these would keep every
+    # invalidation at 10 waiting until the wave has run.
+    queue_with_priority 10
     # args[2] is part of it so that a queued job for a narrower set of receivers cannot swallow an
     # enqueue meant for more of them, and args[3] so that one queued without an invalidation to
     # carry cannot swallow an enqueue that carries one, whose caller invalidates nowhere else
@@ -27,7 +25,7 @@ module DataCycleCore
     limits_concurrency key: ->(*args) { "#{Digest::SHA256.hexdigest(Array.wrap(args[0]).sort.join(','))}/#{args[1].nil? ? 'linked' : 'destroyed'}/#{Array.wrap(args[2]).sort.join(',')}/#{args[3] ? 'invalidating' : 'sending'}" }
 
     # invalidate stays positional: ActiveJob serializes keywords into a trailing hash, which the
-    # concurrency key and the priority above would both have to dig through to read it
+    # concurrency key above would have to dig through to read it
     #
     # @param ids [String, Array<String>] id(s) of the contents that changed; a list once .fan_out has
     #   coalesced a batch of them, whose linking contents are then resolved in one walk

@@ -5,7 +5,11 @@ module DataCycleCore
     module Common
       module Extensions
         module ImportConcepts
-          def import_concept_schemes(utility_object:, iterator:, data_processor:, external_system_processor:, options:)
+          # Returns false when a locale failed: the error is only reported via phase_failed, and
+          # ExternalSystem#import_step would otherwise record the step as a success, which moves
+          # last_successful_try past the failure and re-arms the repeated-failure notification.
+          def import_concept_schemes(utility_object:, iterator:, data_processor:, external_system_processor:, options:) # rubocop:disable Naming/PredicateMethod
+            failed = false
             init_logging(utility_object) do |logging|
               utility_object.with_mongodb do
                 each_locale(utility_object.locales) do |locale|
@@ -47,15 +51,20 @@ module DataCycleCore
 
                       logging.phase_finished(step_label, item_count, Time.current - times.first)
                     rescue StandardError => e
-                      logging.phase_failed(e, utility_object.external_source, step_label, utility_object.step_name, 'import_failed.datacycle')
+                      failed = true
+                      logging.phase_failed(e, utility_object.external_source, step_label, utility_object.step_name, 'import_failed.datacycle', utility_object.credential_key)
                     end
                   end
                 end
               end
             end
+
+            !failed
           end
 
-          def import_concepts(utility_object:, iterator:, data_processor:, data_transformer:, data_mapping_processor:, data_geom_processor:, options:)
+          # Returns false when a locale failed, see import_concept_schemes.
+          def import_concepts(utility_object:, iterator:, data_processor:, data_transformer:, data_mapping_processor:, data_geom_processor:, options:) # rubocop:disable Naming/PredicateMethod
+            failed = false
             init_logging(utility_object) do |logging|
               utility_object.with_mongodb do
                 each_locale(utility_object.locales) do |locale|
@@ -117,12 +126,15 @@ module DataCycleCore
 
                       logging.phase_finished(step_label, item_count, Time.current - times.first)
                     rescue StandardError => e
-                      logging.phase_failed(e, utility_object.external_source, step_label, utility_object.step_name, 'import_failed.datacycle')
+                      failed = true
+                      logging.phase_failed(e, utility_object.external_source, step_label, utility_object.step_name, 'import_failed.datacycle', utility_object.credential_key)
                     end
                   end
                 end
               end
             end
+
+            !failed
           end
         end
       end

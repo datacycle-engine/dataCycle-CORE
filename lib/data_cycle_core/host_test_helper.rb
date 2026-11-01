@@ -45,8 +45,6 @@ Dotenv::Rails.load
 # Bundler.root holds the Gemfile, so the project is found whatever directory the suite started in.
 require Bundler.root.join('config', 'environment.rb').to_s
 
-ActiveRecord::Migrator.migrations_paths << DataCycleCore::Engine.root.join('db', 'migrate').to_s
-
 # dc:test:setup builds every worker database by running the migrations, deliberately not by loading
 # the project's committed structure.sql, so those databases carry no schema_sha1 marker. Without
 # this, rails/test_help below judges them stale and loads that structure.sql over them.

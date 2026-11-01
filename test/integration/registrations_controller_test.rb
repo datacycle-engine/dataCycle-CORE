@@ -44,6 +44,26 @@ module DataCycleCore
       assert_not DataCycleCore::User.exists?(email:)
     end
 
+    test 'create lets a sign-up join only the user groups the registration offers' do
+      email = "cov_reg_groups_#{Time.now.getutc.to_i}@datacycle.at"
+      offered = DataCycleCore::UserGroup.find_by!(name: 'TestUserGroup')
+      not_offered = DataCycleCore::UserGroup.find_by!(name: 'Administrators')
+
+      post user_registration_path, params: {
+        user: {
+          email:,
+          password: 'Sup3rSecret!1',
+          password_confirmation: 'Sup3rSecret!1',
+          given_name: 'Cov',
+          family_name: 'Reg',
+          user_group_ids: [offered.id, not_offered.id],
+          additional_attributes: { terms_conditions_at: Time.current.iso8601, privacy_policy_at: Time.current.iso8601 }
+        }
+      }
+
+      assert_equal [offered.id], DataCycleCore::User.find_by!(email:).user_group_ids
+    end
+
     test 'sign up stays routable' do
       get new_user_registration_path
 

@@ -1,0 +1,37 @@
+---
+- :data:
+    :name: content_classifications
+    :type: mixin
+    :properties:
+      :tags:
+        :label: Tags
+        :type: classification
+        :tree_label: Tags
+        :global: true
+        :ui:
+          :show:
+            :content_area: header
+      :output_channel:
+        :label: Ausgabekanal
+        :type: classification
+        :tree_label: Ausgabekanäle
+        :global: true
+        :ui:
+          :show:
+            :content_area: header
+      :data_pool: # [#48589] no default_value - it would add Inhaltspools to every test event/place and shift the API concept counts
+        :label: Inhaltspool
+        :type: classification
+        :tree_label: Inhaltspools
+        :ui:
+          :show:
+            :content_area: header
+          :edit:
+            :disabled: true
+        :features:
+          :life_cycle:
+            :allowed: true
+        :api:
+          :disabled: true
+        :validations:
+          :max: 1

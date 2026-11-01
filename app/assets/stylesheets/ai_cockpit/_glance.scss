@@ -1,0 +1,182 @@
+@use "mixins" as *;
+
+.ac-intro__glance {
+  margin-top: 20px;
+
+  @include lg {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: start;
+    margin-top: 0;
+
+    // level with the composer, as high as it
+    .ac-intro:has(.ac-composer) > & {
+      display: flex;
+      grid-row: 2;
+      align-self: stretch;
+
+      .ac-glance {
+        flex: 1;
+        padding-block: 18px;
+      }
+    }
+  }
+}
+
+.ac-glance {
+  padding: 16px;
+  border-radius: var(--radius-composer-m);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+
+  .ac-overline {
+    margin-bottom: 4px;
+  }
+
+  @include sm {
+    padding: 22px;
+    border-radius: var(--radius-composer);
+
+    .ac-overline {
+      margin-bottom: 6px;
+    }
+  }
+}
+
+.ac-glance__usage {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+
+  @include sm {
+    gap: 14px;
+  }
+}
+
+.ac-glance__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.ac-glance__headline {
+  font-weight: 600;
+}
+
+.ac-glance__meta,
+.ac-glance__link {
+  font-size: var(--text-meta);
+}
+
+.ac-glance__meta {
+  color: var(--color-muted);
+}
+
+// AiCockpitHelper#ai_cockpit_gauge_fill_path draws the filled arc on the track's geometry
+.ac-gauge {
+  position: relative;
+  flex-shrink: 0;
+  width: 96px;
+  height: 69px;
+
+  @include sm {
+    width: 120px;
+    height: 86px;
+  }
+}
+
+.ac-gauge__arc {
+  width: 100%;
+  height: 100%;
+}
+
+.ac-gauge__track,
+.ac-gauge__fill {
+  fill: none;
+  stroke-width: 18;
+  stroke-linecap: round;
+}
+
+.ac-gauge__track {
+  stroke: var(--color-gauge-track);
+}
+
+// pathLength="1" makes the dash as long as the arc, so that the offset draws it from the start
+.ac-gauge__fill {
+  stroke-dasharray: 1;
+  animation: ac-gauge-draw 500ms var(--ease-arrive);
+}
+
+@keyframes ac-gauge-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.ac-gauge__stop-from {
+  stop-color: var(--color-accent-from);
+}
+
+.ac-gauge__stop-to {
+  stop-color: var(--color-accent-to);
+}
+
+.ac-gauge__value {
+  position: absolute;
+  inset-inline: 0;
+  top: 26px;
+  font-size: var(--text-gauge-m);
+  font-weight: 700;
+  line-height: var(--text-gauge-m--line-height);
+  text-align: center;
+
+  @include sm {
+    top: 34px;
+    font-size: var(--text-gauge);
+    line-height: var(--text-gauge--line-height);
+  }
+}
+
+// the next run and the failed workflows below the usage, once the workflows tile has loaded
+.ac-glance__row {
+  display: flex;
+  gap: 12px;
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-line-soft);
+
+  .ac-overline + & {
+    margin-top: 0;
+    padding-top: 6px;
+    border-top: 0;
+  }
+}
+
+.ac-glance__row-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--color-muted);
+}
+
+.ac-glance__row-icon--error {
+  color: var(--color-error);
+}
+
+.ac-glance__row-text {
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+
+.ac-glance__error {
+  font-size: var(--text-meta);
+  font-weight: 600;
+  color: var(--color-error);
+}
+
+.ac-glance__log {
+  text-decoration: underline;
+}
+

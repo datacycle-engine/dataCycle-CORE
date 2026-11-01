@@ -112,6 +112,17 @@ module DataCycleCore
       assert_includes send(:alert_box, 42, :info, true), '42'
     end
 
+    test 'render_flash_messages leaves out flash entries that name no notification type' do
+      secret = SecureRandom.hex
+      flash[:notice] = I18n.t('doorkeeper.flash.applications.create.notice')
+      flash[:application_secret] = secret
+
+      html = render_flash_messages
+
+      assert_includes html, flash[:notice]
+      assert_not_includes html, secret
+    end
+
     test 'uploader_validation_to_text formats file size and resolution values' do
       assert_includes uploader_validation_to_text(1024, ['uploader', 'validation', 'file_size', 'max']), '<li>'
       assert_includes uploader_validation_to_text(100, ['uploader', 'validation', 'resolution', 'width']), '<li>'

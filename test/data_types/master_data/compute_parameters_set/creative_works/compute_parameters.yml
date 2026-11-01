@@ -1,0 +1,165 @@
+---
+# [#51679] superset_copy names a superset of attributes, the way the schema mixins do, and takes what
+# this template has: an attribute it lacks, a dotted path into one it has, and one that a :condition:
+# drops for an entity. marking_degree names contributor_generated, which the transformer injects for
+# description_generated: the pruning has to see it already, and it makes marking_degree async.
+# conditioned_constant declares no parameter, but its :condition: reads description.
+- :data:
+    :name: ComputeParameters-Superset
+    :type: object
+    :content_type: entity
+    :schema_ancestors:
+      - CreativeWork
+    :boost: 1.0
+    :properties:
+      :id:
+        :label: id
+        :type: key
+      :name:
+        :label: Titel
+        :type: string
+        :storage_location: translated_value
+      :description:
+        :label: Beschreibung
+        :type: string
+        :storage_location: translated_value
+      :description_generated:
+        :label: Beschreibung (generiert)
+        :type: string
+        :storage_location: translated_value
+        :compute:
+          :module: Common
+          :method: copy
+          :fallback: false
+          :parameters:
+            - name
+      :subject:
+        :label: Thema
+        :type: linked
+        :template_name: ComputeParameters-Superset
+      :embedded_only:
+        :label: Nur eingebettet
+        :type: string
+        :storage_location: value
+        :condition:
+          :content_type?: embedded
+      :superset_copy:
+        :label: Aus der Obermenge
+        :type: string
+        :storage_location: translated_value
+        :compute:
+          :module: Common
+          :method: copy
+          :parameters:
+            - copyright_holder
+            - name
+            - subject.name
+            - embedded_only
+      :marking_degree:
+        :label: Grad der Markierung
+        :type: string
+        :storage_location: value
+        :compute:
+          :module: Common
+          :method: copy
+          :parameters:
+            - contributor
+            - contributor_generated
+      :conditioned_constant:
+        :label: Solange die Beschreibung fehlt
+        :type: string
+        :storage_location: translated_value
+        :compute:
+          :module: String
+          :method: value
+          :value: ohne Beschreibung
+          :condition:
+            - :type: content
+              :name: description
+              :method: not_exists?
+# [#51679] Computes that nothing can trigger: one naming only an attribute this template lacks, one
+# declaring no parameter, one whose :parameters_path: points at a feature the template does not declare,
+# and one whose only :condition: reads a column rather than an attribute.
+- :data:
+    :name: ComputeParameters-Empty
+    :type: object
+    :content_type: entity
+    :schema_ancestors:
+      - CreativeWork
+    :boost: 1.0
+    :properties:
+      :id:
+        :label: id
+        :type: key
+      :name:
+        :label: Titel
+        :type: string
+        :storage_location: translated_value
+      :only_unknown:
+        :label: Nur unbekannte Parameter
+        :type: string
+        :storage_location: value
+        :compute:
+          :module: Common
+          :method: copy
+          :parameters:
+            - asset
+      :without_parameters:
+        :label: Ohne Parameter
+        :type: string
+        :storage_location: value
+        :compute:
+          :module: String
+          :method: value
+          :value: manual
+      :unresolved_path:
+        :label: Parameter aus einem fehlenden Feature
+        :type: number
+        :storage_location: value
+        :compute:
+          :module: ContentScore
+          :method: calculate_from_feature
+          :parameters_path: features.content_score.parameters
+      :condition_on_column:
+        :label: Nur eine Bedingung auf eine Spalte
+        :type: string
+        :storage_location: value
+        :compute:
+          :module: String
+          :method: value
+          :value: konstant
+          :condition:
+            - :type: content
+              :name: template_name
+              :method: exists?
+# [#51679] A template without a _generated companion naming contributor_generated anyway, the way the
+# ai_involvement mixin does for every template that includes it.
+- :data:
+    :name: ComputeParameters-NoCompanion
+    :type: object
+    :content_type: entity
+    :schema_ancestors:
+      - CreativeWork
+    :boost: 1.0
+    :properties:
+      :id:
+        :label: id
+        :type: key
+      :name:
+        :label: Titel
+        :type: string
+        :storage_location: translated_value
+      :contributor:
+        :label: Mitwirkende
+        :type: linked
+        :template_name: ComputeParameters-NoCompanion
+      :marking_degree:
+        :label: Grad der Markierung
+        :type: string
+        :storage_location: value
+        :compute:
+          :module: Common
+          :method: copy
+          :parameters:
+            - contributor
+            - contributor_generated

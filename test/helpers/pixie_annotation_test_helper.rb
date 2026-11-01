@@ -1,12 +1,59 @@
 # frozen_string_literal: true
 
 module DataCycleCore
-  # Shared doubles of the pixie tests (#47879, #47881). All three of them stand the annotation
-  # service in for itself: what is under test is the request an endpoint builds and the guards it
-  # applies, never the service.
+  # Shared doubles of the pixie tests (#47879, #47881, #47878, #47882). They stand in for the backend
+  # a pixie asks, the annotation service or the ai_lector model: what is under test is the request an
+  # endpoint builds and the guards it applies, never the service.
   module PixieAnnotationTestHelper
     # the real client is an XHR: without it a CanCan denial answers with an html redirect
     JSON_HEADERS = { 'ACCEPT' => 'application/json' }.freeze
+    # the features #with_pixies_disabled turns off
+    PIXIES = ['annotation_pixie', 'image_description_pixie', 'classification_pixie', 'description_pixie', 'stock_pixie'].freeze
+    # the definition of an attribute a text pixie writes into through a rich text editor
+    RICH_TEXT = { 'type' => 'string', 'ui' => { 'edit' => { 'type' => 'text_editor' } } }.freeze
+    # the stockPixie on a POI's images, asked through an image model's system, without which there
+    # is no wand
+    STOCK_PIXIE_OPTED_IN = { 'attribute_keys' => ['image'], 'external_source' => 'OpenRouter Image' }.freeze
+
+    # Stands in for the ai_lector backend the descriptionPixie and the stockPixie ask
+    # (Feature['AiLector']): answers every request with +answer+ or raises +error+, and records the
+    # options it was created with and every request.
+    class AiLectorDouble
+      attr_reader :options, :requests
+
+      def initialize(answer: nil, error: nil)
+        @answer = answer
+        @error = error
+        @requests = []
+      end
+
+      def new(**options)
+        @options = options
+        self
+      end
+
+      def get_description(**request)
+        respond(request)
+      end
+
+      def get_stock_image(**request)
+        respond(request)
+      end
+
+      private
+
+      def respond(request)
+        @requests << request
+        raise @error if @error
+
+        @answer
+      end
+    end
+
+    # Runs the block with +double+ as the backend every Feature['AiLector'].new answers.
+    def with_ai_lector(double, &)
+      DataCycleCore::Feature::AiLector.stub(:new, ->(**options) { double.new(**options) }, &)
+    end
 
     # Answers every annotation request with +data+ and records the arguments it was called with, so
     # a test can assert what the endpoint asked for -- and that a second endpoint asked identically,
@@ -14,17 +61,34 @@ module DataCycleCore
     #
     # @param data [Hash] the annotations to answer with
     # @return [Array<Hash>] one entry of keyword arguments per call, in call order
-    def stub_embedding(data, &)
+    def stub_annotation(data, &)
       calls = []
-      DataCycleCore::Feature['Embedding'].stub(:embedding, lambda { |**kwargs|
+      DataCycleCore::Feature['Embedding'].stub(:annotate, lambda { |**kwargs|
         calls << kwargs
         { 'data' => data }
       }, &)
       calls
     end
 
-    # The three pixies, disabled for the duration of the block, the way a project that merges the
-    # feature without turning it on has them.
+    # Runs the block with the feature reporting an enabled + allowed configuration and the given
+    # verdict for its backend dependencies, which live in plugin gems the core tests do not load.
+    def with_feature(feature, dependencies_allowed: true, configuration: {}, &)
+      feature.stub(:enabled?, true) do
+        with_configuration(feature, configuration) do
+          feature.stub(:dependencies_allowed?, ->(*) { dependencies_allowed }, &)
+        end
+      end
+    end
+
+    # Runs the block with the feature configured as +configuration+, allowed unless it says
+    # otherwise, for every content and attribute alike -- the way a template opting attributes in
+    # would, while #enabled? and the backend dependencies stay as the test app has them.
+    def with_configuration(feature, configuration = {}, &)
+      feature.stub(:configuration, ->(*) { { 'allowed' => true }.merge(configuration) }, &)
+    end
+
+    # The pixies that write into the edit form, disabled for the duration of the block, the way a
+    # project that merges the feature without turning it on has them.
     #
     # The flags themselves are flipped rather than #allowed? being stubbed: what a rollout asks is
     # whether the surfaces around a pixie survive its :enabled: false, and #enabled? reads
@@ -34,7 +98,7 @@ module DataCycleCore
     #
     # @return [void]
     def with_pixies_disabled
-      keys = [:annotation_pixie, :image_description_pixie, :classification_pixie]
+      keys = PIXIES.map(&:to_sym)
       features = keys.map { |key| DataCycleCore::Feature[key.to_s.camelize] }
       original = DataCycleCore.features
 

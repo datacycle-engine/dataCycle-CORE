@@ -1,0 +1,83 @@
+@use "mixins" as *;
+
+// The run button of a workflow card (ai_cockpit/_workflow_run.html.erb). While the workflow starts
+// (ac-run--starting, set by javascripts/ai_cockpit/workflow_runs.js) and runs (ac-run--running) it
+// stays the same button, aria-disabled rather than disabled, so that it keeps the focus.
+.ac-run {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding-inline: 16px;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: var(--color-ink);
+  font-size: var(--text-body);
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--color-surface);
+  cursor: pointer;
+  transition: background-color 150ms;
+
+  &:hover {
+    background: var(--color-ink-3);
+  }
+
+  @include sm {
+    min-height: 40px;
+    padding-inline: 14px;
+    border-radius: var(--radius-button-sm);
+    font-size: var(--text-small);
+  }
+}
+
+.ac-run__play {
+  width: 10px;
+  height: 10px;
+  margin-inline: 1.5px;
+  fill: var(--color-accent-from);
+  stroke: none;
+}
+
+.ac-run__spinner {
+  display: none;
+  stroke: var(--color-accent-from);
+  animation: ac-spin 1s linear infinite;
+}
+
+.ac-run--starting {
+  background: var(--color-busy);
+  cursor: progress;
+
+  &:hover {
+    background: var(--color-busy);
+  }
+
+  .ac-run__play {
+    display: none;
+  }
+
+  .ac-run__spinner {
+    display: block;
+  }
+}
+
+.ac-run--running {
+  background: var(--color-line);
+  color: var(--color-muted);
+  cursor: not-allowed;
+
+  &:hover {
+    background: var(--color-line);
+  }
+
+  .ac-run__play {
+    display: none;
+  }
+}
+
+@keyframes ac-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

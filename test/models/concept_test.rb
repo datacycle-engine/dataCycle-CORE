@@ -121,5 +121,31 @@ module DataCycleCore
 
       assert_equal('changed concept name', concept.internal_name)
     end
+
+    test 'save stores the description sanitized in every locale' do
+      concept = Concept.create!(name: SecureRandom.hex(10), concept_scheme: ConceptScheme.create!(name: SecureRandom.hex(8)))
+      I18n.with_locale(:de) { concept.description = '<p>Tal</p><img src="x" onerror="alert(1)">&lt;img src=x onerror=alert(2)&gt;' }
+      I18n.with_locale(:en) { concept.description = '<b>Valley</b><iframe src="https://example.com/track"></iframe>' }
+      concept.save!
+
+      assert_equal({ 'de' => '<p>Tal</p>&lt;img src=x onerror=alert(2)&gt;', 'en' => '<b>Valley</b>' }, concept.reload.description_i18n)
+    end
+
+    test 'save sanitizes a description stored before even when only the name changes' do
+      concept = Concept.create!(name: SecureRandom.hex(10), concept_scheme: ConceptScheme.create!(name: SecureRandom.hex(8)))
+      concept.update_column(:description_i18n, { 'de' => '<p>Tal</p><img src="x" onerror="alert(1)">' })
+      concept.update!(name: SecureRandom.hex(10))
+
+      assert_equal({ 'de' => '<p>Tal</p>' }, concept.reload.description_i18n)
+    end
+
+    test 'save leaves a blank description as it is' do
+      concept = Concept.create!(name: SecureRandom.hex(10), concept_scheme: ConceptScheme.create!(name: SecureRandom.hex(8)))
+      concept.update_column(:description_i18n, { 'de' => '', 'en' => '<b>Valley</b>' })
+      concept.update!(name: SecureRandom.hex(10))
+
+      assert_not concept.saved_change_to_description_i18n?
+      assert_equal({ 'de' => '', 'en' => '<b>Valley</b>' }, concept.reload.description_i18n)
+    end
   end
 end

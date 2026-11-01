@@ -15,8 +15,8 @@ module DataCycleCore
     # to translate the address into coordinates and writes them back.
     #
     # This class only resolves configuration and validates it; the actual behaviour
-    # (deciding whether to geocode, performing it, tagging) lives as instance methods on the
-    # content itself, mixed in via DataHash::AutoGeocode (see #data_hash_module). That keeps the
+    # (deciding whether to geocode, performing it, recording ownership) lives as instance methods on
+    # the content itself, mixed in via DataHash::AutoGeocode (see #data_hash_module). That keeps the
     # logic where the data is and avoids passing the content around as an argument.
     #
     # Which templates are auto-geocoded is decided per-template, like :creatable: / :geocode:: a
@@ -36,6 +36,9 @@ module DataCycleCore
       LONGITUDE_KEY = 'longitude'
       GEOCODING_TREE = 'Geocoding'
       GEOCODED_ALIAS = 'geocoded'
+      # the property holding GEOCODED_ALIAS on the contents whose coordinates this feature set, which
+      # every template that opts in carries (MasterData::Templates::Extensions::AutoGeocode)
+      OWNERSHIP_PROPERTY = 'auto_geocoding'
       # address sub-fields required for a meaningful geocoding request
       REQUIRED_ADDRESS_KEYS = ['street_address', 'postal_code', 'address_locality'].freeze
 
@@ -59,8 +62,8 @@ module DataCycleCore
           configuration(content)['target_key'] || geocode_feature&.target_key(content)
         end
 
-        # classification ids for the hard-coded Geocoding/geocoded ownership tag. Used by the
-        # content to apply, check and drop the tag.
+        # classification ids for the hard-coded Geocoding/geocoded concept, which marks coordinates
+        # this feature set in OWNERSHIP_PROPERTY
         def geocoded_classification_ids
           DataCycleCore::Concept.for_tree(GEOCODING_TREE).with_internal_name(GEOCODED_ALIAS).pluck(:id)
         end
@@ -101,32 +104,41 @@ module DataCycleCore
           DataCycleCore::Thing.where(template_name: allowed_template_names)
         end
 
-        # Backfills auto-geocoding over a set of contents: enqueues a job for each content that needs
-        # geocoding and counts the rest by reason, so content that deliberately keeps empty coordinates
-        # is reported rather than silently skipped. Shared by dc:geocode:auto_geocode and the one-time
-        # backfill data migration. A single content raising must not abort the batch - EXCEPT for
-        # database errors, see below.
+        # Backfills auto-geocoding over a set of contents: enqueues a job for each content without
+        # coordinates (:needed) and counts the rest by reason, so content that deliberately keeps empty
+        # coordinates is reported rather than silently skipped. Shared by dc:geocode:auto_geocode and
+        # the one-time backfill data migration. A single content raising must not abort the batch -
+        # EXCEPT for database errors, see below.
         #
         # @param contents [ActiveRecord::Relation] the contents to check
         # @param dry_run [Boolean] only count, enqueue nothing
+        # @param revalidate [Boolean] also re-geocode the contents this feature geocoded before
+        #   (:refreshable and :imprecise, see Thing#auto_geocode_needed?), to apply the current rules to
+        #   existing coordinates: coordinates the provider no longer finds, or which an address without
+        #   house number gave, are removed (Thing#auto_geocode!).
+        #   An editor who moves a pin takes it over (Thing#auto_geocoded_location_replaced?), but a
+        #   pin moved before that rule existed (#45442) still counts as this feature's, so a
+        #   re-validation re-derives it, or removes it when its address has no house number: on
+        #   contents created in the editor, re-validate knowingly.
         # @param logger [Logger] receives one line per failed content, defaults to Rails.logger so a
         #   swallowed error is never invisible (the data migration passes none)
         # @yield after every content, for progress reporting
-        # @return [Hash{Symbol => Integer}] counts per Thing#auto_geocode_status, plus :errors and
-        #   :enqueued (the subset of :needed that reached the queue, see below)
-        def backfill(contents, dry_run: false, logger: Rails.logger, &progress)
+        # @return [Hash{Symbol => Integer}] counts per Thing#auto_geocode_status, plus :errors,
+        #   :selected (the contents picked for geocoding) and :enqueued (those the queue took, see below)
+        def backfill(contents, dry_run: false, revalidate: false, logger: Rails.logger, &progress)
           stats = Hash.new(0)
 
           contents.find_each do |content|
             status = content.auto_geocode_status
+            selected = revalidate ? content.auto_geocode_needed?(status) : status == :needed
 
             # AutoGeocodeThingJob is a UniqueApplicationJob: an enqueue for a content that already has
-            # a duplicate waiting is aborted and answers false. Counting :needed as "enqueued" would
-            # report work that was never queued, so count what the queue actually took.
-            enqueued = DataCycleCore::AutoGeocodeThingJob.perform_later(content.id) if status == :needed && !dry_run
-            stats[:enqueued] += 1 if enqueued
+            # a duplicate waiting is aborted and answers false. Counting every selected content as
+            # "enqueued" would report work that was never queued, so count what the queue actually took.
+            stats[:enqueued] += 1 if selected && !dry_run && DataCycleCore::AutoGeocodeThingJob.perform_later(content.id)
 
             # counted last so a content that raised is only counted as an error, never twice
+            stats[:selected] += 1 if selected
             stats[status] += 1
           rescue ActiveRecord::ActiveRecordError
             # A failed statement leaves the surrounding transaction unusable (this also runs from a data
@@ -150,14 +162,15 @@ module DataCycleCore
         # @param dry_run [Boolean] phrases the enqueued count as hypothetical
         # @return [String]
         def backfill_summary(stats, dry_run: false)
-          # :enqueued is the subset of :needed that reached the queue, not a status of its own, so it
+          # :selected and :enqueued count contents of the statuses, not statuses of their own, so they
           # must not count towards the contents checked. A dry run enqueues nothing and cannot know
-          # which ones would be dropped as duplicates, so there :needed is all there is to report.
-          enqueued = dry_run ? stats[:needed] : stats[:enqueued]
-          duplicates = stats[:needed] - enqueued
+          # which ones would be dropped as duplicates, so there the selection is all there is to report.
+          enqueued = dry_run ? stats[:selected] : stats[:enqueued]
+          duplicates = stats[:selected] - enqueued
 
-          summary = "#{stats.except(:enqueued).values.sum} contents checked: #{enqueued} #{dry_run ? 'would be enqueued' : 'enqueued'}, " \
+          summary = "#{stats.except(:selected, :enqueued).values.sum} contents checked: #{enqueued} #{dry_run ? 'would be enqueued' : 'enqueued'}, " \
                     "#{stats[:has_coordinates]} already have coordinates, #{stats[:refreshable]} already auto-geocoded, " \
+                    "#{stats[:imprecise]} auto-geocoded from an imprecise address, " \
                     "#{stats[:no_address]} without address, #{stats[:insufficient_address]} with insufficient address, " \
                     "#{stats[:not_allowed]} not auto-geocodable, #{stats[:errors]} errors."
 

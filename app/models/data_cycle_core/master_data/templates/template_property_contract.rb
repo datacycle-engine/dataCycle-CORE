@@ -171,6 +171,13 @@ module DataCycleCore
           key.failure(:conflicting_deferral) if value.is_a?(::Hash) && value[:async] == true && value[:after_save] == true
         end
 
+        # [#51679] a property is either computed or defaulted: with both, the value a save stores
+        # depends on the order it fills them in, and dc:update_data:add_defaults writes the default
+        # over a computed value, as it wrote overlay_present's false over its computed true
+        rule(:default_value) do
+          key.failure(:computed_default) if key? && values[:compute].present?
+        end
+
         rule(:properties) do
           key.failure(:invalid_object) if key? && !(values[:type] == 'object' && ['value', 'translated_value'].include?(values[:storage_location]))
         end

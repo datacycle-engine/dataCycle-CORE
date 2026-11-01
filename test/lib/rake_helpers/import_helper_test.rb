@@ -22,6 +22,20 @@ module DataCycleCore
       assert_includes error.message, 'External system not found'
     end
 
+    # a schedule entry for a deactivated system has to fail in the scheduler run already, not as a
+    # job that fails later in the worker (#52097)
+    test 'external_system raises for a deactivated system' do
+      DataCycleCore::ExternalSystem.create!(
+        name: 'Deactivated Helper ES',
+        identifier: 'deactivated-helper-es',
+        deactivated: true,
+        config: { 'download_config' => { 'main' => { 'sorting' => 1 } }, 'import_config' => { 'main' => { 'sorting' => 1 } } }
+      )
+
+      error = assert_raises(DataCycleCore::Error::ExternalSystemDeactivatedError) { ImportHelper.external_system('deactivated-helper-es') }
+      assert_includes error.message, 'Deactivated Helper ES'
+    end
+
     test 'external_system raises when the import config is missing' do
       error = assert_raises(RuntimeError) { ImportHelper.external_system('local-system') }
       assert_includes error.message, 'No import config found'

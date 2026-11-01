@@ -91,6 +91,21 @@ module DataCycleCore
         end
       end
 
+      test 'an attribute of a template the cached names do not know yet is checked against the live ones' do
+        recorder = SortRecorder.new
+        DataCycleCore::Mcp::SortScope
+          .build({ sort: { attribute: 'contentSize' } }, template_names: NO_TEMPLATES, lookup_live_template_names: -> { ['Audio'] })
+          .apply(recorder)
+
+        assert_equal :sort_advanced_attribute_numeric, recorder.call.first
+      end
+
+      test 'a sort by a built-in key reads no live template names' do
+        sort_scope = DataCycleCore::Mcp::SortScope.build({ sort: { attribute: 'name' } }, template_names: NO_TEMPLATES, lookup_live_template_names: -> { flunk 'read the live template names' })
+
+        assert_equal({ attribute: 'name', direction: 'asc' }, sort_scope.to_h)
+      end
+
       private
 
       # Records the scope call instead of building a real Filter::Search: what is checked is WHICH
@@ -101,6 +116,11 @@ module DataCycleCore
 
         def sort_proximity_geographic(direction, value)
           @call = [:sort_proximity_geographic, direction, value]
+          self
+        end
+
+        def sort_advanced_attribute_numeric(direction, path)
+          @call = [:sort_advanced_attribute_numeric, direction, path]
           self
         end
       end

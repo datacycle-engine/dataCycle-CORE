@@ -16,6 +16,16 @@ module DataCycleCore
     def create_queue_row(job, key: job.concurrency_key, arguments: job.serialize)
       SolidQueue::Job.create!(queue_name: job.queue_name, class_name: job.class.name, arguments:, concurrency_key: key)
     end
+
+    # What a worker's claim leaves behind: the job is running, past reading what it works on.
+    # @param row [SolidQueue::Job] a ready row, as create_queue_row returns the first one for a key
+    # @return [SolidQueue::Job] the row, now claimed
+    def claim_queue_row(row)
+      SolidQueue::ReadyExecution.where(job_id: row.id).delete_all
+      SolidQueue::ClaimedExecution.create!(job_id: row.id, created_at: Time.current)
+
+      row
+    end
   end
 end
 

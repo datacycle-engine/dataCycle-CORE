@@ -42,11 +42,6 @@ module DataCycleCore
             .first || I18n.default_locale
         end
 
-        # Endpoint tools take the endpoint name in addition to the locale.
-        def tool_description_options
-          { locale:, endpoint_name: @stored_filter.name }
-        end
-
         # In ServerInstructions the endpoint name selects the result-space block and is named inside
         # it: "the contents of endpoint X" rather than "every content you are allowed to see".
         def instruction_options

@@ -41,6 +41,10 @@ module DataCycleCore
 
     private
 
+    def sign_up_params
+      DataCycleCore::Feature::UserRegistration.restrict_to_offered_user_groups(super)
+    end
+
     def bot_account_detected
       redirect_to new_user_registration_path
     end

@@ -105,6 +105,20 @@ module DataCycleCore
           end
         end
 
+        # A relative bound as the dashboard's in_schedule filter stores it, resolved against
+        # Time.zone.now by Filter::Common::Date#relative_to_absolute_date: {n: 7, unit: 'day', mode: 'p'}
+        # is "in 7 days", mode 'm' (the default) counts back.
+        RELATIVE_DATE = Dry::Schema.Params do
+          required(:n).filled(:integer, gteq?: 0)
+          optional(:unit).filled(:string, included_in?: DataCycleCore::Filter::Common::Date::RELATIVE_DATE_UNITS)
+          optional(:mode).filled(:string, included_in?: DataCycleCore::Filter::Common::Date::RELATIVE_DATE_MODES)
+        end
+
+        DATE_BOUNDS = Dry::Schema.Params do
+          optional(:min).filled { str? | hash(RELATIVE_DATE) }
+          optional(:max).filled { str? | hash(RELATIVE_DATE) }
+        end
+
         TIME_FILTER = Dry::Schema.Params do
           optional(:in).hash do
             optional(:min).filled(:string)
@@ -129,12 +143,20 @@ module DataCycleCore
           end
         end
 
+        # filter[attribute] entries for the schedule and timestamp attributes in
+        # ApiService::API_RELATIVE_DATE_ATTRIBUTES, which take relative bounds. Every other attribute
+        # stays on ATTRIBUTE_FILTER, the advanced attributes of type date and dct:deleted included - see
+        # ApiService#validate_api_wrapped_filters for the routing.
+        DATE_ATTRIBUTE_FILTER = Dry::Schema.Params do
+          optional(:in).hash(DATE_BOUNDS)
+          optional(:notIn).hash(DATE_BOUNDS)
+        end
+
         SCHEDULE_FILTER = Dry::Schema.Params do
-          optional(:in).hash do
-            optional(:min).filled(:string)
-            optional(:max).filled(:string)
+          optional(:in).hash(DATE_BOUNDS)
+          optional(:all).hash do
+            optional(:in).hash(DATE_BOUNDS)
           end
-          optional(:all).hash(TIME_FILTER)
         end
 
         IN_UUID_OR_NULL_ARRAY_FILTER = Dry::Schema.Params do
@@ -177,6 +199,18 @@ module DataCycleCore
           optional(:primary).filled(:bool)
         end
 
+        # similarTo: the semantic neighbourhood of a content or of a freetext term (#49844).
+        # Exactly one source is meaningful; `thing` wins when both are given, because it costs no
+        # provider request. `externalSystem` names the vector space (id, identifier or name); without
+        # it a term is embedded in the text space and a content compared in the space configured for
+        # it (EmbeddingSimilarity::SourceResolution#resolve_source). Maps onto Filter::Common::Embedding.
+        SIMILAR_TO_FILTER = Dry::Schema.Params do
+          optional(:thing).filled(:uuid?)
+          optional(:query).filled(:string)
+          optional(:externalSystem).filled(:string)
+          optional(:maxDistance).filled(:float)
+        end
+
         FULLTEXT_SEARCH_FILTER = Dry::Schema.Params do
           optional(:value).filled(:string)
           optional(:fields).filled(:api_fulltext_fields_string?)
@@ -210,6 +244,7 @@ module DataCycleCore
           optional(:externalSystem).hash(IN_ARRAY_FILTER)
           optional(:identifier).hash(IDENTIFIER_FILTER)
           optional(:duplicateCandidates).hash(DUPLICATE_CANDIDATE_FILTER)
+          optional(:similarTo).hash(SIMILAR_TO_FILTER)
           optional(:'dct:deleted').hash(ATTRIBUTE_FILTER)
           optional(:slug).hash(ATTRIBUTE_FILTER)
           optional(:'skos:broader').hash(IN_UUID_OR_NULL_ARRAY_FILTER)
@@ -221,7 +256,8 @@ module DataCycleCore
         # +FILTER+ which filters contents. Only the attribute, hierarchy (skos:*) and full-text filters
         # apply to concepts — the content filters (classifications, geo, creator, …) are intentionally
         # excluded so the contract rejects them per action. +dct:modified+/+dct:created+ are validated
-        # via the +attribute+ wrapper against +ATTRIBUTE_FILTER+ (see +ApiService#validate_api_filters+).
+        # via the +attribute+ wrapper against +DATE_ATTRIBUTE_FILTER+ (see
+        # +ApiService#validate_api_wrapped_filters+).
         CONCEPT_FILTER = Dry::Schema.Params do
           optional(:search).value { str? | hash(FULLTEXT_SEARCH_FILTER) }
           optional(:q).value { str? | hash(FULLTEXT_SEARCH_FILTER) }

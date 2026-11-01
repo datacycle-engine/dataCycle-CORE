@@ -33,6 +33,13 @@ module DataCycleCore
       assert_equal '<span>alert(1)</span><b></b>', to_html_string('<script>alert(1)</script>')
     end
 
+    test 'edit_crumb_label puts the pencil before the edit action and the item after it' do
+      html = edit_crumb_label('Item')
+
+      assert_includes html, 'class="fa fa-pencil"'
+      assert_includes html, "#{I18n.t('actions.edit', locale: active_ui_locale).capitalize}: </span><b>Item</b>"
+    end
+
     test 'object_from_definition returns nil for a blank definition or missing template_name' do
       assert_nil object_from_definition(nil)
       assert_nil object_from_definition({})

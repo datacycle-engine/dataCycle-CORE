@@ -51,6 +51,7 @@ module DataCycleCore
 
         (embedded_property_names - virtual_property_names).each do |name|
           load_embedded_objects(name, nil, opts[:destroy_locale]).each do |item|
+            item.inherit_webhook_receivers(self)
             item.destroy(opts, check_ancestors: true)
           end
         end
@@ -128,7 +129,7 @@ module DataCycleCore
         unless history?
           before_destroy_data_hash(
             DataCycleCore::Content::DataHashOptions.new(
-              **opts.slice(:current_user, :save_time)
+              **opts.slice(:current_user, :save_time, :invalidate_related_cache)
             )
           )
         end

@@ -12,6 +12,12 @@ module DataCycleCore
       def first_available_locale = locale
     end
 
+    # Thing.new insists on a template; the cache key only reads id/updated_at/cache_valid_since, so
+    # instantiate builds the row those three come from without touching the database.
+    def thing_double(id)
+      DataCycleCore::Thing.instantiate({ 'id' => id, 'updated_at' => nil, 'cache_valid_since' => nil })
+    end
+
     test 'attribute_key camelizes the key when no api name is configured' do
       assert_equal 'myAttributeName', attribute_key('my_attribute_name', {})
     end
@@ -164,6 +170,29 @@ module DataCycleCore
 
       assert_equal ['a', 'b'], ordered_api_properties(validation:).map(&:first)
       assert_nil ordered_api_properties(validation: nil)
+    end
+
+    # Pinned: every render addresses the entries it wrote before #50623, so neither digest may move or
+    # the live API and the DZT push start cold. @expand_language decides which of the two is being
+    # pinned - ApiBaseController sets it to false on every v4 request, while the export renders through
+    # LocalizationService.view_helpers, which leaves it nil.
+    test 'api_v4_cache_key keeps the key the live API addresses' do
+      thing = thing_double('05a95ba0-b4b1-4c33-9c9e-0f4e2c9f1a03')
+      @expand_language = false
+
+      assert_equal "data_cycle_core/thing/#{thing.id}_de__#{thing.updated_at&.iso8601(3)}__0913d3d37cc77bd080d355cf8724ab62",
+                   api_v4_cache_key(thing, ['de'], [['image']], [])
+      assert_equal "data_cycle_core/thing/#{thing.id}_de__#{thing.updated_at&.iso8601(3)}__87139143bad45a5dc6c82b32e87cd5b8",
+                   api_v4_cache_key(thing, ['de'], [['full', 'recursive']], [])
+    end
+
+    test 'api_v4_cache_key keeps the key the export addresses' do
+      thing = thing_double('05a95ba0-b4b1-4c33-9c9e-0f4e2c9f1a03')
+
+      assert_equal "data_cycle_core/thing/#{thing.id}_de__#{thing.updated_at&.iso8601(3)}__1c1b2d502a408a528eafd79009812451",
+                   api_v4_cache_key(thing, ['de'], [['image']], [])
+      assert_equal "data_cycle_core/thing/#{thing.id}_de__#{thing.updated_at&.iso8601(3)}__51344a6ca055c2fa2817b05aa70bc0f2",
+                   api_v4_cache_key(thing, ['de'], [['full', 'recursive']], [])
     end
   end
 end

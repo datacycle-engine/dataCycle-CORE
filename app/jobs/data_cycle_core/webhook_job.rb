@@ -4,16 +4,20 @@ module DataCycleCore
   class WebhookJob < UniqueApplicationJob
     queue_as :webhooks
     queue_with_priority 5
-    # Two enqueues are duplicates only when they would send the same content to the same place, so
-    # every argument that steers the request joins the key. :type and :path are what
-    # DataCycleCore::Export::PushObject#transformed_path builds the URL from, and :endpoint_method
-    # names the method called on the endpoint - a status poll and the push it follows up on share
-    # content, system and action, and differ in nothing else. A media archive update likewise enqueues
-    # /api/v1/photographers and /api/v1/licenses for one content, system and :update action: on a
-    # content/system/action key those two deliveries are indistinguishable.
-    CONCURRENCY_KEY_ARGUMENTS = [[:data_object, :id], [:external_system_id], [:action], [:endpoint_method], [:type], [:path]].freeze
+    # The key names where a delivery writes: one content in one external system, at the endpoint
+    # :endpoint_method, :type and :path select (DataCycleCore::Export::PushObject#transformed_path
+    # builds the URL from the last two). Deliveries to the same place run one at a time whatever their
+    # action - the create and the update a new content's save enqueues would otherwise reach the
+    # receiver together, and the media archive answers two concurrent POST /api/v1/media for one
+    # content with two media. A status poll and the push it follows up on still differ in
+    # :endpoint_method, and a media archive update's /api/v1/photographers and /api/v1/licenses in
+    # :type and :path. Which deliveries are duplicates is decided per action, see #live_duplicates.
+    CONCURRENCY_KEY_ARGUMENTS = [[:data_object, :id], [:external_system_id], [:endpoint_method], [:type], [:path]].freeze
 
-    limits_concurrency key: ->(*args) { CONCURRENCY_KEY_ARGUMENTS.filter_map { |keys| args.dig(0, *keys) }.join('/') }
+    # Held for a day rather than the engine's 10 minutes: a delivery takes its lock once it is ready,
+    # but nothing refreshes it before a worker runs it, so once a backlog outlasts the lock the dispatcher
+    # releases the next delivery of its key - a new content's update behind its create - to run beside it.
+    limits_concurrency key: ->(*args) { CONCURRENCY_KEY_ARGUMENTS.filter_map { |keys| args.dig(0, *keys) }.join('/') }, duration: 1.day
 
     ABORT_ON_NIL_ACTIONS = [:create, :update].freeze
 
@@ -88,6 +92,16 @@ module DataCycleCore
     end
 
     private
+
+    # Only a delivery of the same action stands in for this one - a waiting update does not carry
+    # a delete enqueued after it - so the live jobs the duplicate checks of
+    # DataCycleCore::JobExtensions::Persistence count are narrowed to this action.
+    # @return [ActiveRecord::Relation<SolidQueue::Job>]
+    def live_duplicates
+      serialized_action = ActiveJob::Arguments.serialize([arguments.dig(0, :action)]).first
+
+      super.where("solid_queue_jobs.arguments::jsonb #> '{arguments,0,action}' = ?::jsonb", serialized_action.to_json)
+    end
 
     # only skip sync cleanup on an explicit failure response (e.g. DZT returns
     # { 'job_status' => 'failed' }); keeps cleanup correct regardless of the

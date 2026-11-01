@@ -160,9 +160,9 @@ module DataCycleCore
           # static compute.parameters at template generation time so the dependency tracker
           # recomputes it on partial updates, and recompute_on_classification_change covers
           # classification overlays.
-          # default_value: false materializes the flag for contents that never touch an
-          # overlay attribute (compute is skipped when no dependency changed), so the
-          # "without overlay" filter matches them.
+          # It takes no default_value: the compute stores false wherever it runs, a create included,
+          # and where it does not, as in a locale added without an overlay value, the "without
+          # overlay" filter (Filter::Common::Overlay) reads the blank flag as false.
           def add_overlay_present_property!(properties, overlay_attribute_keys)
             return properties if overlay_attribute_keys.blank?
 
@@ -171,7 +171,6 @@ module DataCycleCore
               'type' => 'boolean',
               'storage_location' => 'translated_value',
               'advanced_search' => true,
-              'default_value' => false,
               'compute' => {
                 'module' => 'Overlay',
                 'method' => 'overlay_present',

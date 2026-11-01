@@ -530,6 +530,26 @@ module DataCycleCore
       assert_equal 0, image_f.external_system_syncs.where(sync_type: 'export').size
     end
 
+    test 'merge removes the duplicate syncs that repeat an import sync or the primary source of the original' do
+      local_system = DataCycleCore::ExternalSystem.find_by(identifier: 'local-system')
+      remote_system = DataCycleCore::ExternalSystem.find_by(identifier: 'remote-system')
+      other_system = DataCycleCore::ExternalSystem.find_by(identifier: 'remote-system-2')
+
+      image_original = create_content('Bild', { name: 'Merge Redundant Bild 1' })
+      image_original.update_columns(external_source_id: local_system.id, external_key: 'original')
+      image_duplicate = create_content('Bild', { name: 'Merge Redundant Bild 2' })
+      image_duplicate.update_columns(external_source_id: remote_system.id, external_key: 'duplicate')
+      # copied as duplicate syncs, the first repeats the import sync the merge adds for the duplicate's primary source, the second the original's primary source
+      image_duplicate.external_system_syncs.create!(external_system_id: remote_system.id, external_key: 'duplicate', sync_type: 'duplicate')
+      image_duplicate.external_system_syncs.create!(external_system_id: local_system.id, external_key: 'original', sync_type: 'export')
+      image_duplicate.external_system_syncs.create!(external_system_id: other_system.id, external_key: 'kept', sync_type: 'duplicate')
+
+      image_original.merge_with_duplicate(image_duplicate)
+      perform_enqueued_jobs
+
+      assert_equal [['duplicate', other_system.id, 'kept'], ['import', remote_system.id, 'duplicate']], image_original.external_system_syncs.order(:sync_type).pluck(:sync_type, :external_system_id, :external_key)
+    end
+
     test 'find duplicates for Örtlichkeit after creation' do
       content1 = DataCycleCore::DataHashService.create_internal_object('Örtlichkeit', { datahash: { name: 'Test Örtlichkeit 1' } }, nil)
       content2 = DataCycleCore::DataHashService.create_internal_object('Örtlichkeit', { datahash: { name: 'Test Örtlichkeit 1' } }, nil)

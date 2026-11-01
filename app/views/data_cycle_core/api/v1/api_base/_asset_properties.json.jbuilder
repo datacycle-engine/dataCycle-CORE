@@ -11,7 +11,10 @@ options = default_options.merge(defined?(options) ? options || {} : {})
 
   next if data.blank?
 
+  # asset by asset rather than json.array!(..., partial:, as:), see Api::V1::RoutingTest
   json.set! property.pluralize.camelize(:lower) do
-    json.array! Array(data), partial: 'asset', as: :asset
+    json.array! Array(data) do |asset|
+      json.partial! 'asset', asset:
+    end
   end
 end

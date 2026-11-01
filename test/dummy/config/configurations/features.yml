@@ -10,6 +10,11 @@
     :endpoint:
       :enabled: true
 
+# an installation switches it on with the ai_cockpit compose profile; on here so that its routes and
+# the mcp scope exist, which are fixed at boot
+:ai_cockpit:
+  :enabled: true
+
 :publication_schedule:
   :enabled: true
 
@@ -203,6 +208,8 @@
   :enabled: true
   :terms_condition_url: "https://datacycle.info/de/allgemeine-geschaeftsbedingungen/"
   :privacy_policy_url: "https://open.datacycle.cloud/de/datenschutzerklaerung/"
+  :offered_user_groups:
+    - TestUserGroup
 
 :user_group_permission:
   :enabled: false
@@ -215,18 +222,17 @@
       actions:
         - merge_duplicates
 
+:user_group_classification:
+  :enabled: false
+  attribute_keys:
+    :output_channels:
+      :tree_label: "Ausgabekanäle"
+
 :preview:
   :enabled: true
   :widgets:
     :list: https://datacycle.info/widgets/list
     :map: hhttps://datacycle.info/widgets/map
-
-:translate:
-  :enabled: true
-  :allowed: true
-  :external_source: "DeeplTranslate"
-  :endpoint: "DataCycleCore::Generic::DeeplTranslate::DummyEndpoint"
-  :attribute_keys: ["text"]
 
 :auto_translation:
   :enabled: true
@@ -290,6 +296,29 @@
   :allowed: true
   :dependencies:
     - embedding
+
+:image_finder_pixie:
+  :enabled: true
+  :allowed: true
+  :dependencies:
+    - embedding
+
+# [#47878] the language model's backend is datacycle-feature-ai_lector, likewise stood in for by
+# test/dummy/app/models/data_cycle_core/feature/ai_lector.rb
+:ai_lector:
+  :enabled: true
+
+:description_pixie:
+  :enabled: true
+  :allowed: true
+  :dependencies:
+    - ai_lector
+
+:stock_pixie:
+  :enabled: true
+  :allowed: true
+  :dependencies:
+    - ai_lector
 
 # the annotationPixie offers its focus point on the detail page, next to this editor's button and
 # through its endpoint, so the button only exists where the manual editor exists

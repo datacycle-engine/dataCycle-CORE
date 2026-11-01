@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
+require 'fastimage'
 require 'vips'
 require 'phash'
-require 'mini_exiftool_vendored'
 
 module DataCycleCore
   class Image < Asset
@@ -42,20 +42,10 @@ module DataCycleCore
 
     def resolution_validation(options)
       return unless file&.attached?
+      return if vector_graphic?
 
-      path_to_tempfile = if attachment_changes.present?
-                           if attachment_changes['file']&.attachable.is_a?(::Hash) && attachment_changes['file']&.attachable&.dig(:io).present?
-                             # import from local disc
-                             attachment_changes['file'].attachable[:io].path
-                           else
-                             attachment_changes['file'].attachable.tempfile.path
-                           end
-                         else
-                           file.service.path_for(file.key)
-                         end
-
-      image = Vips::Image.new_from_file(path_to_tempfile)
-      resolution = image.width * image.height
+      width, height = pixel_size
+      resolution = width * height
 
       if options.key?(:max) && resolution > options[:max].to_i
         errors.add(:file,
@@ -66,7 +56,7 @@ module DataCycleCore
         errors.add(:file,
                    :invalid,
                    path: 'uploader.validation.resolution.min',
-                   substitutions: { data: { method: 'number_with_delimiter', value: options[:minmax].to_i } })
+                   substitutions: { data: { method: 'number_with_delimiter', value: options[:min].to_i } })
       end
     rescue StandardError
       errors.add(:file, :invalid, path: 'uploader.validation.invalid_file')
@@ -74,72 +64,63 @@ module DataCycleCore
 
     def dimensions_validation(options)
       return if options.dig(:exclude, :format)&.include?(file.filename&.to_s&.split('.')&.last) || file&.attached? == false
+      return if vector_graphic?
 
-      path_to_tempfile = if attachment_changes.present?
-                           if attachment_changes['file']&.attachable.is_a?(::Hash) && attachment_changes['file']&.attachable&.dig(:io).present?
-                             # import from local disc
-                             attachment_changes['file'].attachable[:io].path
-                           else
-                             attachment_changes['file'].attachable.tempfile.path
-                           end
-                         else
-                           file.service.path_for(file.key)
-                         end
-      image = Vips::Image.new_from_file(path_to_tempfile)
+      width, height = pixel_size
 
       within_bounds = options.except(:exclude, :landscape, :portrait).presence&.any? do |_, v|
-        image.width <= v.dig(:max, :width).to_i ||
-          image.height <= v.dig(:max, :height).to_i ||
-          (v.dig(:min, :width).present? && image.width >= v.dig(:min, :width).to_i) ||
-          (v.dig(:min, :height).present? && image.height >= v.dig(:min, :height).to_i)
+        width <= v.dig(:max, :width).to_i ||
+          height <= v.dig(:max, :height).to_i ||
+          (v.dig(:min, :width).present? && width >= v.dig(:min, :width).to_i) ||
+          (v.dig(:min, :height).present? && height >= v.dig(:min, :height).to_i)
       end
       return if within_bounds
 
-      if image.width >= image.height
-        if image.width < options.dig(:landscape, :min, :width).to_i
+      if width >= height
+        if width < options.dig(:landscape, :min, :width).to_i
           errors.add :file,
                      :invalid,
                      path: 'uploader.validation.dimensions.landscape.min.width',
                      substitutions: { data: options.dig(:landscape, :min, :width).to_i }
         end
-        if image.height < options.dig(:landscape, :min, :height).to_i
+        if height < options.dig(:landscape, :min, :height).to_i
           errors.add :file,
                      :invalid,
                      path: 'uploader.validation.dimensions.landscape.min.height',
                      substitutions: { data: options.dig(:landscape, :min, :height).to_i }
         end
-        if options.dig(:landscape, :max, :width).present? && image.width > options.dig(:landscape, :max, :width).to_i
+        if options.dig(:landscape, :max, :width).present? && width > options.dig(:landscape, :max, :width).to_i
           errors.add :file,
                      :invalid,
                      path: 'uploader.validation.dimensions.landscape.max.width',
                      substitutions: { data: options.dig(:landscape, :max, :width).to_i }
         end
-        if options.dig(:landscape, :max, :height).present? && image.height > options.dig(:landscape, :max, :height).to_i
+        if options.dig(:landscape, :max, :height).present? && height > options.dig(:landscape, :max, :height).to_i
           errors.add :file,
                      :invalid,
                      path: 'uploader.validation.dimensions.landscape.max.height',
                      substitutions: { data: options.dig(:landscape, :max, :height).to_i }
         end
       else
-        if image.width < options.dig(:portrait, :min, :width).to_i
+        if width < options.dig(:portrait, :min, :width).to_i
           errors.add :file,
                      :invalid,
                      path: 'uploader.validation.dimensions.portrait.min.width',
                      substitutions: { data: options.dig(:portrait, :min, :width).to_i }
         end
-        if image.height < options.dig(:portrait, :min, :height).to_i
+        if height < options.dig(:portrait, :min, :height).to_i
           errors.add :file,
                      :invalid,
                      path: 'uploader.validation.dimensions.portrait.min.height',
                      substitutions: { data: options.dig(:portrait, :min, :height).to_i }
         end
-        if options.dig(:portrait, :max, :width).present? && image.width > options.dig(:portrait, :max, :width).to_i
+        if options.dig(:portrait, :max, :width).present? && width > options.dig(:portrait, :max, :width).to_i
           errors.add :file,
                      :invalid,
                      path: 'uploader.validation.dimensions.portrait.max.width',
                      substitutions: { data: options.dig(:portrait, :max, :width).to_i }
         end
-        if options.dig(:portrait, :max, :height).present? && image.height > options.dig(:portrait, :max, :height).to_i
+        if options.dig(:portrait, :max, :height).present? && height > options.dig(:portrait, :max, :height).to_i
           errors.add :file,
                      :invalid,
                      path: 'uploader.validation.dimensions.portrait.max.height',
@@ -177,7 +158,7 @@ module DataCycleCore
     end
 
     def thumb_preview(transformation = {})
-      return unless file&.attached?
+      return unless versionable?
 
       file.variant(resize_to_fit: [300, 300], colourspace: 'srgb', format: format_for_transformation(transformation['format'])).processed
     rescue StandardError => e
@@ -189,8 +170,17 @@ module DataCycleCore
       nil
     end
 
+    # Absolute URL of the web version (#web), which the web_url property of an image template stores
+    # (Utility::Compute::Image.web_url). The version is generated on the first call.
+    #
+    # @return [String, nil] nil without a file, for one ActiveStorage cannot vary (an svg), or where
+    #   generating the version fails
+    def web_url
+      DataCycleCore::ActiveStorageService.with_current_options { web&.url }
+    end
+
     def web(transformation = {})
-      return unless file&.attached?
+      return unless versionable?
 
       file.variant(resize_to_limit: [2048, 2048], format: format_for_transformation(transformation['format'])).processed
     rescue StandardError => e
@@ -203,7 +193,7 @@ module DataCycleCore
     end
 
     def default(transformation = {})
-      return unless file&.attached?
+      return unless versionable?
 
       file.variant(format: format_for_transformation(transformation['format'])).processed
     rescue StandardError => e
@@ -216,7 +206,7 @@ module DataCycleCore
     end
 
     def dynamic(transformation = {})
-      return unless file&.attached?
+      return unless versionable?
 
       if transformation['width'].present? || transformation['height'].present?
         file.variant(resize_to_fit: [transformation['width']&.to_i || nil, transformation['height']&.to_i || nil], format: format_for_transformation(transformation['format'])).processed
@@ -234,11 +224,34 @@ module DataCycleCore
 
     private
 
+    # ActiveStorage varies no svg (image/svg+xml is not among its variable_content_types), and the
+    # InvariableError of file.variant would be reported as a failed version on every upload.
+    def versionable?
+      file&.attached? && file.variable?
+    end
+
+    # An svg scales to any size without losing detail, so the resolution and dimensions bounds of
+    # uploader_validations say nothing about where it can be shown. asset_validator.js skips it as well.
+    def vector_graphic?
+      file.content_type == 'image/svg+xml'
+    end
+
     def format_for_transformation(format = nil)
       return MiniMime.lookup_by_extension(format)&.extension if format.present? && WEB_SAVE_MIME_TYPES.include?(MiniMime.lookup_by_extension(format)&.content_type)
       return MiniMime.lookup_by_content_type(content_type)&.extension if WEB_SAVE_MIME_TYPES.include?(MiniMime.lookup_by_content_type(content_type)&.content_type)
 
       MiniMime.lookup_by_content_type(DEFAULT_MIME_TYPE)&.extension
+    end
+
+    # Reads the size with FastImage from the file header, as libvips refuses a bmp (see #color_space).
+    # FastImage reports a JPEG or TIFF turned by its EXIF orientation as displayed, e.g. a photo stored
+    # as 4000x3000 with Orientation 6 as 3000x4000, as do the browser check in asset_validator.js and
+    # Utility::Compute::Image.width.
+    def pixel_size
+      attachable = attachment_changes['file']&.attachable
+      upload = attachable.is_a?(::Hash) ? attachable[:io] : attachable
+
+      FastImage.size(upload || file.service.path_for(file.key), raise_on_failure: true)
     end
 
     def metadata_from_blob
@@ -253,18 +266,25 @@ module DataCycleCore
 
       raise ActiveStorage::FileNotFoundError, 'Image path not found' if image_path.nil?
 
-      image = Vips::Image.new_from_file(image_path)
       exif_data = MiniExiftool.new(tempfile, { replace_invalid_chars: 'true' })
       exif_data = exif_data
         .to_hash
         .transform_values { |value| value.is_a?(String) ? value.delete("\u0000") : value }
-      exif_data['ImColorSpace'] = IM_COLORSPACE_MAPPINGS[image.try(:interpretation).to_s.strip]
+      exif_data['ImColorSpace'] = color_space(image_path)
 
       exif_data
     rescue StandardError
       {}
     ensure
       tempfile.try(:rewind)
+    end
+
+    # Since Rails 8.1.3.1, ActiveStorage blocks libvips's untrusted loaders, so libvips refuses a bmp or an
+    # svg. ExifTool still reads both, and such a file keeps its metadata without a color space.
+    def color_space(image_path)
+      IM_COLORSPACE_MAPPINGS[Vips::Image.new_from_file(image_path).interpretation.to_s.strip]
+    rescue Vips::Error
+      nil
     end
 
     def set_duplicate_hash

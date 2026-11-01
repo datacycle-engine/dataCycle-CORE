@@ -216,6 +216,16 @@ module DataCycleCore
       present?(value)
     end
 
+    # The embedded contents an id anywhere in a data hash names, by id: what a copy decides block by
+    # block whether to link (one flagged reusable, Feature::ReusableEmbedded) or to create anew --
+    # the page duplicate (Content::DataHashUtility#duplicate_data_hash) and the copy of a single
+    # block (EmbeddedObjectRenderer#embedded_copy_data).
+    #
+    # @return [Hash{String => DataCycleCore::Thing}]
+    def self.embedded_named_in(data_hash)
+      DataCycleCore::Thing.where(id: deep_ids(data_hash), content_type: 'embedded').index_by(&:id)
+    end
+
     def self.none_by_property_type(type)
       case type
       when *Content::Content::EMBEDDED_PROPERTY_TYPES, *Content::Content::LINKED_PROPERTY_TYPES
@@ -287,6 +297,14 @@ module DataCycleCore
 
     class << self
       private
+
+      def deep_ids(value)
+        case value
+        when ::Array then value.flat_map { |v| deep_ids(v) }
+        when ::Hash then value.flat_map { |k, v| k == 'id' ? Array.wrap(v) : deep_ids(v) }
+        else []
+        end
+      end
 
       def form_embedded_items?(value)
         value.is_a?(::Array) && value.all? { |item| item.is_a?(::Hash) && (item.key?('datahash') || item.key?('translations')) }

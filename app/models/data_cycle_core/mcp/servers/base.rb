@@ -4,8 +4,8 @@ module DataCycleCore
   module Mcp
     module Servers
       # The shared registry and factory scaffolding of the MCP servers. Subclasses declare only
-      # their TOOLS and their MOUNT and implement #server_name (plus #tool_description_options
-      # where needed); the version, the shared RESOURCES/RESOURCE_TEMPLATES/WRITE_TOOLS and the
+      # their TOOLS and their MOUNT and implement #server_name (plus #instruction_options where
+      # needed); the version, the shared RESOURCES/RESOURCE_TEMPLATES/WRITE_TOOLS and the
       # MCP::Server assembly live here so that global_server.rb and single_endpoint_server.rb do not
       # carry them twice.
       class Base
@@ -27,20 +27,17 @@ module DataCycleCore
         #
         # NOT here: `download` (it needs the id of a PERSISTED StoredFilter for the download URL,
         # which does not exist instance-wide) and the tools that deliberately reach beyond any one
-        # result space (concepts, endpoint discovery, schema, query history) -- those sit in the
-        # GlobalServer.
+        # result space (endpoint discovery, schema) -- those sit in the GlobalServer.
         SCOPED_TOOLS = [
           DataCycleCore::Mcp::Tools::SearchContents,
           DataCycleCore::Mcp::Tools::GetContent,
-          DataCycleCore::Mcp::Tools::Suggest,
-          DataCycleCore::Mcp::Tools::SuggestByTitle,
           DataCycleCore::Mcp::Tools::ListFacets,
           DataCycleCore::Mcp::Tools::FacetValues,
           DataCycleCore::Mcp::Tools::ResolveConcepts,
           DataCycleCore::Mcp::Tools::ListAttributes,
           DataCycleCore::Mcp::Tools::ResolvePlace,
           DataCycleCore::Mcp::Tools::ListTemplates,
-          DataCycleCore::Mcp::Tools::Statistics,
+          DataCycleCore::Mcp::Tools::ListDetails,
           DataCycleCore::Mcp::Tools::Timeseries,
           DataCycleCore::Mcp::Tools::ElevationProfile
         ].freeze
@@ -97,7 +94,7 @@ module DataCycleCore
             instructions:,
             # locale in addition to the finished description: it goes into the input_schema, whose
             # argument descriptions are localized as well (Tools::Base#argument_description).
-            tools: tool_classes.map { |t| t.to_mcp_tool(description: t.description(**tool_description_options), locale:) },
+            tools: tool_classes.map { |t| t.to_mcp_tool(description: t.description(locale:), locale:) },
             prompts: prompt_classes.map { |p| p.to_mcp_prompt(locale:) },
             resources: self.class::RESOURCES.map { |r| r.to_mcp_resource(description: r.description(locale:)) },
             resource_templates: self.class::RESOURCE_TEMPLATES.map { |r| r.to_mcp_resource_template(description: r.description(locale:)) },
@@ -105,7 +102,9 @@ module DataCycleCore
             # not enumerate them itself -- a second list inside the tool would be silently wrong
             # under write_enabled or at the next mount-specific tool (download, list_endpoints). Set
             # here and not in initialize, because only tool_classes accounts for the release.
-            server_context: @context.merge(tool_names: tool_classes.map(&:tool_name)),
+            # instructions likewise: describe_endpoint hands the very same text to clients that drop
+            # the initialize result (Open WebUI v0.11).
+            server_context: @context.merge(tool_names: tool_classes.map(&:tool_name), instructions:),
             configuration:
           )
         end
@@ -133,9 +132,9 @@ module DataCycleCore
 
         # Mount-wide text for initialize/discover (see Mcp::ServerInstructions). Here and not per
         # server, because the two differ only in the result-space block -- and that follows from
-        # instruction_options, exactly as it does for the tool descriptions.
+        # instruction_options.
         def instructions
-          DataCycleCore::Mcp::ServerInstructions.new(locale:, write_enabled: write_enabled?, **instruction_options).call
+          @instructions ||= DataCycleCore::Mcp::ServerInstructions.new(locale:, write_enabled: write_enabled?, **instruction_options).call
         end
 
         # @return [Hash] mount-specific values for the instructions. Empty = global mount; the
@@ -161,11 +160,6 @@ module DataCycleCore
         # @return [String] name of the MCP server (subclass-specific).
         def server_name
           raise NotImplementedError, "#{self.class} must implement #server_name"
-        end
-
-        # @return [Hash] keyword arguments for every tool's #description.
-        def tool_description_options
-          { locale: }
         end
       end
     end

@@ -6,6 +6,7 @@ module DataCycleCore
       # OpenAPI 3.1 paths for the v4 user-management endpoints (config/routes.rb →
       # namespace :users, Api::V4::UsersController). Requires the UserApi feature.
       #   GET|POST  /users                 (index — current user context)
+      #   GET|POST  /users/search          (search — the account holding an email)
       #   GET|POST  /users/{id}            (show)
       #   POST      /users/create          (create)
       #   PATCH|PUT /users/update          (update — the current user)
@@ -31,6 +32,7 @@ module DataCycleCore
             '/users/password' => password_item,
             '/users/resend_confirmation' => { 'post' => resend_confirmation },
             '/users/confirm' => confirm,
+            '/users/search' => search,
             '/users/{id}' => show
           }
         end
@@ -61,6 +63,29 @@ module DataCycleCore
             'get' => op.merge('operationId' => 'getUser'),
             'post' => op.merge('operationId' => 'postUser')
           }
+        end
+
+        # GET|POST /users/search — the account holding an email, among the users
+        # the caller may show. POST carries the address in the body.
+        def search
+          op = {
+            'summary' => t('paths.users.search_summary'),
+            'description' => t('paths.users.search_description'),
+            'tags' => TAGS,
+            'responses' => { '200' => Common.json_response(t('paths.users.search_response'), { 'type' => 'array', 'items' => user_object }) }.merge(Common.error_responses)
+          }
+          {
+            'get' => op.merge('operationId' => 'getUserSearch', 'parameters' => search_parameters),
+            'post' => op.merge('operationId' => 'postUserSearch', 'requestBody' => Common.json_request_body(search_request))
+          }
+        end
+
+        # GET /users/search query parameters (mirrored by the POST body).
+        def search_parameters
+          [
+            Components::Parameters.query_string('email', t('paths.users.field_email'), required: true, format: 'email'),
+            Common.parameter_ref('token')
+          ]
         end
 
         # POST /users/create — create a user (requires :create_user).
@@ -221,6 +246,16 @@ module DataCycleCore
               'resetPasswordToken' => { 'type' => 'string', 'description' => t('paths.users.field_reset_token') }
             },
             'required' => ['password', 'resetPasswordToken']
+          }
+        end
+
+        # POST /users/search body.
+        def search_request
+          {
+            'type' => 'object',
+            'title' => 'UserSearchRequest',
+            'properties' => { 'email' => { 'type' => 'string', 'format' => 'email', 'description' => t('paths.users.field_email') } },
+            'required' => ['email']
           }
         end
 

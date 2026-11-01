@@ -55,11 +55,12 @@ module DataCycleCore
         # Resolved by Content::Extensions::ClassifiableSchemes, so eligibility -- concept scheme
         # visibility, per-attribute edit rights, overlay attributes and the
         # universal_classifications fallback -- has exactly one implementation, shared with the
-        # content_classifier gem's own endpoints.
+        # content_classifier gem's own endpoints. The pixie reads its own visibility there, not the
+        # classificationPixie's.
         def eligible_properties(content, user)
           return [] if content.blank? || user.blank?
 
-          Array.wrap(content.allowed_properties_for_user(user))
+          Array.wrap(content.allowed_properties_for_user(user, pixie: feature_key))
         end
 
         # True when the scheme has an attribute of its own on this template, i.e. the regular

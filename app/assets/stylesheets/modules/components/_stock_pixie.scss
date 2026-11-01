@@ -1,0 +1,12 @@
+// The stockPixie's dialog (#47882): the drawn image fills the dialog's width, and while one is
+// drawn the empty preview keeps the dialog from jumping to the image's height a few seconds later.
+.stock-pixie-preview {
+  min-height: 12rem;
+  margin-bottom: 1rem;
+
+  img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+}

@@ -22,6 +22,7 @@ import {
 	SmartBreak,
 } from "../components/quill_smart_break";
 import domElementHelpers from "../helpers/dom_element_helpers";
+import { importPreviewText } from "../helpers/import_preview_helper";
 import quillHelpers from "./../helpers/quill_helpers";
 
 const icons = Quill.import("ui/icons");
@@ -255,6 +256,7 @@ class TextEditor {
 				() => {
 					this.editor.clipboard.dangerouslyPasteHTML(data.value);
 				},
+				importPreviewText(data.value),
 			);
 		} else {
 			this.editor.clipboard.dangerouslyPasteHTML(data.value);

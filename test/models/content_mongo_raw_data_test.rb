@@ -12,19 +12,24 @@ module DataCycleCore
       @collection_name = 'raw_data_things'
       @key = 'raw-1'
       @dump = { 'de' => { 'id' => @key, 'name' => 'Raw Item' } }
+      # distinct, so a timestamp read from the wrong field fails
+      @timestamps = { seen_at: Time.zone.local(2026, 3, 1), updated_at: Time.zone.local(2026, 2, 1), created_at: Time.zone.local(2026, 1, 1) }
 
-      seed_mongo(@external_source, @collection_name, @key, @dump)
+      seed_mongo(@external_source, @collection_name, @key, @dump, @timestamps)
     end
 
     after(:all) do
       DataCycleCore::MongoHelper.drop_mongo_db('mongo-raw-data-test-system')
     end
 
-    # seeds a document into the external system's MongoDB the same way an import would
-    def seed_mongo(external_source, collection_name, external_id, dump)
+    # seeds a document into the external system's MongoDB the same way an import would, but with
+    # the given timestamps instead of the time of the save
+    def seed_mongo(external_source, collection_name, external_id, dump, timestamps)
       external_source.query(collection_name) do |collection|
         item = collection.find_or_initialize_by(external_id:)
         item.dump = dump
+        item.assign_attributes(timestamps)
+        item.keep_seen_at = true
         item.save!
       end
     end
@@ -42,10 +47,10 @@ module DataCycleCore
       content
     end
 
-    test 'returns the dump hash of the referenced mongo document' do
+    test 'returns the timestamps and the dump hash of the referenced mongo document' do
       content = content_with_mongo_ref(name: 'Raw Data valid ref', collection_name: @collection_name, key: @key)
 
-      assert_equal(@dump, content.mongo_raw_data)
+      assert_equal(@timestamps.merge(dump: @dump), content.mongo_raw_data)
     end
 
     test 'returns nil when no document matches the mongo_key' do

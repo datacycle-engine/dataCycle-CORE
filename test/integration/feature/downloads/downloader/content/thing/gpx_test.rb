@@ -74,6 +74,22 @@ module DataCycleCore
                 assert_equal 1, xml.search('wpt').size
               end
 
+              test 'content without a template download release is rejected via downloads controller and APIv3' do
+                webpage = DataCycleCore::TestPreparations.create_content(template_name: 'Webpage', data_hash: { name: 'Webpage without download release' })
+
+                get "/downloads/things/#{webpage.id}", params: { serialize_format: 'gpx' }, headers: {
+                  referer: thing_path(webpage)
+                }
+
+                assert_equal(302, response.status)
+
+                get gpx_api_v3_thing_path(id: webpage), headers: {
+                  referer: thing_path(webpage)
+                }
+
+                assert_equal(302, response.status)
+              end
+
               test 'render gpx for tour' do
                 get download_thing_path(@tour), params: { serialize_format: 'gpx' }, headers: {
                   referer: thing_path(@tour)

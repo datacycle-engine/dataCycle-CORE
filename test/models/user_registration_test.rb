@@ -80,5 +80,17 @@ module DataCycleCore
         DataCycleCore::Feature::UserRegistration.users_outside_grace_period.size
       )
     end
+
+    test 'offered_user_groups are the groups the registration names, and none without names' do
+      DataCycleCore.features[:user_registration][:offered_user_groups] = ['TestUserGroup']
+      DataCycleCore::Feature::UserRegistration.reload
+
+      assert_equal ['TestUserGroup'], DataCycleCore::Feature::UserRegistration.offered_user_groups.pluck(:name)
+
+      DataCycleCore.features[:user_registration].delete(:offered_user_groups)
+      DataCycleCore::Feature::UserRegistration.reload
+
+      assert_empty DataCycleCore::Feature::UserRegistration.offered_user_groups
+    end
   end
 end

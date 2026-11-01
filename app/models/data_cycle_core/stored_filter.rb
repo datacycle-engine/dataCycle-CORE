@@ -19,8 +19,14 @@ module DataCycleCore
     include StoredFilterExtensions::SortParamTransformations
     include StoredFilterExtensions::FilterParamsTransformations
     include StoredFilterExtensions::FilterParamsHashParser
+    include StoredFilterExtensions::SimilaritySources
+    include StoredFilterExtensions::ApiLinkedFilter
+    include StoredFilterExtensions::References
 
     attribute :parameters, :'stored_filter/parameters'
+
+    # #50673: last opened first; updated_at only moves on edits (see FilterConcern#apply_filter)
+    scope :recently_seen, -> { order(seen_at: :desc) }
 
     attr_accessor :query, :include_embedded
     # Resolved user filters (see FilterParamsHashParser#apply_user_filter), applied live on top of the
@@ -43,25 +49,6 @@ module DataCycleCore
 
     API_V4_TYPE = 'dc:DynamicCollection'
     KEYS_FOR_TYPE_EQUALITY = ['t', 'c', 'n', 'q'].freeze
-    # Filter parameter types whose value (`v`) references other stored filters by id. Following these
-    # references back to the filter itself (directly or transitively) makes it resolve to itself, which
-    # cannot be executed (infinite recursion), so such filters are rejected (see #self_referential?).
-    SELF_REFERENCE_FILTER_TYPES = [
-      'related_to', 'not_related_to',
-      'relation_filter', 'not_relation_filter', 'relation_filter_inv', 'not_relation_filter_inv',
-      'filter_ids', 'not_filter_ids',
-      'union_filter_ids', 'not_union_filter_ids'
-    ].freeze
-    # Filter parameter types related to classifications (used by .used_by_classification to find the
-    # stored filters affected by a classification). Derived from Filter::Common::Classification's public
-    # methods instead of duplicated by hand, so a newly added classification filter type is picked up
-    # automatically instead of silently missing from the classification-usage check.
-    CLASSIFICATION_FILTER_TYPES = DataCycleCore::Filter::Common::Classification.instance_methods(false).map(&:to_s).sort.freeze
-
-    # Only validate when the parameters actually changed: a self-reference can only live in
-    # `parameters`, so re-scanning on unrelated updates (e.g. a name change) would needlessly cost
-    # performance on every stored-filter save.
-    validate :must_not_reference_itself, if: :parameters_changed?
 
     after_destroy :drop_sql_representation!
     after_save :sync_sql_representation!, if: :sql_representation_update_needed?
@@ -152,17 +139,25 @@ module DataCycleCore
 
     # Compare two filter parameter hashes for full equality.
     #
-    # Takes into account values and composite `union` filters.
+    # Takes into account values, the query method each runs - with `m` 'e', `content_ids` runs
+    # `not_content_ids` - and composite `union` filters, branch by branch.
     def filter_equal?(filter1, filter2, consider_context: true)
       keys = KEYS_FOR_TYPE_EQUALITY
       keys -= ['c'] unless consider_context
       keys += ['v']
 
+      return false unless DataCycleCore::Type::StoredFilter::Parameters.query_method(filter1) == DataCycleCore::Type::StoredFilter::Parameters.query_method(filter2)
+
       if filter1['t'] == 'union'
         keys -= ['v']
-        return false unless filter1['v']&.size == filter2['v']&.size &&
-                            filter1['v'].each_with_index.all? do |f1, index|
-                              filter_equal?(f1, filter2['v'][index], consider_context: consider_context)
+        # another type's v holds values, not branches to compare a union's with
+        return false unless filter2['t'] == 'union'
+
+        # a branch is a filter or a list of filters, and applies as that list either way
+        branches1, branches2 = [filter1, filter2].map { |f| DataCycleCore::Type::StoredFilter::Parameters.union_branches(f['v']).map { |b| Array.wrap(b) } }
+        return false unless branches1.size == branches2.size &&
+                            branches1.zip(branches2).all? do |b1, b2|
+                              b1.size == b2.size && b1.zip(b2).all? { |f1, f2| filter_equal?(f1, f2, consider_context:) }
                             end
       end
 
@@ -273,6 +268,17 @@ module DataCycleCore
       "stored_filter_#{id.to_s.tr('-', '_')}"
     end
 
+    # Filter types a request may not name: the object browser and the map editor drop them
+    # (ApplicationController#sanitize_request_filters), and the dashboard takes a similar_to filter
+    # only for a source it checked (StoredFilterExtensions::SimilaritySources).
+    SERVER_ONLY_FILTER_TYPES = ['similar_to'].freeze
+
+    # @param filter [Hash] a request-supplied filter parameter
+    # @return [Boolean] whether a request may hand it in
+    def self.request_filter?(filter)
+      SERVER_ONLY_FILTER_TYPES.exclude?(filter['t'].to_s)
+    end
+
     # Whether a submitted filter would narrow nothing, and is therefore dropped before it reaches the
     # query or the chips. Usually that means an empty value.
     #
@@ -285,125 +291,21 @@ module DataCycleCore
     # exactly what the external_system filter with type 'export' already answers. Which values count
     # as a selection is the query's own rule, so this asks it rather than inspecting `v` a second
     # time here - see Filter::Common::External.export_status_values.
+    #
+    # similar_to narrows only with a content or a term as its source, the sources a request may give:
+    # the rows "Ähnlich zu" and "Bilder zu" always carry their space and bounds, so their value is
+    # never empty, and cleared they name none - see
+    # StoredFilterExtensions::SimilaritySources.names_similarity_source?.
+    #
+    # A union narrows only through its branches, so its value counts by them - see
+    # Type::StoredFilter::Parameters.union_branches.
     def self.narrows_nothing?(filter)
       value = filter['v']
       return DataCycleCore::Filter::Common::External.export_status_values(value).blank? if filter['t'] == 'export_status'
+      return !names_similarity_source?(value) if filter['t'] == DataCycleCore::StoredFilterExtensions::SimilaritySources::FILTER_TYPE
 
+      value = DataCycleCore::Type::StoredFilter::Parameters.union_branches(value) if filter['t'] == 'union'
       DataCycleCore::DataHashService.blank?(value)
-    end
-
-    # The stored-filter ids referenced by the given `parameters` array via relation/filter_ids types.
-    # `v` holds id string(s) for these types; non-string entries (e.g. nested hashes) are ignored.
-    def self.referenced_stored_filter_ids(parameters)
-      Array.wrap(parameters).flat_map { |filter|
-        next [] unless filter.is_a?(::Hash) && filter['t'].in?(SELF_REFERENCE_FILTER_TYPES)
-
-        Array.wrap(filter['v']).grep(String)
-      }.uniq
-    end
-
-    # Every named stored filter that uses the given concept id or concept_scheme
-    # id as a filter criterion - directly, or indirectly through another stored filter that includes
-    # it (see SELF_REFERENCE_FILTER_TYPES).
-    #
-    # The whole affected subtree is included: for a concept, its descendants (a subtree
-    # filter on a parent also matches content in its children, and deleting a classification deletes
-    # its descendants too); for a concept_scheme, every alias in that tree (deleting the
-    # tree deletes them all). So a saved search referencing any of those is reported as well.
-    #
-    # Returns a Hash of StoredFilter => direct (Boolean): true if the filter references one of the ids
-    # itself, false if it only does so through a nested filter.
-    #
-    # Perf (#43524): matching cannot be done with one `ILIKE ANY (ARRAY[<id + descendants>])` per id -
-    # a classification can have thousands of descendants and EXPLAIN ANALYZE showed Postgres abandons
-    # the trigram index once the pattern list gets that large, falling back to a sequential scan (18s+).
-    # CLASSIFICATION_FILTER_TYPES and SELF_REFERENCE_FILTER_TYPES are small, fixed sets of type names,
-    # so instead the candidate filters (those using a classification / a nested-filter reference) are
-    # each fetched once via those few, index-friendly patterns and matched/traversed in memory.
-    def self.used_by_classification(id)
-      return {} if id.blank?
-
-      # Array#intersect? requires an Array argument - classification_usage_target_ids returns a Set.
-      target_ids = classification_usage_target_ids(id).to_a
-
-      classification_patterns = CLASSIFICATION_FILTER_TYPES.map { |type| %(%"t": "#{type}"%) }
-      direct_ids = where('parameters::TEXT ILIKE ANY (ARRAY[?])', classification_patterns)
-        .pluck(:id, :parameters)
-        .filter_map { |filter_id, parameters| filter_id if Array.wrap(parameters).any? { |f| f.is_a?(::Hash) && Array.wrap(f['v']).intersect?(target_ids) } }
-
-      connector_patterns = SELF_REFERENCE_FILTER_TYPES.map { |type| %(%"t": "#{type}"%) }
-      reference_graph = where('parameters::TEXT ILIKE ANY (ARRAY[?])', connector_patterns)
-        .pluck(:id, :parameters)
-        .to_h { |filter_id, parameters| [filter_id, referenced_stored_filter_ids(parameters)] }
-
-      found_ids = direct_ids.to_set
-      frontier = direct_ids
-
-      until frontier.empty?
-        next_level = reference_graph.filter_map { |filter_id, referenced_ids| filter_id if found_ids.exclude?(filter_id) && referenced_ids.intersect?(frontier) }
-        break if next_level.empty?
-
-        found_ids.merge(next_level)
-        frontier = next_level
-      end
-
-      return {} if found_ids.empty?
-
-      direct_set = direct_ids.to_set
-      where(id: found_ids.to_a).named.index_with { |filter| direct_set.include?(filter.id) }
-    end
-
-    # The concept or concept_scheme behind a .used_by_classification id, or
-    # nil if it no longer exists. Shared by classification_usage_target_ids below and the
-    # classification-usage chip on the saved-searches page (see StoredFiltersController#saved_searches).
-    def self.classification_usage_record(id)
-      DataCycleCore::Concept.where(id:).first || DataCycleCore::ConceptScheme.where(id:).first
-    end
-
-    # The set of ids whose usage counts as "using" the given classification: the id itself plus the
-    # whole subtree it owns. For a concept that is its descendant alias ids; for a
-    # concept_scheme it is every alias id in that tree. An unknown id resolves to itself.
-    def self.classification_usage_target_ids(id)
-      case (record = classification_usage_record(id))
-      when DataCycleCore::Concept
-        [id] + record.descendants.ids
-      when DataCycleCore::ConceptScheme
-        [id] + record.concepts.ids
-      else
-        [id]
-      end.to_set
-    end
-
-    # Whether this filter references itself, directly or transitively: following its relation/filter_ids
-    # references (and theirs, and so on) leads back to this filter. Such a filter resolves to itself and
-    # cannot be executed (infinite recursion).
-    #
-    # Returns false for an unsaved record (no id yet - the database assigns the uuid on insert), so a
-    # fresh create cannot be flagged. This is harmless: a filter can only reference an id that already
-    # exists, so the condition is reached by *updating* a filter to point at its own id (or into a
-    # cycle), never by a plain create.
-    #
-    # Traversal is a breadth-first walk over the reference graph that issues only one query per level
-    # (all referenced filters of the current frontier are loaded at once), and a visited set bounds it
-    # so unrelated cycles cannot loop forever. The validation is additionally gated on
-    # `parameters_changed?`, so unrelated saves (e.g. a name change) skip it entirely.
-    def self_referential?
-      return false if id.blank? || parameters.blank?
-
-      visited = Set.new
-      frontier = self.class.referenced_stored_filter_ids(parameters)
-
-      until frontier.empty?
-        return true if frontier.include?(id)
-
-        visited.merge(frontier)
-        # one query per level: load every referenced filter of the current frontier together.
-        next_parameters = self.class.where(id: frontier).pluck(:parameters)
-        frontier = next_parameters.flat_map { |params| self.class.referenced_stored_filter_ids(params) }
-          .uniq - visited.to_a
-      end
-
-      false
     end
 
     # Drop the persisted SQL representation for this stored filter, if it exists.
@@ -424,7 +326,9 @@ module DataCycleCore
       cached_before = cached_result
       # `except(:order)` strips the default ORDER BY: the representation is consumed as a
       # membership set, so any ordering is pure overhead (a wasted sort on every resolve).
-      filter_sql = cached(false).apply(skip_ordering: true).except(:order).select(:id).to_sql
+      filter_sql = DataCycleCore::Filter::Common::ConceptArea.without_polygon_bounds do
+        cached(false).apply(skip_ordering: true).except(:order).select(:id).to_sql
+      end
       self.cached_result = cached_before
 
       # Use a randomized dollar-quote tag guaranteed not to occur in the body, so a filter
@@ -445,10 +349,6 @@ module DataCycleCore
     end
 
     private
-
-    def must_not_reference_itself
-      errors.add(:parameters, :self_referential) if self_referential?
-    end
 
     def sql_representation_update_needed?
       saved_change_to_id? ||

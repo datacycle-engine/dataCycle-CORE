@@ -2,7 +2,7 @@
 
 module DataCycleCore
   module Mcp
-    # Which attributes of a template are writable from outside -- the single source of this
+    # Which attributes of a content a user may write from outside -- the single source of this
     # whitelist, shared by Mcp::ContentWriter (which slices against it) and
     # Tools::ListWritableAttributes (which ships it). Without this discovery, writing over MCP was
     # practically unusable: get_schema and list_attributes return the API NAMES of the v4 API
@@ -11,10 +11,12 @@ module DataCycleCore
     # here therefore carries BOTH names, and #suggestions_for translates a rejected API name back
     # into the writable key.
     class WritableAttributes
+      # user: whose editor rights narrow the whitelist (see #names).
       # locale: only for the labels of the discovery list (#to_a). The whitelist itself (#names) and
       # the name correction are language-independent, so the writer passes none.
-      def initialize(content, locale: I18n.locale)
+      def initialize(content, user:, locale: I18n.locale)
         @content = content
+        @user = user
         @locale = locale
       end
 
@@ -23,8 +25,13 @@ module DataCycleCore
       # excluded: an id set by the LLM would turn a create into an overwrite of arbitrary records,
       # and an external_key assigns the record to an import source that overwrites it on its next
       # run.
+      #
+      # Of those, only what the user's editor would let them write on this content: unlike the
+      # importer, the tools write as the calling user, so an imported field of an imported content,
+      # a read-only attribute or a classification tree they may not edit stays out (Redmine #52726).
       def names
-        @names ||= @content.importable_property_names - DataCycleCore::Content::Content::IMPORTABLE_INTERNAL_PROPERTY_NAMES
+        @names ||= (@content.importable_property_names - DataCycleCore::Content::Content::IMPORTABLE_INTERNAL_PROPERTY_NAMES)
+          .select { |name| DataCycleCore::Feature::Base.attribute_editable?(@content, name, @user) }
       end
 
       # Discovery list for list_writable_attributes.
@@ -33,9 +40,11 @@ module DataCycleCore
       end
 
       # Translates passed, non-writable keys back where they are recognisable as the API name of a
-      # writable attribute: { 'odta:length' => 'length' }.
+      # writable attribute: { 'odta:length' => 'length' }. Only of a writable one: on an imported
+      # Artikel `url` is refused, so suggesting it for `sameAs` would send the client into the same
+      # rejection again.
       def suggestions_for(rejected_names)
-        reverse = api_names.invert
+        reverse = api_names.slice(*names).invert
 
         Array.wrap(rejected_names).filter_map { |name|
           suggestion = reverse[name.to_s] || reverse[name.to_s.downcase]

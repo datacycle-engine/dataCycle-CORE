@@ -30,6 +30,9 @@ Rails.application.configure do
 
   config.i18n.fallbacks = false
 
+  # db/structure.sql is a stub: the test databases are built by running every migration.
+  config.active_record.dump_schema_after_migration = false
+
   # Configure public file server for tests with Cache-Control for performance.
   config.public_file_server.enabled = true
   config.public_file_server.headers = {

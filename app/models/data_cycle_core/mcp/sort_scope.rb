@@ -41,7 +41,7 @@ module DataCycleCore
         #
         # Its own locale namespace (mcp.sort.*) rather than mcp.tools.search_contents.arguments.*:
         # the semantics belong to this class, and it should not reach into the namespace of a tool
-        # that merely includes it -- as with the shared mcp.scope.global.
+        # that merely includes it.
         def parameter_schema(locale: I18n.default_locale)
           {
             type: 'object',
@@ -56,10 +56,10 @@ module DataCycleCore
         end
 
         # nil when no sort was passed -- the caller then stays on sort_default.
-        def build(arguments, template_names:)
+        def build(arguments, template_names:, lookup_live_template_names: nil)
           return if arguments[:sort].blank?
 
-          new(arguments[:sort], template_names:, near: arguments[:near])
+          new(arguments[:sort], template_names:, lookup_live_template_names:, near: arguments[:near])
         end
 
         private
@@ -69,11 +69,15 @@ module DataCycleCore
         end
       end
 
-      def initialize(sort, template_names:, near: nil)
+      # @param template_names [Array<String>] the templates of the result space, possibly cached
+      # @param lookup_live_template_names [#call, nil] returns them as they are now; called only for
+      #   an attribute the cached ones do not know
+      def initialize(sort, template_names:, lookup_live_template_names: nil, near: nil)
         sort = sort.to_h.deep_symbolize_keys
         @attribute = sort[:attribute].to_s
         @requested_direction = sort[:direction].presence&.to_s&.downcase
         @template_names = template_names
+        @lookup_live_template_names = lookup_live_template_names
         # near is normalised just like sort above, and for the same reason: with string keys
         # #geo_value would otherwise return [nil, nil], and
         # Filter::Sortable::Proximity#sort_proximity_geographic discards invalid coordinates
@@ -137,15 +141,30 @@ module DataCycleCore
         @attribute_path ||= advanced_attribute_key_by_path(@attribute)
       end
 
+      # A miss is checked against the live template names before it is reported: the cached ones
+      # (Tools::Base#scope_template_names) do not know a template that entered the result space since
+      # they were measured, and a sort by its attribute would be rejected as not sortable.
       def sortable_attribute
         return @sortable_attribute if defined?(@sortable_attribute)
 
-        @sortable_attribute = DataCycleCore::Mcp::AttributeFilter.new
-          .available(@template_names)
-          .find { |a| a[:attribute].to_s == @attribute && a[:type].to_s.in?(SORTABLE_TYPES) }
+        @sortable_attribute = sortable_in(@template_names) || sortable_in(live_template_names)
+      end
+
+      def sortable_in(template_names)
+        sortable_attributes(template_names).find { |a| a[:attribute].to_s == @attribute }
+      end
+
+      def sortable_attributes(template_names)
+        DataCycleCore::Mcp::AttributeFilter.new.available(template_names).select { |a| a[:type].to_s.in?(SORTABLE_TYPES) }
+      end
+
+      def live_template_names
+        @live_template_names ||= @lookup_live_template_names&.call || @template_names
       end
 
       def unit
+        return if BUILT_INS.key?(@attribute)
+
         sortable_attribute&.dig(:unit)
       end
 
@@ -163,10 +182,7 @@ module DataCycleCore
       # The complete list on failure: without it a client keeps trying variants of the same key or
       # falls back to query.
       def sortable_keys
-        BUILT_INS.keys + DataCycleCore::Mcp::AttributeFilter.new
-          .available(@template_names)
-          .select { |a| a[:type].to_s.in?(SORTABLE_TYPES) }
-          .pluck(:attribute)
+        BUILT_INS.keys + sortable_attributes(live_template_names).pluck(:attribute)
       end
     end
   end

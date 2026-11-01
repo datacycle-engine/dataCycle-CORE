@@ -136,6 +136,9 @@
   # :archive_name: Archiv
   # # stage a content is moved (back) to when it becomes active again, defaults to "Aktuell"
   # :active_name: Aktuelle Inhalte
+  # # dc:life_cycle:sync archives the venues linked this way along with their contents; unset leaves venues alone
+  # :sync:
+  #   :venue_relation: content_location
 
 :reusable_embedded:
   :enabled: false
@@ -228,6 +231,8 @@
   #  :related_to: true
   :duplicate_candidate_filter:
     :depends_on: DataCycleCore::Feature::DuplicateCandidate
+  :similar_to:
+    :depends_on: DataCycleCore::Feature::ImageFinderPixie
   :external_source: false
   :external_system: true
   :export_status: true
@@ -439,6 +444,7 @@
   # :terms_condition_url:
   # :privacy_policy_url:
   # :default_role: external_user
+  # :offered_user_groups: [] # names of the user groups a sign-up may join
 
 :preview:
   :enabled: false
@@ -722,6 +728,65 @@
   #     - de
   #     - en
 
+# [#47878] descriptionPixie: a wand on a text attribute writes its text from the content's stored
+# data, through the language model of :ai_lector: (plugin gem datacycle-feature-ai_lector).
+# :external_source: names the system the model is asked through, the ai_lector feature's own
+# unless given. An attribute opts in on its template with :allowed: true (see
+# Feature::DescriptionPixie), and a user gets its wand with the aiLector's :ai_lector right on the
+# attribute (a role's permissions). :purpose:, :length:, :tone: and :requirements: are read from
+# here, :types: (once per kind of text), the template and the attribute
+# (Feature::DescriptionPixie#instructions). The source data are named as
+# :fields:/:include:/:classification_trees: in the v4 API's syntax, here, on the template or on the
+# attribute -- the whole document without them, an :include: adding to the one here.
+#
+# A description block (an embedded AdditionalInformation) is configured on two templates. The
+# content it is part of sets :blocks: true and the data the block is written from, on the template
+# or on the attribute embedding the blocks; with dc:additionalInformation included, those data hold
+# the blocks' texts. The block's template opts the block's text in with :allowed: true and holds
+# what that text should be like and :external_source:.
+:description_pixie:
+  :enabled: false
+  :allowed: false
+  :dependencies:
+    - ai_lector
+  # :external_source: OpenRouter Text
+  # :types:
+  #   description:
+  #     :length: ein bis drei Sätze
+  #   text:
+  #     :length: höchstens fünf Absätze
+
+# [#47882] stockPixie: a wand on a linked image attribute draws a stock image from the content's
+# stored data, through the image model of :ai_lector: (plugin gem datacycle-feature-ai_lector), until
+# the editor accepts one as an image content of its own (Feature::StockPixie). :external_source: is
+# required and names the image model's system (path images, see the gem's README): the ai_lector
+# feature's own is a language model, and without one there is no wand. Opt-in, right and source data
+# as for the descriptionPixie, plus the right to create the image template in the object browser;
+# :defaults: is data the image is created with.
+:stock_pixie:
+  :enabled: false
+  :allowed: false
+  :dependencies:
+    - ai_lector
+  # :external_source: OpenRouter Image
+  # :aspect_ratio: "16:9" # quoted, as YAML reads 16:9 as a number
+  # :style: fotorealistisch, natürliches Licht
+  # :defaults:
+  #   license_classification:
+  #     - <id of a licence concept>
+
+# [#47880] imageFinderPixie: "Ähnliche Bilder" under an image's detail view and the dashboard filters
+# "Ähnlich zu" (an image) and "Bilder zu" (a search term), all read from the image space of
+# :embedding: (plugin gem datacycle-feature-embedding). Their bounds are the image space's own, on its
+# external system (default_options duplicate_max_distance / similar_max_distance /
+# query_max_distance).
+:image_finder_pixie:
+  :enabled: false
+  :allowed: false
+  :dependencies:
+    - embedding
+  :similar_count: 5
+
 :ts_query_fulltext_search:
   :enabled: false
   :sorting:
@@ -767,16 +832,114 @@
       :icon: line-chart
       # grafana_dashboards also gates Grafana's OAuth grant in doorkeeper.rb, keep link and SSO on one permission
       :permission: grafana_dashboards
+    # Open WebUI and n8n have no links here: the sidebar leads to the AI cockpit's start page instead
+    # (ai_cockpit below), which links both
     # :grist:
     #   :url: https://grist.example.com/
     #   :icon: table
+
+# Open WebUI and n8n, which datacycle-docker starts together under the compose profile of the same
+# name (Feature::AiCockpit). Read at boot: a change needs a restart.
+:ai_cockpit:
+  :enabled: <%= ENV.fetch('COMPOSE_PROFILES', '').split(',').map(&:strip).include?('ai_cockpit') %>
+  :n8n:
+    :path: /n8n/
+    :internal_url: http://n8n:5678
+    # the start page shows the workflows that carry this tag in n8n (AiCockpitWorkflows)
+    :tag: aicockpit
+  :openwebui:
+    # Open WebUI cannot be deployed below a sub path, so it runs on a host of its own and the address
+    # is absolute
+    :url: <%= "#{ENV.fetch('APP_PROTOCOL', 'http')}://#{ENV['OPENWEBUI_HOST']}" if ENV['OPENWEBUI_HOST'].present? %>
+    # where dataCycle reads the user's chats for the start page (DataCycleCore::OpenWebuiService)
+    :internal_url: http://openwebui:8080
+  # the start page at /ai_cockpit (AiCockpitController); a label or prompt is one text, or one per locale
+  # (:de:, :en:)
+  :start_page:
+    # the models with tools datacycle-docker ships in Open WebUI (openwebui/bootstrap.sh), offered beside
+    # Open WebUI's default (ai_cockpit/_composer.html.erb)
+    :models:
+      - :id: datacycle-fast
+        :label: dataCycle Fast
+        :short_label: Fast
+      - :id: datacycle-medium
+        :label: dataCycle Medium
+        :short_label: Medium
+      - :id: datacycle-high
+        :label: dataCycle High
+        :short_label: High
+      - :id: datacycle-eu
+        :label: dataCycle EU
+        :short_label: EU
+      - :id: datacycle-auto
+        :label: dataCycle Auto
+        :short_label: Auto
+      - :id: datacycle-free
+        :label: dataCycle Free
+        :short_label: Free
+    # the tool servers datacycle-docker ships, by the id Open WebUI offers them under (server:mcp:<id>);
+    # :dot_color: names one of the dot colors in stylesheets/ai_cockpit/_composer.scss
+    :data_sources:
+      - :tool_id: server:mcp:datacycle
+        :label: dataCycle
+        :dot_color: brand-datacycle
+        :default_on: true
+      - :tool_id: server:mcp:my_workflows
+        :label: Meine Workflows
+        :dot_color: brand-n8n
+        :default_on: true
+      - :tool_id: server:mcp:shared_workflows
+        :label: Gemeinsame Workflows
+        :dot_color: brand-n8n
+        :default_on: true
+    # suggestion chips, which fill the chat field without sending it
+    :suggestions:
+      - :label:
+          :de: Newsletter-Text entwerfen
+          :en: Draft a newsletter
+        :prompt:
+          :de: Entwirf einen kurzen Newsletter-Text zu den Highlights der kommenden Woche.
+          :en: Draft a short newsletter text on the highlights of the coming week.
+      - :label:
+          :de: Event-Daten prüfen
+          :en: Check event data
+        :prompt:
+          :de: Prüfe die Event-Daten der nächsten zwei Wochen auf fehlende oder widersprüchliche Angaben.
+          :en: Check the event data of the next two weeks for missing or contradictory details.
+      - :label:
+          :de: Pressetext übersetzen
+          :en: Translate a press release
+        :prompt:
+          :de: 'Übersetze den folgenden Pressetext ins Englische und behalte den Ton bei:'
+          :en: 'Translate the following press release into German and keep its tone:'
+      - :label:
+          :de: Gästebewertungen zusammenfassen
+          :en: Summarise guest reviews
+        :prompt:
+          :de: Fasse die Gästebewertungen der letzten 30 Tage in fünf Kernaussagen zusammen.
+          :en: Summarise the guest reviews of the last 30 days in five key points.
+    # offered by the chats tile while the user has no chats
+    :example_prompt:
+      :de: Welche Veranstaltungen laufen am Wochenende?
+      :en: Which events are on this weekend?
+    # absolute URLs; a link left empty is not shown
+    :links:
+      :templates:
+      # the AI platform's portal, which shows the usage: "Verbrauch" in the header and in "Auf einen
+      # Blick", and the footer
+      :portal: https://portal.ai-platform.datacycle.app
+      :marketplace:
+      :help:
+      :privacy:
+      :imprint:
 
 # The whole MCP layer (Mcp::*): both mounts, their release, and the geo cascade. One feature rather
 # than a main_config block per mount plus a separate mcp_geo_scope feature -- they are one subsystem,
 # and "what does this instance need for MCP" could not be answered from a single file before.
 :mcp:
   # Off means neither mount gets a route at all, so a client sees 404 rather than a server that
-  # answers and then cannot work. Read while the routes are drawn: a change needs a restart.
+  # answers and then cannot work. Read while the routes are drawn: a change needs a restart in
+  # production, while development redraws them on the next request.
   :enabled: false
   :mounts:
     # POST /api/mcp -- instance-wide, scoped by the calling user's api visibility (Mcp::ApiScope).
@@ -817,8 +980,9 @@
     # one only decides how well a read-only place name resolves, and it is reached at all only on an
     # installation that has already switched on :enabled: and a mount.
     :enabled: true
-    # Trees in which a place name is resolved to a concept. Order = priority for ambiguous names (the
-    # same place name often exists in several trees). Without an entry the cascade has no effect.
+    # Trees in which a place name is resolved to concepts. The name is looked up in every tree listed
+    # and the matches are combined, because the trees complement each other. Without an entry the
+    # cascade has no effect.
     #
     # "Administrative Einheiten" is the one tree dataCycle computes itself -- data_cycle_basic's
     # administrative_unit_classifications derives it from the content's geometry. Every further tree

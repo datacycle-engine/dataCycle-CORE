@@ -58,6 +58,9 @@ module DataCycleCore
       private
 
       def check!
+        # before anything is queued: every delete job for a deactivated system would only fail (#52097);
+        # a dry run queues nothing and may still report what is left behind there
+        external_system.ensure_activated!(:export) if execute
         raise Error, 'export_config missing!' if external_system.export_config.blank?
         raise Error, 'delete webhook missing!' if utility_object.webhook.nil?
 

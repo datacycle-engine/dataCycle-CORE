@@ -53,11 +53,12 @@
         :type: classification
         :tree_label: SchemaTypes
         :visible: false
-# [#51643] Two chains whose links share one deferral, each reading link declared before the one it
-# reads, so the pass reaches it first. Nothing is stored for either link on a create, so a pass has
-# to compute the parameters of its own deferral itself.
+# [#51679] A chain per deferral whose reading compute runs before the parameter it reads: a pass runs
+# its keys in the JSONB key order of the stored template - shorter keys first, not the order declared
+# here - so chain comes before chain_parameter. On a create neither link is stored yet, so the pass has
+# to compute the parameter for its reader; note is the reader's own second input.
 - :data:
-    :name: Same-Pass-Chain-Article
+    :name: Reader-First-Chain-Article
     :type: object
     :content_type: entity
     :schema_ancestors:
@@ -70,17 +71,11 @@
         :label: Name
         :type: string
         :storage_location: translated_value
-      :inline_second:
-        :label: Inline, aus inline_first
+      :note:
+        :label: Notiz
         :type: string
         :storage_location: translated_value
-        :compute:
-          :module: Common
-          :method: copy
-          :fallback: false
-          :parameters:
-            - inline_first
-      :inline_first:
+      :chain_parameter:
         :label: Inline, aus name
         :type: string
         :storage_location: translated_value
@@ -90,18 +85,41 @@
           :fallback: false
           :parameters:
             - name
-      :async_second:
-        :label: Im Job, aus async_first
+      :chain:
+        :label: Inline, aus chain_parameter
         :type: string
         :storage_location: translated_value
         :compute:
           :module: Common
           :method: copy
-          :async: true
           :fallback: false
           :parameters:
-            - async_first
-      :async_first:
+            - chain_parameter
+            - note
+      :saved_chain_parameter:
+        :label: Nach dem Speichern, aus name
+        :type: string
+        :storage_location: translated_value
+        :compute:
+          :module: Common
+          :method: copy
+          :after_save: true
+          :fallback: false
+          :parameters:
+            - name
+      :saved_chain:
+        :label: Nach dem Speichern, aus saved_chain_parameter
+        :type: string
+        :storage_location: translated_value
+        :compute:
+          :module: Common
+          :method: copy
+          :after_save: true
+          :fallback: false
+          :parameters:
+            - saved_chain_parameter
+            - note
+      :async_chain_parameter:
         :label: Im Job, aus name
         :type: string
         :storage_location: translated_value
@@ -111,6 +129,116 @@
           :async: true
           :fallback: false
           :parameters:
+            - name
+      :async_chain:
+        :label: Im Job, aus async_chain_parameter
+        :type: string
+        :storage_location: translated_value
+        :compute:
+          :module: Common
+          :method: copy
+          :async: true
+          :fallback: false
+          :parameters:
+            - async_chain_parameter
+            - note
+      :schema_types:
+        :label: SchemaTypes
+        :type: classification
+        :tree_label: SchemaTypes
+        :visible: false
+# [#51679] third_link reads second_link, which reads first_link: an explicit recompute asked for
+# third_link and first_link changes the input of second_link without being asked for second_link itself.
+- :data:
+    :name: Three-Link-Chain-Article
+    :type: object
+    :content_type: entity
+    :schema_ancestors:
+      - CreativeWork
+    :properties:
+      :id:
+        :label: id
+        :type: key
+      :name:
+        :label: Name
+        :type: string
+        :storage_location: translated_value
+      :first_link:
+        :label: Aus name
+        :type: string
+        :storage_location: translated_value
+        :compute:
+          :module: Common
+          :method: copy
+          :fallback: false
+          :parameters:
+            - name
+      :second_link:
+        :label: Aus first_link
+        :type: string
+        :storage_location: translated_value
+        :compute:
+          :module: Common
+          :method: copy
+          :fallback: false
+          :parameters:
+            - first_link
+      :third_link:
+        :label: Aus second_link
+        :type: string
+        :storage_location: translated_value
+        :compute:
+          :module: Common
+          :method: copy
+          :fallback: false
+          :parameters:
+            - second_link
+      :schema_types:
+        :label: SchemaTypes
+        :type: classification
+        :tree_label: SchemaTypes
+        :visible: false
+# [#51679] A translated reader over an untranslated compute whose value depends on the locale it is
+# computed in, the way copyright_notice renders a linked holder's title: notice is stored once for all
+# locales, score once per locale.
+- :data:
+    :name: Locale-Chain-Article
+    :type: object
+    :content_type: entity
+    :schema_ancestors:
+      - CreativeWork
+    :properties:
+      :id:
+        :label: id
+        :type: key
+      :name:
+        :label: Name
+        :type: string
+        :storage_location: translated_value
+      :holder:
+        :label: Rechteinhaber
+        :type: string
+        :storage_location: value
+      :notice:
+        :label: Hinweis, aus holder
+        :type: string
+        :storage_location: value
+        :compute:
+          :module: String
+          :method: interpolate
+          :value: "%{locale}-%{holder}"
+          :parameters:
+            - holder
+      :score:
+        :label: Wertung, aus notice
+        :type: string
+        :storage_location: translated_value
+        :compute:
+          :module: Common
+          :method: copy
+          :fallback: false
+          :parameters:
+            - notice
             - name
       :schema_types:
         :label: SchemaTypes

@@ -14,11 +14,14 @@ module DataCycleCore
       include Common::Fulltext
       include Common::Typeahead
       include Common::Geo
+      include Common::ConceptArea
       include Common::Union
       include Common::User
       include Common::Graph
       include Common::Aggregate
+      include Common::Overlay
       include Common::DuplicateCandidate
+      include Common::Embedding
       include Sortable
       include DataCycleCore::Common::TsQueryHelpers
 

@@ -11,35 +11,29 @@ module DataCycleCore
       sign_in(DataCycleCore::User.find_by(email: 'admin@datacycle.at'))
     end
 
-    test 'the Grafana client id is trusted out of the box' do
-      original_client_id = ENV.fetch('GRAFANA_OAUTH_CLIENT_ID', nil)
-      original_trusted_client_ids = DataCycleCore.oauth_trusted_client_ids
-      ENV['GRAFANA_OAUTH_CLIENT_ID'] = 'grafana-client-id'
-      DataCycleCore.oauth_trusted_client_ids = []
-      DataCycleCore.load_configurations_for_file('oauth_trusted_client_ids')
-
-      assert_includes DataCycleCore.oauth_trusted_client_ids, 'grafana-client-id'
-    ensure
-      ENV['GRAFANA_OAUTH_CLIENT_ID'] = original_client_id
-      DataCycleCore.oauth_trusted_client_ids = original_trusted_client_ids
-    end
-
-    test 'an application on the trusted list receives the code without the consent screen' do
-      application = create_application('Trusted Application')
-
-      DataCycleCore.stub(:oauth_trusted_client_ids, [application.uid]) do
-        get oauth_authorization_path, params: authorization_params(application)
-      end
+    test 'an application marked trusted receives the code without the consent screen' do
+      get oauth_authorization_path, params: authorization_params(create_application(trusted: true))
 
       assert_redirected_to(CODE_REDIRECT)
     end
 
-    test 'an application missing from the trusted list shows the consent screen, even under a trusted name' do
-      trusted_application = create_application('Trusted Application')
+    test 'an application not marked trusted shows the consent screen in the sign-in card' do
+      get oauth_authorization_path, params: authorization_params(create_application)
 
-      DataCycleCore.stub(:oauth_trusted_client_ids, [trusted_application.uid]) do
-        get oauth_authorization_path, params: authorization_params(create_application('Trusted Application'))
-      end
+      assert_response :success
+      assert_select 'body.with-glass form[action=?][method=post]', oauth_authorization_path
+    end
+
+    test 'an application marked trusted that asks for form_post gets the code posted from the sign-in card' do
+      get oauth_authorization_path, params: authorization_params(create_application(trusted: true)).merge(response_mode: 'form_post')
+
+      assert_response :success
+      assert_select 'body.with-glass form[action=?] input[name=code]', REDIRECT_URI
+      assert_select 'script', /redirect_form/
+    end
+
+    test 'a public application marked trusted still shows the consent screen' do
+      get oauth_authorization_path, params: authorization_params(create_application(trusted: true, confidential: false))
 
       assert_response :success
       assert_select 'form[action=?][method=post]', oauth_authorization_path
@@ -47,8 +41,8 @@ module DataCycleCore
 
     private
 
-    def create_application(name)
-      Doorkeeper::Application.create!(name:, redirect_uri: REDIRECT_URI)
+    def create_application(**attributes)
+      Doorkeeper::Application.create!(name: 'Application', redirect_uri: REDIRECT_URI, **attributes)
     end
 
     def authorization_params(application)

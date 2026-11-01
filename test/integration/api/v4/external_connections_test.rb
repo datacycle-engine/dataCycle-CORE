@@ -284,6 +284,33 @@ module DataCycleCore
           assert_includes identifiers(response.parsed_body), [@external_system.identifier, 'PRIMARY-1', 'duplicate']
         end
 
+        test 'PATCH demote stores the external file as an asset of the content first' do
+          with_local_import_file do |path|
+            image = create_content('Bild', { name: "ExternalConnections Bild #{SecureRandom.hex(6)}", content_url: path })
+            image.update_columns(external_source_id: @external_system.id, external_key: 'IMG-1')
+
+            patch api_v4_demote_thing_external_connections_path(id: image.id)
+
+            assert_response :ok
+            image.reload
+
+            assert_nil image.external_source_id
+            assert_equal @privileged_user.id, image.asset.creator_id
+            assert image.content_url.end_with?("/assets/#{image.id}/#{image.asset.filename}")
+          end
+        end
+
+        test 'PATCH demote with a file that cannot be fetched is unprocessable and demotes nothing' do
+          image = create_content('Bild', { name: "ExternalConnections Bild #{SecureRandom.hex(6)}", content_url: Rails.root.join('private', 'missing.jpeg').to_s })
+          image.update_columns(external_source_id: @external_system.id, external_key: 'IMG-1')
+
+          patch api_v4_demote_thing_external_connections_path(id: image.id)
+
+          assert_response :unprocessable_content
+          assert_equal @external_system.id, image.reload.external_source_id
+          assert_empty image.external_system_syncs
+        end
+
         test 'PATCH demote without a primary connection is unprocessable' do
           patch api_v4_demote_thing_external_connections_path(id: @content.id)
 

@@ -1,0 +1,171 @@
+@use "mixins" as *;
+
+// Chats and workflows, side by side from 1024 px and equally high there, so that an empty state
+// fills its column while a list keeps its own height.
+.ac-tiles {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  margin-top: 28px;
+
+  @include sm {
+    margin-top: 48px;
+  }
+
+  @include lg {
+    flex-direction: row;
+    gap: 40px;
+  }
+}
+
+.ac-tile,
+.ac-tile__section,
+.ac-tile__body {
+  @include lg {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+}
+
+.ac-tile {
+  @include lg {
+    flex: 1 1 420px;
+  }
+}
+
+.ac-tile--workflows {
+  @include lg {
+    flex-basis: 480px;
+  }
+}
+
+// a frame's answer fades in; its placeholder appears only if the answer takes a while
+turbo-frame[complete] .ac-tile__body {
+  animation: ac-appear 200ms var(--ease-arrive);
+}
+
+.ac-tile__loading,
+.ac-chats-skeleton,
+.ac-workflows-skeleton {
+  animation: ac-appear 200ms var(--ease-arrive) 300ms both;
+}
+
+.ac-tile__header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.ac-tile__title {
+  font-size: var(--text-h2);
+  font-weight: 700;
+  line-height: var(--text-h2--line-height);
+}
+
+.ac-tile__loading {
+  font-size: var(--text-meta);
+  color: var(--color-subtle);
+}
+
+.ac-card {
+  border: 1px solid;
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  transition: box-shadow 250ms var(--ease-arrive);
+
+  @include raised-card;
+}
+
+.ac-empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 40px 32px;
+  border: 1px solid;
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  text-align: center;
+  transition: box-shadow 250ms var(--ease-arrive);
+
+  @include raised-card;
+}
+
+.ac-empty--dashed {
+  border: 2px dashed var(--color-line-strong);
+  background: none;
+  box-shadow: none;
+}
+
+.ac-empty__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-panel);
+}
+
+.ac-empty__icon--tint {
+  background: var(--color-surface-tint);
+  color: var(--color-accent-text);
+}
+
+.ac-empty__icon--outlined {
+  border: 1px solid var(--color-line);
+  background: var(--color-surface);
+  color: var(--color-ink-3);
+}
+
+.ac-empty__icon--warning {
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+}
+
+.ac-empty__title {
+  margin-top: 4px;
+  font-size: var(--text-state-title);
+  font-weight: 700;
+  line-height: 24px;
+}
+
+.ac-empty__text {
+  max-width: 360px;
+  color: var(--color-muted);
+}
+
+.ac-empty__text--wide {
+  max-width: 400px;
+}
+
+.ac-empty__action,
+.ac-empty__actions {
+  margin-top: 8px;
+}
+
+.ac-empty__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.ac-empty__hint {
+  margin-top: 2px;
+  font-size: var(--text-meta);
+  color: var(--color-subtle);
+}
+
+.ac-empty__marketplace {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  margin-top: 4px;
+  font-size: var(--text-small);
+}

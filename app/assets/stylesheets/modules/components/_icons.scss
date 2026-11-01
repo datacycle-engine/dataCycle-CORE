@@ -100,7 +100,6 @@
     &.radroutenbeschreibung,
     &.angebot,
     &.inhaltsblock,
-    &.web_page,
     &.beschreibungstext {
       &::before {
         content: "\f15c";
@@ -167,6 +166,11 @@
     &.website::before,
     &.web_site::before {
       content: "\f109";
+    }
+
+    &.webpage::before,
+    &.web_page::before {
+      content: "\f0ac";
     }
 
     &.interview::before {
@@ -328,6 +332,10 @@
       &::before {
         content: "\f0f2";
       }
+    }
+
+    &.product::before {
+      content: "\f1b2";
     }
 
     &.wintours_-_rabatt,

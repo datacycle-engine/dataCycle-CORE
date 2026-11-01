@@ -1,0 +1,13 @@
+---
+# [#47882] An image template with the contributor the schema gems' ai_involvement mixin adds to
+# every media object, which the core's test Bild lacks: the stockPixie links its KI-Agent there.
+# It lives next to Bild because Bild's mixins resolve only within this set.
+- :data:
+    :name: StockPixie-Image
+    :extends: Bild
+    :properties:
+      :contributor:
+        :label: Mitwirkende
+        :type: linked
+        :template_name:
+          - ArtificialIntelligenceAgent

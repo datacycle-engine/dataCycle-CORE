@@ -4,12 +4,14 @@ require 'test_helper'
 
 module DataCycleCore
   class DestroyEmbeddedContentTest < DataCycleCore::TestCases::ActiveSupportTestCase
+    # the blocks a test hangs on a second parent are flagged reusable, as core only lets a content
+    # take up a block another content holds when it is meant to be shared (Content::EmbeddedReferenceGuard)
     before(:all) do
       @article = DataCycleCore::TestPreparations.create_content(
         template_name: 'Artikel',
         data_hash: {
           name: 'Test Artikel 1',
-          potential_action: [{ name: 'Test Action', url: 'https://example.com' }]
+          potential_action: [{ name: 'Test Action', url: 'https://example.com', reusable: true }]
         }
       )
       @article2 = DataCycleCore::TestPreparations.create_content(
@@ -21,8 +23,8 @@ module DataCycleCore
         template_name: 'Embedded-With-Translations',
         data_hash: {
           name: 'Test Dummy 1',
-          embedded_creative_work: [{ name: 'Test Action' }],
-          embedded_translated_creative_work: [{ name: 'Test Action' }]
+          embedded_creative_work: [{ name: 'Test Action', reusable: true }],
+          embedded_translated_creative_work: [{ name: 'Test Action', reusable: true }]
         }
       )
       @embedded_creative_work_de = @translated_content.embedded_creative_work.first
@@ -200,6 +202,7 @@ module DataCycleCore
           name: 'Test Dummy 1 with nested',
           embedded_translated_creative_work: [{
             name: 'Test Action',
+            reusable: true,
             embedded_translated_creative_work: [{
               name: 'Nested Test Action'
             }]

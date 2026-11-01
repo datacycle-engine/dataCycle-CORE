@@ -31,6 +31,9 @@ DataCycleCore::Engine.routes.draw do
                 authorized_applications: 'oauth/authorized_applications',
                 token_info: 'oauth/token_info'
   end
+  # doorkeeper-openid_connect handles prompt and max_age only where controller_path equals this mapping, so it
+  # has to name data_cycle_core/oauth/authorizations, the controller the engine's namespace routes to
+  Doorkeeper::Rails::Routes.mapping[:authorizations][:controllers] = 'data_cycle_core/oauth/authorizations'
   use_doorkeeper_openid_connect do
     controllers userinfo: 'oauth/userinfo',
                 discovery: 'oauth/discovery'
@@ -40,10 +43,13 @@ DataCycleCore::Engine.routes.draw do
     root 'backend#index', as: :authenticated_root
   end
 
-  # feature routes
-  DataCycleCore.features.each_key do |key|
-    feature = DataCycleCore::Feature[key]
-    feature.routes_module.extend(self) if feature&.enabled? && feature.routes_module
+  # Feature routes serve the backend, so they need its login (#52503) - the feature gems' routes
+  # included. A route that authenticates otherwise, like /n8n_mcp, is drawn outside this block.
+  authenticate do
+    DataCycleCore.features.each_key do |key|
+      feature = DataCycleCore::Feature[key]
+      feature.routes_module.extend(self) if feature&.enabled? && feature.routes_module
+    end
   end
 
   authenticate do
@@ -247,13 +253,12 @@ DataCycleCore::Engine.routes.draw do
       post :send_mail, on: :member
       patch :unlock, on: :member
       get :render_update_form, on: :collection
+      get :get_text_file, on: :member
+      match :download, on: :member, to: '/data_cycle_core/downloads#download_data_link', via: [:get, :post]
     end
   end
 
-  resources :data_links, only: [:show] do
-    match :download, on: :member, to: '/data_cycle_core/downloads#download_data_link', via: [:get, :post]
-    get :get_text_file, on: :member
-  end
+  resources :data_links, only: [:show]
 
   authenticate do
     resources :watch_lists do
@@ -289,14 +294,28 @@ DataCycleCore::Engine.routes.draw do
     end
   end
 
-  scope :admin do
-    resources :external_systems, only: [] do
-      get :authorize, on: :member
-      get :callback, on: :member
+  resources :external_systems, only: [:index]
+
+  # The MCP mounts also take the OAuth access token of a dataCycle login while Feature::AiCockpit is
+  # enabled (OauthAccessTokenStrategy).
+  # They come before the API's `authenticate` below, whose `endpoints/:id(/:content_id)` would
+  # otherwise claim the endpoint mount's path and authenticate it with the default strategies alone.
+  if DataCycleCore.main_config.dig(:api, :enabled)
+    constraints(->(request) { DataCycleCore::OauthAccessTokenStrategy.authenticate_route!(request) }) do
+      defaults format: :json do
+        match '/api/mcp', to: 'api/mcp/mcp#create', as: :api_mcp, via: [:get, :post, :delete] if DataCycleCore::Feature::Mcp.mount_enabled?(:global)
+        match '/api/v4(/:api_subversion)/endpoints/:id/mcp', to: 'api/v4/mcp#create', as: :api_v4_mcp, via: [:get, :post, :delete] if DataCycleCore.main_config.dig(:api, :v4, :enabled) && DataCycleCore::Feature::Mcp.mount_enabled?(:endpoint)
+      end
     end
   end
 
-  resources :external_systems, only: [:index]
+  # Open WebUI's tool server for the user's n8n workflows takes its OAuth token alone. Inside
+  # `authenticate`, whose default strategies refuse that token, it would answer Open WebUI with 401.
+  if DataCycleCore::Feature::AiCockpit.enabled?
+    constraints(->(request) { DataCycleCore::OauthAccessTokenStrategy.authenticate_token_alone!(request) }) do
+      match '/n8n_mcp', to: 'n8n_mcp#create', as: :n8n_mcp, via: [:get, :post, :delete], defaults: { format: :json }
+    end
+  end
 
   authenticate do
     resources :external_systems, only: [:create] do
@@ -482,8 +501,7 @@ DataCycleCore::Engine.routes.draw do
                 match 'endpoints/:id/download', to: 'downloads#endpoint', as: 'download_endpoint', via: [:get, :post]
                 match 'endpoints/:id/facets/externalSystems', to: 'external_systems#facets', as: 'external_systems_facets', via: [:get, :post]
                 match 'endpoints/:id/facets/:classification_tree_label_id(/:classification_id)', to: 'classification_trees#facets', as: 'facets', via: [:get, :post]
-                get 'endpoints/:id/statistics/:attribute(/:format)', to: 'contents#statistics', as: 'statistics'
-                match 'endpoints/:id/mcp', to: 'mcp#create', as: 'mcp', via: [:get, :post, :delete] if DataCycleCore::Feature::Mcp.mount_enabled?(:endpoint)
+                match 'endpoints/:id/statistics/:attribute(/:format)', to: 'contents#statistics', as: 'statistics', via: [:get, :post]
                 match 'endpoints/:id(/:content_id)', to: 'contents#index', as: 'stored_filter', via: [:get, :post]
                 match 'endpoints/:id/:content_id/elevation_profile(/:format)', to: 'contents#elevation_profile', as: 'content_elevation_profile', via: [:get, :post]
                 match 'endpoints/:id/:content_id/download', to: 'downloads#thing', as: 'download_thing', via: [:get, :post]
@@ -515,6 +533,7 @@ DataCycleCore::Engine.routes.draw do
                   match '/password', action: :change_password, via: [:patch, :put]
                   post :resend_confirmation
                   match '/confirm', action: :confirm, via: [:patch, :put]
+                  match '/search', action: :search, via: [:get, :post]
                   match '/:id', action: :show, as: :user, via: [:get, :post]
                   # stays below '/update', '/password' and '/confirm', which would otherwise
                   # resolve as an :id here
@@ -558,12 +577,6 @@ DataCycleCore::Engine.routes.draw do
             get 'rdf/ontology', to: 'rdf#ontology'
             get 'rdf/shapes', to: 'rdf#shapes'
             get 'rdf/context', to: 'rdf#context'
-          end
-
-          if DataCycleCore::Feature::Mcp.mount_enabled?(:global)
-            namespace :mcp do
-              match '/', to: 'mcp#create', via: [:get, :post, :delete]
-            end
           end
 
           if DataCycleCore::Feature['Translate']&.enabled?

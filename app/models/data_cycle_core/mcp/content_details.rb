@@ -39,18 +39,16 @@ module DataCycleCore
         schedule: [],
         media: [],
         timeseries: ['timeseries'],
-        classifications: ['list_facets', 'facet_values', 'resolve_concepts', 'list_concepts'],
+        classifications: ['list_facets', 'facet_values', 'resolve_concepts'],
         attributes: ['list_attributes'],
         relations: []
       }.freeze
 
       # @param base_query [DataCycleCore::Filter::Search] result space of the described endpoint
-      # @param stored_filter [DataCycleCore::StoredFilter, nil] nil = the instance-wide mount
       # @param template_names [Array<String>] the templates occurring in the result space
       # @param content_count [Integer] contents in the result space, the denominator for share
-      def initialize(base_query:, stored_filter:, template_names:, content_count:)
+      def initialize(base_query:, template_names:, content_count:)
         @base_query = base_query
-        @stored_filter = stored_filter
         @template_names = template_names
         @content_count = content_count
       end
@@ -95,20 +93,14 @@ module DataCycleCore
         detail(:timeseries, properties.select { |p| p[:type] == 'timeseries' }) { measured(timeseries_sql) }
       end
 
-      # Classifications are NOT measured as a share of contents: almost every content carries some
-      # assignment (content pool, output channel, licence), so the number would always be ~100% and
-      # say nothing. The load-bearing value is how many trees the endpoint offers at all -- curated
-      # or derived from the inventory, the same derivation as in list_facets (Mcp::EndpointFacets).
-      # Which trees those are and how many contents hang off each is what list_facets says; here it
-      # only says whether the call is worthwhile.
-      def classification_schemes
-        @classification_schemes ||= DataCycleCore::Mcp::EndpointFacets
-          .scope({ stored_filter: @stored_filter, base_query: @base_query })
-          .count
-      end
-
+      # Classifications are NOT measured: almost every content carries some assignment (content pool,
+      # output channel, licence), so a share would always be ~100% and say nothing, and the number of
+      # trees list_facets offers takes the per-tree counts over the whole result space
+      # (Mcp::EndpointFacets) -- 2.6 s of describe_endpoint's 4.5 s on a copy of hub.datacycle.cloud.
+      # Which trees there are and how many contents hang off each is what list_facets says, measured
+      # for the call that asks.
       def classifications_detail
-        detail(:classifications, properties.select { |p| p[:type] == 'classification' }) { { concept_schemes: classification_schemes } }
+        detail(:classifications, properties.select { |p| p[:type] == 'classification' }) { {} }
       end
 
       # Filterable attributes through Mcp::AttributeFilter rather than through a selection of

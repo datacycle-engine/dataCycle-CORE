@@ -51,20 +51,6 @@ module DataCycleCore
 
             candidate_rows(thing_ids, score: 100)
           end
-
-          private
-
-          # @return [Array<String>] ids of the content's concepts that belong to a configured tree,
-          #   empty when no tree is configured or the content has none of them
-          def shared_concept_ids(content)
-            tree_labels = Array.wrap(feature.configuration(content)['tree_labels']).compact_blank
-            return [] if tree_labels.blank?
-
-            DataCycleCore::ConceptContent
-              .with_content(content.id)
-              .with_concept_ids(DataCycleCore::Concept.for_tree(tree_labels).select(:id))
-              .pluck(:concept_id)
-          end
         end
       end
     end

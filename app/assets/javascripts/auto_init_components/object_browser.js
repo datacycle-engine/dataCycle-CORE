@@ -39,6 +39,7 @@ class ObjectBrowser {
 		this.key = this.$element.data("key");
 		this.hiddenFieldId = this.$element.data("hidden-field-id");
 		this.parentId = this.$element.data("parent-id");
+		this.parentTemplateName = this.$element.data("parent-template-name");
 		this.objectKey = this.$element.data("object-key");
 		this.definition = this.$element.data("definition");
 		this.options = this.$element.data("options");
@@ -111,6 +112,10 @@ class ObjectBrowser {
 			.on("dc:import:data", this.importDataHandler.bind(this))
 			.addClass("dc-import-data");
 		this.$element.on("dc:remove:data", this.#removeDataHandler.bind(this));
+		this.$element.on(
+			"dc:object_browser:can_add",
+			this.canAddHandler.bind(this),
+		);
 		this.$overlay.on("open.zf.reveal", this.setOverlayPosition.bind(this));
 		this.$overlay.on("closed.zf.reveal", this.resetOverlayPosition.bind(this));
 
@@ -206,6 +211,10 @@ class ObjectBrowser {
 	}
 	initOverlayHandlers(_element) {
 		this.overlayFilter = this.$overlay.find(".object-browser-filter");
+		this.headerResizeObserver = new ResizeObserver(
+			this.updateHeaderHeight.bind(this),
+		);
+		this.headerResizeObserver.observe(this.overlayFilter.get(0));
 		this.overlayCount = this.overlayFilter.find(".item-count");
 		this.overlayFilterForm = this.overlayFilter.find(
 			".object-browser-filter-form",
@@ -553,7 +562,14 @@ class ObjectBrowser {
 			.off("dc:form:setContentIds", this.eventHandlers.setContentIds)
 			.on("dc:form:setContentIds", this.eventHandlers.setContentIds);
 	}
-	removeThumbObject(element, triggerChange = true) {
+	/**
+	 * Removes one linked item from this field.
+	 *
+	 * @param element [HTMLElement] the item's li or its hidden input
+	 * @param triggerChange [Boolean] whether the form learns about the removal
+	 * @param changeData [Object] handed to the form element's change event, e.g. { type: "reset" }
+	 */
+	removeThumbObject(element, triggerChange = true, changeData = undefined) {
 		let item;
 		let elemId;
 
@@ -578,7 +594,7 @@ class ObjectBrowser {
 				key: this.key,
 				ids: this.chosen,
 			});
-			this.$element.closest(".form-element").trigger("change");
+			this.$element.closest(".form-element").trigger("change", changeData);
 		}
 	}
 	renderHiddenField() {
@@ -637,19 +653,31 @@ class ObjectBrowser {
 
 		this.$element.trigger("dc:update:chosen", { chosen: ids });
 	}
+	/**
+	 * What #validate would refuse +count+ more items with, nothing while they fit -- asked through
+	 * triggerHandler by the stockPixie (#47882) before it pays for an image this browser would refuse.
+	 *
+	 * @return [Promise<String>|null]
+	 */
+	canAddHandler(_event, count = 1) {
+		return this.exceedsMax(this.chosen.length + count)
+			? this.maxMessage()
+			: null;
+	}
+	exceedsMax(length) {
+		return this.max !== 0 && length > this.max;
+	}
+	maxMessage() {
+		return I18n.translate("frontend.maximum_embedded", { data: this.max });
+	}
 	async validate(
 		type = "~",
 		new_length = this.chosen.length,
 		errorPrefix = "",
 	) {
-		if (type !== "-" && this.max !== 0 && new_length > this.max) {
+		if (type !== "-" && this.exceedsMax(new_length)) {
 			new ConfirmationModal({
-				text: await this.errorMessage(
-					errorPrefix,
-					I18n.translate("frontend.maximum_embedded", {
-						data: this.max,
-					}),
-				),
+				text: await this.errorMessage(errorPrefix, this.maxMessage()),
 			});
 			return false;
 		}
@@ -793,11 +821,26 @@ class ObjectBrowser {
 		this.importedIds = [];
 		this.page = 1;
 	}
-	reset(_event) {
+	/**
+	 * Empties this field, on a form reset, a "clear" event or the remove-all button.
+	 *
+	 * A form reset tells the validator so via { type: "reset" }, which it ignores
+	 * (Validator.ignoredEventTypes) as it does for a reset select. A reset is usually followed by an
+	 * import of new values -- "apply to all files" in the asset uploader resets every other file's
+	 * form and then fills it again -- and those values arrive asynchronously, through
+	 * /object_browser/find, without a change event of their own. Validating the field emptied in
+	 * between left "is required" next to a filled Fotograf or Rechteinhaber (#52686). Emptying the
+	 * field by hand still validates it.
+	 *
+	 * @param event [Event] the reset, clear or click that empties this field
+	 */
+	reset(event) {
+		const changeData = event?.type === "reset" ? { type: "reset" } : undefined;
+
 		this.$element
 			.find('.media-thumbs li.item, .media-thumbs input[type="hidden"][value]')
 			.each((_, element) => {
-				this.removeThumbObject(element, true);
+				this.removeThumbObject(element, true, changeData);
 			});
 	}
 	setPreselected() {
@@ -819,6 +862,14 @@ class ObjectBrowser {
 
 		if (difference(this.ids, this.chosen).length) this.loadMore(this.chosen);
 		else this.loadObjects(false);
+	}
+	// the header is fixed, so the lists below learn its height only through this variable,
+	// e.g. once a multi select wraps its chips onto a second line
+	updateHeaderHeight() {
+		this.overlay.style.setProperty(
+			"--dc-object-browser-header-height",
+			`${this.overlayFilter.get(0).offsetHeight}px`,
+		);
 	}
 	closeOverlay(_ev) {
 		$(window).off("beforeunload", this.eventHandlers.pageLeave);
@@ -911,6 +962,7 @@ class ObjectBrowser {
 			editable: this.editable,
 			excluded: this.excludedIds(),
 			parent_id: this.parentId,
+			parent_template_name: this.parentTemplateName,
 			content_id: this.contentId,
 			content_template_name: this.templateName,
 			content_template: this.template,

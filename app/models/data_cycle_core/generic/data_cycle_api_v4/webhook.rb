@@ -5,6 +5,7 @@ module DataCycleCore
     module DataCycleApiV4
       class Webhook < DataCycleCore::Generic::Common::Webhook
         include DataCycleCore::Common::Routing
+        include WebhookGates
 
         def create(raw_data, external_system, current_user)
           @created = []
@@ -147,6 +148,10 @@ module DataCycleCore
           definition&.dig('api')&.merge(definition&.dig('api', 'v4') || {}) || {}
         end
 
+        # creates or updates the content data describes. Writes as external_system (webhook_source),
+        # like an import: the content's webhooks then skip the system the data came from
+        # (Webhook::Base.available_system_names), and features can tell the source's writes from an
+        # editor's, e.g. Feature::DataHash::AutoGeocode#keep_auto_geocoded_location?.
         def upsert_content(data, external_system, current_user, path = [])
           if data['@type'].nil?
             @errors.push({ message: 'missing @type', path: })
@@ -178,11 +183,8 @@ module DataCycleCore
           return unless allowed_to_create_or_update?(content, data, template, external_system, current_user, path, template_name)
 
           if path.blank?
-            if template.embedded?
-              @errors.push({ message: 'embedded may not be created directly', path: })
-              @status = :forbidden
-              return
-            end
+            return unless allowed_as_main_thing?(template, path)
+
             @main_thing_id = base_data['external_key']
           end
 
@@ -207,13 +209,14 @@ module DataCycleCore
           end
 
           generate_ignored_keys_warning(datahash, data, p_mapping, p_mapping_orig, path, template)
+          reject_unavailable_locales(datahash, p_mapping, path)
 
           if content.nil?
             add_default_value_definitions(template, external_system.default_options&.dig('default_values')) if external_system.default_options&.dig('default_values').present?
 
             content = DataCycleCore::DataHashService.create_internal_object(
               template.thing_template,
-              datahash.merge({ local_import: true, external_source: external_system }),
+              datahash.merge({ local_import: true, external_source: external_system, webhook_source: external_system.name }),
               current_user
             )
             if content.errors.blank?
@@ -225,9 +228,11 @@ module DataCycleCore
                 path:
               }.compact)
             end
-          elsif datahash[:datahash].keys == ['external_key']
+          elsif keys_in_any_locale(datahash) == ['external_key']
             # do nothing --> just reference the existing content
-          elsif content.external_source_id == external_system.id
+          else
+            return { content: } unless allowed_to_update_from?(content, external_system, path)
+
             if content.template_name != template_name
               @errors.push({ message: "template mismatch: #{content.template_name} != #{template_name}", path: })
               @status = :bad_request
@@ -235,6 +240,7 @@ module DataCycleCore
             end
             datahash[:datahash].delete('external_key') if datahash.dig(:datahash, 'external_key').uuid? && content.id == datahash.dig(:datahash, 'external_key')
             old_updated_at = content.updated_at
+            content.webhook_source = external_system.name
             content.set_data_hash_with_translations(
               data_hash: datahash,
               current_user:
@@ -249,14 +255,6 @@ module DataCycleCore
                 path:
               }.compact)
             end
-          elsif content.external_source_id != external_system.id
-            @errors.push({ message: 'not allowed to update things from a different (external) system', path: })
-            @status = :forbidden
-            return { content: }
-          else
-            @errors.push({ message: 'not allowed', path: })
-            @status = :forbidden
-            return { content: }
           end
 
           unless content.i18n_valid?
@@ -311,7 +309,13 @@ module DataCycleCore
 
             next unless allowed_to_demote?(thing, external_system, current_user, id)
 
-            thing.external_source_to_external_system_syncs(ExternalSystemSync::SYNC_TYPES[:duplicate])
+            begin
+              thing.demote_primary_external_system(current_user)
+            rescue DataCycleCore::Error::Asset::RemoteFileDownloadError, ActiveRecord::RecordInvalid => e
+              @errors.push({ message: "could not store the file of content with id: #{thing.id}, external_key: #{id}, not demoted: #{e.message}" })
+              next
+            end
+
             contents << thing
           end
           @errors.push({ message: "external_key: #{ids_not_found.join(', ')} not found" }) if ids_not_found.present?
@@ -397,138 +401,15 @@ module DataCycleCore
           mapping
         end
 
-        # The template an incoming @type names. The docs tell integrators to take @type from the
-        # APIv4 output, and that output publishes a content under its schema.api.type where it has
-        # one - an AdditionalInformation is rendered as "dcls:Ergänzende Information" - so matching
-        # the template_name alone left every such template unpushable under the name it is
-        # published as.
-        #
-        # Where the alias is also a template's own name - VTG has an empty legacy "POI" next to
-        # TouristAttraction, which publishes as "dcls:POI" - the one this system may write wins:
-        # its allowed lists are the whole vocabulary a push can mean. Where it may write both, the
-        # template the @type names outright wins over the one merely published as it: ProtectedArea
-        # publishes "dcls:Örtlichkeit", but a push of "dcls:Örtlichkeit" means Örtlichkeit.
-        #
-        # @return [String] a template name, or the @type without its dcls: prefix when no template
-        #   publishes it - Thing.new then raises on it and the caller reports 'invalid @type'
-        def template_name_for(api_type, external_system)
-          template_name = api_type.delete_prefix('dcls:')
-          candidates = DataCycleCore::ThingTemplate.template_names_for_api_type(api_type)
-          return template_name if candidates.blank?
-          return candidates.first if candidates.one?
-
-          allowed = allowed_template_names(external_system)
-          candidates.min_by { |name| [allowed.include?(name) ? 0 : 1, name == template_name ? 0 : 1] }
-        end
-
-        # The templates a push may name at all. allowed_templates alone gates creating one; naming a
-        # template only to link or update it needs allowed_linked_templates as well.
-        def allowed_template_names(external_system)
-          Array.wrap(external_system.default_options&.dig('allowed_linked_templates')) +
-            Array.wrap(external_system.default_options&.dig('allowed_templates'))
-        end
-
-        def allowed_to_create_or_update?(content, data, template, external_system, current_user, path, template_name)
-          # A payload of nothing but @type and @id links an existing thing rather than writing it, so
-          # none of the write gates below apply - the allowed templates least of all, since the thing
-          # being linked was created under whatever template it already has.
-          if data.except('@type', '@id').blank?
-            return true if content.present?
-
-            message = "thing with id #{data['@id']} not found"
-            if path.blank?
-              @status = :not_found
-              @errors.push({ message:, path: })
-            else
-              @warnings.push({ message:, path: })
-            end
-            return false
-          end
-
-          if allowed_template_names(external_system).exclude?(template_name)
-            @errors.push({ message: 'forbidden @type', path: })
-            @status = :forbidden
-            return false
-          end
-
-          if content.nil?
-            if Array.wrap(external_system.default_options&.dig('allowed_templates')).exclude?(template_name)
-              @errors.push({ message: 'readonly @type: not allowed to create', path: })
-              @status = :forbidden
-              return false
-            end
-
-            unless template.embedded? || current_user.can?(:create, template, 'all') || current_user.can?(:create, template, 'push_api')
-              @errors.push({ message: "not allowed to create content with template '#{template_name}'", path: })
-              @status = :forbidden
-              return false
-            end
-          elsif !template.embedded? && !current_user.can?(:update, content) && !current_user.can?(:update, content, 'push_api')
-            @errors.push({ message: 'not allowed to update content', path: })
-            @status = :forbidden
-            return false
-          end
-
-          true
-        end
-
-        def allowed_to_delete?(content, external_system, current_user, external_id)
-          if content.nil?
-            @errors.push({ message: "content with @id '#{external_id}' not found" })
-            @status = :not_found
-            return false
-          end
-
-          if content.embedded?
-            @errors.push({ message: 'embedded content cannot be deleted directly' })
-            @status = :forbidden
-            return false
-          end
-
-          unless current_user.id == content.created_by || current_user.can?(:destroy, content)
-            @errors.push({ message: 'not allowed to delete content' })
-            @status = :forbidden
-            return false
-          end
-
-          if external_system.id != content.external_source_id
-            @errors.push({ message: 'cannot delete things from a different (external) system' })
-            @status = :forbidden
-            return false
-          end
-
-          if external_system.default_options&.dig('allowed_templates')&.exclude?(content.thing_template.template_name)
-            @errors.push({ message: 'not allowed to delete this content with this template' })
-            @status = :forbidden
-            return false
-          end
-          true
-        end
-
-        def allowed_to_demote?(content, external_system, current_user, external_id)
-          if content.nil?
-            @errors.push({ message: "content with @id '#{external_id}' not found" })
-            @status = :not_found
-            return false
-          end
-
-          unless current_user.id == content.created_by || current_user.can?(:demote_primary_external_system, content)
-            @errors.push({ message: "not allowed to demote content with id: #{content.id}" })
-            @status = :forbidden
-            return false
-          end
-
-          if external_system.id != content.external_source_id
-            @errors.push({ message: 'cannot delete things from a different (external) system' })
-            @status = :forbidden
-            return false
-          end
-          true
+        # json_ld_to_translated_data_hash moves every value pushed as [{ '@language', '@value' }] out
+        # of datahash into translations, so datahash alone misses the keys pushed that way.
+        def keys_in_any_locale(datahash)
+          datahash[:datahash].keys | datahash[:translations].values.flat_map(&:keys)
         end
 
         def generate_ignored_keys_warning(datahash, data, p_mapping, p_mapping_orig, path, template)
           data_keys_transformed = data.keys.map { |k| p_mapping[k.underscore] || k.underscore }
-          datahash_keys_transformed = datahash[:datahash].keys.map { |k| p_mapping[k.underscore] || k.underscore }
+          datahash_keys_transformed = keys_in_any_locale(datahash).map { |k| p_mapping[k.underscore] || k.underscore }
           ignored_keys = (data_keys_transformed - datahash_keys_transformed) - ['@type', '@id'] - ['format', 'controller', 'action', 'external_source_id']
           ignored_keys_with_reason = ignored_keys.map { |k| [k, reason_for_ignored_key(k, template, p_mapping_orig)] }
           # ignored_keys_original = Array.new(ignored_keys.size) { |i| data.keys.find { |k| p_mapping[k.underscore] == ignored_keys[i] || k.underscore == ignored_keys[i] } || ignored_keys[i] }
@@ -547,6 +428,19 @@ module DataCycleCore
 
             'property not defined in template'
           end
+        end
+
+        # A value object names its own @language, and content_request checks only @context.@language
+        # against I18n.available_locales. With enforce_available_locales off, a value in 'en-GB' would
+        # land in a thing_translations row that translated_locales hides. Runs after
+        # generate_ignored_keys_warning, which would report a key losing all its values here as
+        # 'property not defined in template'.
+        def reject_unavailable_locales(datahash, p_mapping, path)
+          rejected = datahash[:translations].extract!(*(datahash[:translations].keys - I18n.available_locales.map(&:to_s)))
+          return if rejected.blank?
+
+          values = rejected.flat_map { |locale, locale_hash| locale_hash.keys.map { |key| "'#{(p_mapping[key] || key).camelize(:lower)}' (language '#{locale}' not available)" } }
+          @warnings.push({ message: "Some values were ignored: #{values.join(', ')}", path: })
         end
 
         def get_key_from_path(path)

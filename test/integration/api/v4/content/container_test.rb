@@ -56,6 +56,22 @@ module DataCycleCore
 
             assert_equal(header, data)
           end
+
+          test 'isPartOf survives a warm parent fragment' do
+            # _container_parent_properties.jb assigned json['isPartOf'] inside its Rails.cache.fetch, so
+            # a hit ran no assignment and the attribute went missing. Two different include lists are
+            # what exposes it: the outer contents/show.jb entry is keyed by the include list, the parent
+            # fragment's own key is not, so only the second request reaches the partial on a warm cache.
+            get api_v4_thing_path(id: @article.id, include: 'isPartOf')
+
+            assert_response :success
+            assert_equal(@container.id, response.parsed_body.dig('@graph', 0, 'isPartOf', '@id'))
+
+            get api_v4_thing_path(id: @article.id, include: 'isPartOf,image')
+
+            assert_response :success
+            assert_equal(@container.id, response.parsed_body.dig('@graph', 0, 'isPartOf', '@id'))
+          end
         end
       end
     end

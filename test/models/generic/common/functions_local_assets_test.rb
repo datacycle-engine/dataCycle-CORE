@@ -5,19 +5,10 @@ require 'rack/test'
 
 module DataCycleCore
   class GenericCommonFunctionsLocalAssetsTest < ActiveSupport::TestCase
+    include DataCycleCore::ActiveStorageHelper
+
     SUBJECT = DataCycleCore::Generic::Common::Functions
     IMAGE_FIXTURE = File.join(DataCycleCore::TestPreparations::ASSETS_PATH, 'images', 'test_rgb.jpeg')
-
-    def with_local_import_file(source_file = IMAGE_FIXTURE, extension = '.jpeg')
-      import_dir = Rails.root.join('private', 'import')
-      FileUtils.mkdir_p(import_dir)
-      tmp_file = Tempfile.new(['local_asset', extension], import_dir)
-      FileUtils.cp(source_file, tmp_file.path)
-
-      yield tmp_file.path
-    ensure
-      tmp_file&.close!
-    end
 
     test 'local_asset returns data_hash unchanged when attribute is blank' do
       data_hash = { 'name' => 'no asset' }
@@ -105,7 +96,7 @@ module DataCycleCore
     test 'local_video creates video from allowed local path' do
       video_fixture = File.join(DataCycleCore::TestPreparations::ASSETS_PATH, 'videos', 'test.mp4')
 
-      with_local_import_file(video_fixture, '.mp4') do |file_path|
+      with_local_import_file(video_fixture, extension: '.mp4') do |file_path|
         data_hash = { 'video_url' => file_path }
 
         assert_difference -> { DataCycleCore::Video.count } do

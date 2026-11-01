@@ -81,6 +81,10 @@
 ## Suchen / Filtern von Inhalten
 
 * Volltextsuche
+* Semantische Ähnlichkeitssuche (Vektorsuche): Inhalte ähnlich zu einem anderen Inhalt oder zu einem Suchbegriff, pro Inhaltstyp konfigurierbar
+  (Feature `embedding`, Konfiguration siehe `README.md` des Gems `datacycle-feature-embedding`)
+* Ähnliche Bilder in der Detailansicht eines Bildes und die Dashboard-Filter „Ähnlich zu“ (ein Bild) und
+  „Bilder zu“ (ein Suchbegriff) (Feature `image_finder_pixie`, liest den Bildraum des Features `embedding`)
 * Filtern von Inhalten auf Basis von Klassifizierungen
 * Filtern von Inhalten auf Basis von Sprachen
 * Filtern von Inhalten auf Basis des Erstellers
@@ -166,6 +170,16 @@
 * Einrichten von Bearbeitungsworkflows für einzelne Inhalte bzw. Inhaltscontainer
 * Verwenden von Inhaltspools zum Abbilden des Lebenszyklus von Inhalten (z.B. "Aktuelle Inhalte" und "Archiv")
 * Erstellen/Bearbeiten von Inhalten auf Basis eines anderen Inhalts als Vorlage
+* Textvorschläge für Kurzbeschreibung und Beschreibung aus den Daten eines Inhalts, in der Sprache der
+  Bearbeitungsmaske und erst mit dem Speichern übernommen; Länge, Tonalität und Quellfelder pro
+  Inhaltstyp konfigurierbar, verfügbar mit demselben Recht wie die data.pixies (Feature
+  `description_pixie`, Sprachmodell über das Feature `ai_lector`)
+* Symbolbilder aus den Daten eines Inhalts beim Bild-Attribut: Vorschau in einem Dialog, neue Version
+  mit einer Anmerkung der Redaktion, erst mit "Übernehmen" ein Bild im System; übernommene Bilder
+  gehören zum externen System "dataPixies" (Filter "Externes System", Typ "Duplikat") und tragen
+  den KI-Agenten "stockPixie" (KI-generiert) als Mitwirkenden; Stil, Motiv, Seitenverhältnis und
+  Standardwerte für Rechte und Urheber pro Instanz und Inhaltstyp konfigurierbar (Feature
+  `stock_pixie`, Bildmodell über das Feature `ai_lector`)
 
 
 ## Medienverwaltung

@@ -71,6 +71,22 @@ module DataCycleCore
                 assert_equal(@content.name, response.parsed_body['data'].first['headline'])
               end
 
+              test 'downloads controller rejects a stored filter the user may not read' do
+                DataCycleCore.features[:serialize][:serializers][:json] = true
+                DataCycleCore.features[:download][:downloader][:content][:stored_filter][:enabled] = true
+                DataCycleCore.features[:download][:downloader][:content][:stored_filter][:serializers][:json] = true
+                guest = User.find_by(email: 'guest@datacycle.at')
+
+                assert_not DataCycleCore::Ability.new(guest).can?(:read, @stored_filter)
+
+                sign_out(@current_user)
+                sign_in(guest)
+
+                get "/downloads/stored_filters/#{@stored_filter.id}", params: { serialize_format: 'json' }
+
+                assert_equal(302, response.status)
+              end
+
               def teardown
                 DataCycleCore.features[:serialize][:serializers] = @serialize_config[:serializers].deep_dup
                 DataCycleCore.features[:download][:downloader] = @download_config[:downloader].deep_dup

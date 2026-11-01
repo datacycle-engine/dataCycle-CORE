@@ -6,6 +6,7 @@ import pick from "lodash/pick";
 import throttle from "lodash/throttle";
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import DomElementHelpers from "../helpers/dom_element_helpers";
+import { withMaptoolkitApiKey } from "../helpers/maptoolkit_api_key";
 import MaplibreElevationProfileControl from "./map_controls/maplibre_elevation_profile_control";
 
 // maplibre-gl 6 ships as ES modules and loads its worker from a sibling of its own dist file,
@@ -317,7 +318,8 @@ class MapLibreGlViewer {
 				if (this.credentials?.api_key) {
 					options.Authorization = `Bearer ${this.credentials.api_key}`;
 				}
-				const response = await fetch(newStyle, { headers: options });
+				const url = withMaptoolkitApiKey(newStyle, this.credentials?.api_key);
+				const response = await fetch(url, { headers: options });
 				newStyle = await response.json();
 			}
 

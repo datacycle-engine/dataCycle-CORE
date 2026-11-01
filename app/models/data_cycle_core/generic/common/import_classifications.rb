@@ -4,7 +4,8 @@ module DataCycleCore
   module Generic
     module Common
       module ImportClassifications
-        def import_classifications(
+        # Returns false when a locale failed, see Extensions::ImportConcepts#import_concept_schemes.
+        def import_classifications( # rubocop:disable Naming/PredicateMethod
           utility_object, tree_name, load_root_classifications, load_child_classifications,
           load_parent_classification_alias, extract_data, options
         )
@@ -14,6 +15,7 @@ module DataCycleCore
           param_types = [:key, :keyreq]
 
           external_source_id = utility_object.external_source.id
+          failed = false
           init_logging(utility_object) do |logging|
             utility_object.with_mongodb do
               each_locale(utility_object.locales) do |locale|
@@ -98,7 +100,8 @@ module DataCycleCore
                       logging.phase_partial(step_label, item_count, times)
                     end
                   rescue StandardError => e
-                    logging.phase_failed(e, utility_object.external_source, step_label, utility_object.step_name, 'import_failed.datacycle')
+                    failed = true
+                    logging.phase_failed(e, utility_object.external_source, step_label, utility_object.step_name, 'import_failed.datacycle', utility_object.credential_key)
                   ensure
                     logging.phase_finished(step_label, item_count, Time.current - times.first)
                   end
@@ -106,6 +109,8 @@ module DataCycleCore
               end
             end
           end
+
+          !failed
         end
 
         def import_classifications2(

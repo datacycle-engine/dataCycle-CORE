@@ -11,5 +11,9 @@ module DataCycleCore
       # config.yjit only asks railties to call RubyVM::YJIT.enable, a no-op on a build without it
       assert_predicate(RubyVM::YJIT, :enabled?) if RbConfig::CONFIG['YJIT_SUPPORT'] == 'yes'
     end
+
+    test "the pending migration check reads the app's migration paths, not db/migrate alone" do
+      assert_empty Rails.application.paths['db/migrate'].to_a - ActiveRecord::Migrator.migrations_paths
+    end
   end
 end

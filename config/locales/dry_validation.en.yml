@@ -20,6 +20,8 @@ en:
           invalid_overlay_type: overlay is not allowed for this attribute type
         compute:
           conflicting_deferral: "invalid compute: set either async (recomputed by a background job) or after_save (recomputed synchronously in the same request), not both"
+        default_value:
+          computed_default: "invalid default_value: set either compute or default_value, not both - the compute has to return the value the default would fill in"
         data:
           missing_schema_type_or_ancestors: "schema_type or schema_ancestors have to be defined."
         reserved_property_name: "property name is reserved as database column"

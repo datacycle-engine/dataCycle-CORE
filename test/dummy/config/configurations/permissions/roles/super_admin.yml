@@ -1,0 +1,8 @@
+# the right the aiLector's dropdown and the pixies on its backend ask for (#47878,
+# Feature::Concerns::AiLectorPixie#model_allowed?), which projects grant as "data.pixies verwenden"
+ai_lector:
+  actions:
+    - :ai_lector
+  segment: SubjectByConditions
+  parameters:
+    - - DataCycleCore::DataAttribute

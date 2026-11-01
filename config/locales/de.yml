@@ -154,8 +154,15 @@ de:
     all: Alle
 
   import_steps:
+    last_successful_run: Letzter erfolgreicher Lauf
+    latest_run: Letzter Lauf
+    latest_run_info: 'Enthält auch Teil- und Zugangsdaten-spezifische Läufe (by_cred). Der Status fasst die aufgezeichneten Schrittergebnisse über die Zugangsdaten hinweg zusammen; ein grünes Häkchen bedeutet nicht zwingend, dass ein neuer Gesamtlauf erfolgreich war.'
     last_try: Letzter Versuch
     last_successful_try: Letzter erfolgreicher Versuch
+    per_credential: "Pro Zugangsdaten (%{failed} von %{total} fehlerhaft)"
+    more_credentials: "… und %{rest} weitere"
+    credential_run: by_cred
+    full_run: Gesamtlauf
 
   view_modes:
     grid: Kacheln
@@ -285,10 +292,18 @@ de:
       placeholder_label: Platzhalter
     override_warning: "Soll das Feld %{data} überschrieben werden?"
     override_focus: Felder hervorheben
+    override_preview: Neuer Text
     reload_page: Seite neu laden
     upload:
       running: Es gibt noch laufende Uploads!
       missing_metadata: Fehlende Metadaten!
+      missing_metadata_fields: "Fehlende Metadaten: %{fields}"
+      validation_failed: "Metadaten konnten nicht geprüft werden (%{status})"
+      incomplete_files: "%{count} von %{total} Dateien ohne vollständige Metadaten"
+      confirm_partial_save_header: Nur vollständige Dateien speichern
+      confirm_partial_save_html:
+        one: "Nur <b>%{ready}</b> von %{total} Dateien speichern? <b>%{count}</b> Datei ohne vollständige Metadaten oder mit Fehler bleibt im Dialog."
+        other: "Nur <b>%{ready}</b> von %{total} Dateien speichern? <b>%{count}</b> Dateien ohne vollständige Metadaten oder mit Fehler bleiben im Dialog."
       processing: wird verarbeitet
       found_duplicate: Duplikate gefunden!
       uploaded_successfully: hochgeladen, OK
@@ -395,6 +410,13 @@ de:
     image_description_pixie:
       no_suggestion: Für dieses Attribut wurde kein Text vorgeschlagen.
       failed: Der Textvorschlag konnte nicht geladen werden.
+    description_pixie:
+      no_suggestion: Es sind zu wenig Daten vorhanden, um einen Text zu generieren.
+      failed: Der Textvorschlag konnte nicht erstellt werden.
+    stock_pixie:
+      no_image: Es sind zu wenig Daten vorhanden, um ein Bild zu generieren.
+      failed: Das Bild konnte nicht generiert werden.
+      expired: Dieses Bild kann nicht mehr übernommen werden. Bitte eine neue Version generieren.
     classification_pixie:
       classification_error_title: Klassifizierungsfehler
       apply_error_title: Fehler beim Übernehmen
@@ -859,6 +881,7 @@ de:
     demote_to_sync:
       tooltip: primäres externes System in externe Verknüpfung umwandeln
       success: primäres externes System wurde in externe Verknüpfung umgewandelt
+      download_error: 'Die Datei des Inhalts konnte nicht übernommen werden, das primäre externe System wurde nicht umgewandelt: %{error}'
       warning_html: '<p>primäres externes System in externe Verknüpfung
         umwandeln?</p><div class="callout alert">Das beeinflusst
         möglicherweise die Funktion eines Importers!</div>'
@@ -997,12 +1020,6 @@ de:
         unlocked_html: Sie können sich ab sofort mit Ihren Zugangsdaten einloggen und
           die freigegebenen Inhalte nutzen! Bei Fragen wenden Sie sich bitte
           direkt an uns.
-    translate:
-      inline_success: Der Text wurde von %{source_locale} nach %{target_locale} übersetzt.
-      error_code:
-        401: &translate_error_code_401 "Der Zugriff auf die DeepL API wurde verweigert"
-        403: *translate_error_code_401
-        456: "Das Kontingent für die DeepL API wurde aufgebraucht"
     user_registration:
       mailer:
         subject: Ein neuer Benutzer wurde erstellt
@@ -1022,7 +1039,27 @@ de:
       focus_point_hint: Der annotationPixie bestimmt den Fokuspunkt aus der Bildanalyse.
     image_description_pixie:
       title: imageDescriptionPixie
+      section_title: Image Description Pixie
       generate_for: Text für %{data} generieren
+    description_pixie:
+      title: descriptionPixie
+      section_title: Description Pixie
+      generate_for: Text für %{data} generieren
+    stock_pixie:
+      title: stockPixie
+      generate: Symbolbild generieren
+      dialog_title: Symbolbild generieren
+      drawing: Das Bild wird generiert
+      note: Anmerkung für die nächste Version
+      note_placeholder: z. B. Winterstimmung, keine Personen
+      new_version: Neue Version
+      accept: Übernehmen
+    image_finder_pixie:
+      title: imageFinderPixie
+      similar_contents: Ähnliche Bilder (%{count})
+      score: Score
+      score_method: Embedding (Bild)
+      distance: "Kosinus-Distanz: %{distance}"
     focus_point_editor:
       button_title: Fokuspunkt festlegen
       editing_button_title: Bearbeitung beenden
@@ -1144,15 +1181,30 @@ de:
       nominativ: die gespeicherte Suche
       akkusativ: die gespeicherte Suche
     send_subject: Geteilter Link zu einem Inhalt
-    copy_subject: 'Kopie: Geteilter Link zu einem Inhalt'
     notice: Hinweis
     from: "%{from}"
+    sign_in: Melden Sie sich zum Öffnen mit Ihrer E-Mail-Adresse und Ihrem Passwort an. Falls Sie noch kein Passwort haben, legen Sie auf der Anmeldeseite über „%{link}“ eines fest.
+    login_required:
+      subject: Geteilte Links erfordern jetzt eine Anmeldung
+      text:
+        one: 'Aus Sicherheitsgründen meldet Sie der folgende Link, der mit Ihnen geteilt wurde, nicht mehr automatisch an:'
+        other: 'Aus Sicherheitsgründen melden Sie die folgenden Links, die mit Ihnen geteilt wurden, nicht mehr automatisch an:'
+      shared_by: geteilt von %{creator}
+      instructions:
+        one: Der Link bleibt gültig. Melden Sie sich zum Öffnen mit Ihrer E-Mail-Adresse und Ihrem Passwort an. Falls Sie noch kein Passwort haben, fordern Sie unten einen Link zum Festlegen an.
+        other: Die Links bleiben gültig. Melden Sie sich zum Öffnen mit Ihrer E-Mail-Adresse und Ihrem Passwort an. Falls Sie noch kein Passwort haben, fordern Sie unten einen Link zum Festlegen an.
+      action: Passwort festlegen
     external_link_text_html: 'Sie haben einen neuen Inhalt mit dem Titel "%{title}" angelegt.'
     external_link_button_notice: Über den folgenden Link können Sie noch fehlende Details ergänzen.
     external_link_instructions: Anleitung zum Erfassen von Inhalten
 
   filter:
     add: Filter hinzufügen
+    similar_to: Ähnlich zu
+    similar_to_unavailable: nicht verfügbar
+    similar_to_placeholder: Bild suchen oder ID einfügen
+    similar_to_query: Bilder zu
+    similar_to_query_placeholder: Begriff, z. B. Parkplatz
     language: Sprache
     external_source: Externe Quelle
     external_system: Externe Systeme
@@ -1343,6 +1395,7 @@ de:
     graph_filter: Über Verknüpften Inhalt filtern...
     aggregate_filter: nach Aggregaten filter...
     duplicate_candidate_filter: nach potentiellen Duplikaten filtern...
+    similar_to: nach Bildinhalt filtern...
 
   sortable:
     default: Standard
@@ -1434,6 +1487,7 @@ de:
       classification_overview: Klassifizierungsübersicht
       classification_administration: Klassifizierungsadministration
       content_classifier: classificationPixie
+      annotation_pixie: annotationPixie
     entry_tooltips:
       backend: Klassifizierungen werden im Dashboard angezeigt
       show: Klassifizierungen werden in der Detail-Ansicht immer aufgeklappt angezeigt
@@ -1459,8 +1513,10 @@ de:
         Klassifizierungsverwaltung sichtbar und verwaltbar, wenn die aktuelle
         Rolle des Benutzers die entsprechenden Berechtigungen hat
       content_classifier: Klassifizierungsbaum ist in der Auswahl für das classificationPixie verfügbar
+      annotation_pixie: Klassifizierungsbaum ist in der Auswahl für das annotationPixie verfügbar
 
   classification_administration:
+    concept_scheme_description_hint: "Kurz halten: Die Beschreibung steht in der API und geht mit jeder Übersicht der Klassifizierungsbäume in den Kontext von KI-Assistenten (MCP)."
     mapped_to: Klassifizierung wird von einer anderen Klassifizierung gemapped
     move:
       success: Die Klassifizierung wurde erfolgreich verschoben
@@ -1785,6 +1841,7 @@ de:
       start_date: "Kein Start-Datum angegeben, setze auf 1970-01-01."
       address_not_found: Adresse nicht gefunden
       address_ambiguous: Adresse nicht eindeutig
+      address_unverifiable: Adresse gefunden, Postleitzahl aber nicht überprüfbar
       telephone_din5008: Das Format der Telefonnummer ist nicht laut DIN 5008,
         gültiges Beispiel +43 1 123456
       required: "sollte ausgefüllt werden."
@@ -1799,6 +1856,7 @@ de:
       invalid_parent: "Ungültiges Eltern Objekt."
       invalid_parent_attr: "Ungültige Eltern Attribute."
       no_permission: "Keine Berechtigung."
+      n8n_sign_in_failed: "Die Anmeldung bei n8n ist fehlgeschlagen. Bitte später erneut versuchen oder den Support kontaktieren."
       invalid: "%{data} konnte nicht erstellt werden."
       email_exists: "Für diese E-Mail existiert bereits ein Link"
       no_source: "Keine gültige Vorlage angegeben"
@@ -1907,6 +1965,7 @@ de:
       data_cycle_core/utility/duplicate_candidate/name_similarity: Ähnlichkeit (Name)
       data_cycle_core/utility/duplicate_candidate/only_name_and_locality: Exakte Übereinstimmung (Name, Ort)
       data_cycle_core/utility/duplicate_candidate/only_name_and_classification: Exakte Übereinstimmung (Name, Klassifizierung)
+      data_cycle_core/utility/duplicate_candidate/name_similarity_and_classification: Ähnlichkeit (Name, Klassifizierung)
       data_cycle_core/utility/duplicate_candidate/manual: Manuell markiert
 
   activerecord:
@@ -2047,9 +2106,6 @@ de:
       data_cycle_core/collection:
         one: Inhaltssammlung/gespeicherte Suche
         other: Inhaltssammlungen/gespeicherte Suchen
-      data_cycle_core/feature/translate:
-        one: Übersetzung
-        other: Übersetzungen
       doorkeeper/application:
         one: Oauth Anwendung
         other: Oauth Anwendungen
@@ -2057,6 +2113,7 @@ de:
       data_cycle_core/watch_list:
         manual_order: Manuelle Sortierung als Standard-Sortierung verwenden
       data_cycle_core/concept_scheme:
+        description: Beschreibungstext
         visibility: Sichtbar in
         change_behaviour: Änderungsverhalten
         external_key: Externe ID
@@ -2197,6 +2254,164 @@ de:
     dashboard: Dashboard
     additional_menu_links:
       grafana: Grafana
+    ai_cockpit:
+      title: aiCockpit
+      skip_to_content: Zum Inhalt springen
+      nav:
+        label: Hauptnavigation
+        home: aiCockpit Start
+        start: Start
+        chats: Chats
+        workflows: Workflows
+        usage: Verbrauch
+        opens_open_webui: öffnet Open WebUI
+        opens_n8n: öffnet n8n
+        opens_portal: öffnet das Portal
+      account:
+        label: Profil und Abmelden
+        button: "%{initials}, Profil und Abmelden"
+        profile: Profil in Open WebUI
+        sign_out: Abmelden
+      greeting:
+        morning: Guten Morgen, %{name}.
+        day: Guten Tag, %{name}.
+        evening: Guten Abend, %{name}.
+        lead: Womit fangen wir heute an?
+      composer:
+        label: Eure Frage an das aiCockpit
+        placeholder: Fragt nach Events, Touren, Öffnungszeiten oder lasst Texte schreiben
+        placeholder_mobile: Fragt nach Events, Touren oder Öffnungszeiten
+        model: Modell
+        model_default: Standard
+        start: Chat starten
+        start_mobile: Starten
+        sources: Datenquellen
+        hint: Öffnet in Open WebUI. Eure Frage, das Modell und die Datenquellen werden übernommen.
+        hint_mobile: Öffnet in Open WebUI mit Frage, Modell und Datenquellen.
+        too_long: Bitte kürzt die Frage
+      glance:
+        title: Auf einen Blick
+        usage:
+          monthly:
+            headline: Token im %{month}
+            budget: vom Monatsbudget
+            gauge: "%{percent} Prozent des Monatsbudgets verbraucht"
+          weekly:
+            headline: Token diese Woche
+            budget: vom Wochenbudget
+            gauge: "%{percent} Prozent des Wochenbudgets verbraucht"
+          daily:
+            headline: Token heute
+            budget: vom Tagesbudget
+            gauge: "%{percent} Prozent des Tagesbudgets verbraucht"
+          total:
+            headline: Token bisher
+            budget: vom Budget
+            gauge: "%{percent} Prozent des Budgets verbraucht"
+        view_usage: Verbrauch ansehen
+        next_run: Nächster Lauf
+        next_run_of: "%{name}, %{time}"
+        failures:
+          one: 1 Workflow mit Fehler
+          other: "%{count} Workflows mit Fehler"
+        to_list: Zur Liste
+      chats:
+        title: Weiter, wo ihr aufgehört habt
+        loading: Chats werden geladen
+        empty_title: Noch keine Chats
+        empty_text: Stellt oben eure erste Frage. Eure Chats aus Open WebUI erscheinen dann hier.
+        try_example: Beispiel ausprobieren
+        try_example_hint: Füllt das Chatfeld mit „%{prompt}“
+        all: Alle Chats
+        all_mobile: Alle Chats in Open WebUI
+      time:
+        just_now: gerade eben
+        minutes_ago: vor %{count} Min.
+        hours_ago: vor %{count} Std.
+        yesterday: Gestern
+        weekdays: [So., Mo., Di., Mi., Do., Fr., Sa.]
+        months: [Jan., Feb., März, Apr., Mai, Juni, Juli, Aug., Sep., Okt., Nov., Dez.]
+        day_month: "%{day}. %{month}"
+        day_month_year: "%{day}. %{month} %{year}"
+        today_at: Heute %{time}
+        tomorrow_at: Morgen %{time}
+        weekday_at: "%{day} %{time}"
+        date_at: "%{day}. %{month}, %{time}"
+      workflows:
+        title: Eure Workflows
+        loading: Workflows werden geladen
+        empty_title: Noch keine Workflows
+        empty_text: Startet mit einer Vorlage oder legt in n8n einen leeren Workflow an. Workflows, die für das aiCockpit freigegeben sind, erscheinen hier.
+        new_from_template: Aus Vorlage
+        new_blank: Leer anlegen
+        marketplace: Fertige Workflows im feratelAIplus-Marktplatz
+        all: Alle in n8n
+        all_mobile: Alle Workflows in n8n
+        new: Neuer Workflow
+        groups:
+          own: Meine Workflows
+          shared: Gemeinsame Workflows
+        trigger:
+          schedule: Zeitplan
+          event: Bei neuem Event
+          manual: Manuell
+          daily: Täglich, %{time}
+          weekly: "%{day}, %{time}"
+        switch:
+          schedule: Zeitplan %{name} aktiv
+          event: Auslöser %{name} aktiv
+        switched:
+          schedule_on: Zeitplan von %{name} aktiviert
+          schedule_off: Zeitplan von %{name} pausiert
+          event_on: Auslöser von %{name} aktiviert
+          event_off: Auslöser von %{name} pausiert
+        undo: Rückgängig
+        switch_failed: Schalten fehlgeschlagen
+        status:
+          idle: Bereit
+          success: Erfolgreich
+          error: Fehler
+          running: Läuft
+          canceled: Abgebrochen
+          unknown: Status unbekannt
+        started_at: Gestartet %{time}
+        running_hint: Der Status aktualisiert sich von selbst.
+        log: Protokoll
+        edit: Bearbeiten
+        view_in_n8n: Live in n8n
+        run: Ausführen
+        run_starting: Wird gestartet …
+        run_running: Läuft …
+        run_toast:
+          started: "%{name} gestartet"
+          success: "%{name} abgeschlossen"
+          error: "%{name} mit Fehler beendet"
+          canceled: "%{name} abgebrochen"
+          failed: "%{name} konnte nicht gestartet werden."
+          running: "%{name} läuft schon."
+        stale_title: n8n antwortet gerade nicht.
+        stale_text: Ihr seht den Stand von %{time}, Ausführen und Schalter sind gesperrt.
+      toast:
+        close: Schließen
+      starter:
+        name: aiCockpit-Starter (dataCycle)
+        description: Startet Workflows aus dem aiCockpit von dataCycle. dataCycle hat ihn angelegt und verwaltet ihn, bitte nicht ändern.
+        note: "## Von dataCycle verwaltet\nDieser Workflow startet eure Workflows aus dem aiCockpit. dataCycle hat ihn angelegt und legt ihn neu an, wenn er fehlt. Bitte nicht ändern: Ohne ihn lassen sich im aiCockpit keine Workflows ausführen."
+      tile_error:
+        title: Dieser Bereich konnte nicht geladen werden.
+        retry: Erneut versuchen
+      footer:
+        by: aiCockpit by pixelpoint und dataCycle
+        imprint: Impressum
+        help: Hilfe
+        privacy: Datenschutz
+        marketplace: Mehr Agenten und Workflows im feratelAIplus-Marktplatz
+        portal: Zum feratelAIplus-Portal
+      theme:
+        label: Darstellung
+        system: "Darstellung: Auto"
+        light: "Darstellung: Hell"
+        dark: "Darstellung: Dunkel"
     classifications_adminitration:
       classification:
         submit_loading_message: Das Speichern kann mehrere Minuten dauern, bitte haben Sie etwas Geduld
@@ -2312,7 +2527,6 @@ de:
         style=\"color:#333333;text-decoration:underline;text-underline:underlin\
         e; font-weight: bold;font-style: italic\">%{title}</span></a>” mit Ihnen
         geteilt.<br><br>%{n_type} steht nun zum Download bereit.</span>"
-      copy_link_html: "<span style=\"font-size:12pt; font-family: 'Lato', 'Lucida Grande', 'Segoe', Arial, sans-serif;color:#333333\"><strong>%{user}</strong> hat %{a_type} “%{title}” mit <strong>%{receiver}</strong> geteilt. Den Link zum Inhalt erhält nur %{receiver}.</span>"
       create_link: Neuen Link erstellen
     static:
       imprint: Impressum
@@ -3045,6 +3259,7 @@ de:
     data_cycle_core/error/api/bad_request_error:
       unknown_parameter: Unbekannter Query Parameter
       invalid_parameter: Ungültiger Query Parameter
+      response_too_large: Antwort zu groß
     data_cycle_core/error/api/expired_content_error:
       expired_content: Inhalt ist abgelaufen
     data_cycle_core/error/api/invalid_argument_error: Ungültiger Query Parameter

@@ -60,10 +60,10 @@ module DataCycleCore
       assert_equal 'block', DataCycleCore::CheckForDuplicatesJob.concurrency_on_conflict.to_s
 
       job = DataCycleCore::CheckForDuplicatesJob.new(UUID)
-      running = create_queue_row(job)
+      running = claim_queue_row(create_queue_row(job))
 
       # the waiting slot is still free, and what goes into it is what carries the newest state
-      assert_predicate running, :ready?
+      assert_predicate running.reload, :claimed?
       assert_enqueued_jobs 1, only: DataCycleCore::CheckForDuplicatesJob do
         assert DataCycleCore::CheckForDuplicatesJob.perform_later(UUID)
       end

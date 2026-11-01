@@ -92,18 +92,20 @@ module DataCycleCore
       end
     end
 
+    # Active Record's pending check reads ActiveRecord::Migrator.migrations_paths, not the app's db/migrate
+    # paths that every dataCycle gem's append_migrations extends, and db:load_config copies them over in db:*
+    # tasks only: check_all_pending! in dc:oauth:clients:upsert would see the app's db/migrate alone.
+    # after_initialize runs once every gem has appended its paths.
+    config.after_initialize do |app|
+      ActiveRecord::Migrator.migrations_paths = app.config.paths['db/migrate'].to_a
+    end
+
     # include rake_tasks
     rake_tasks do
       Doorkeeper::Rake.load_tasks
     end
 
     config.autoload_once_paths << "#{root}/app/middlewares"
-
-    if Rails.env.development? # needed for reloading yml configurations in development context
-      config.eager_load_paths += Dir['config/configurations/**/*.yml']
-      config.eager_load_paths += Dir['vendor/gems/data-cycle-core/config/configurations/**/*.yml']
-      config.eager_load_paths += Dir['vendor/gems/datacycle-*/config/configurations/**/*.yml']
-    end
 
     config.before_initialize do |app|
       # resolve *_FILE=/run/secrets/* env vars into their plain counterparts

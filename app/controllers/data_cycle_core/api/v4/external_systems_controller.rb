@@ -159,22 +159,21 @@ module DataCycleCore
           return_logger = lambda { |return_status, data|
             @webhook_logger.info("[#{return_status}] [Request #{request.request_id}] Returning for webhook (APIv4). Return value: #{data}")
           }
-
-          if strategy.nil?
-            return_value = { error: 'endpoint not active' }
-            status = :not_found
+          reject_with = lambda { |error, status|
+            return_value = { error: }
             return_logger.call(status, return_value)
-            return return_value, status
-          end
+            [return_value, status]
+          }
 
-          locale = params.dig(:@context, :@language)
+          return reject_with.call('endpoint not active', :not_found) if strategy.nil?
+
+          locale = context_language
           locale = I18n.default_locale if locale.blank?
-          unless locale.to_sym.in?(I18n.available_locales)
-            return_value = { error: "Invalid locale. Allowed are: #{I18n.available_locales.join(', ')}" }
-            status = :bad_request
-            return_logger.call(status, return_value)
-            return return_value, status
-          end
+          return reject_with.call("Invalid locale. Allowed are: #{I18n.available_locales.join(', ')}", :bad_request) unless locale.to_sym.in?(I18n.available_locales)
+
+          conflicting = conflicting_languages(strategy, locale).join(', ')
+          return reject_with.call("A #{type} applies to the content in all languages and does not read #{conflicting}.", :bad_request) if conflicting.present? && type.in?([:delete, :demote])
+          return reject_with.call("Set the language to write via @context.@language. This request would write '#{locale}' and does not read #{conflicting}.", :bad_request) if conflicting.present?
 
           I18n.with_locale(locale) do
             responses = content_params.map do |data|
@@ -201,6 +200,26 @@ module DataCycleCore
             return_logger.call(status, return_value)
             return return_value, status
           end
+        end
+
+        # The JSON-LD push writes plain values in the language of @context.@language, so a
+        # ?language=en next to German texts would overwrite the German ones without a warning. The
+        # other strategies of this endpoint (e.g. Sulu, Amtangee) have their own payload formats, so a
+        # ?locale in the URL a third party configured for them is left alone.
+        # @return [Array<String>] the languages named elsewhere that differ from locale, e.g. ['?language=en']
+        def conflicting_languages(strategy, locale)
+          return [] unless strategy.is_a?(DataCycleCore::Generic::DataCycleApiV4::Webhook)
+
+          named = request.query_parameters.slice('language', 'locale').map { |key, language| ["?#{key}", language] }
+          named += content_params.filter_map { |data| ['@language', data['@language']] if data.key?('@language') }
+          named.filter_map { |place, language| "#{place}=#{language}" unless language.blank? || language == locale.to_s }.uniq
+        end
+
+        # @context comes as an object or as the array the API v4 output renders, e.g.
+        # ["https://schema.org/", { "@language": "en" }]; as in JSON-LD, the last @language wins.
+        # @return [String, nil] e.g. 'en'
+        def context_language
+          Array.wrap(params[:@context]).filter_map { |context| context[:@language] if context.respond_to?(:key?) }.last
         end
 
         # Checks if the external system has an allowed API strategy and initializes it with the necessary parameters.

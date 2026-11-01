@@ -67,13 +67,28 @@ module DataCycleCore
       render json: { html: html.strip }
     end
 
-    # the source's own id is what the copy must not carry; ids nested below stay, set_embedded links
-    # what they name and _default decides per block whether the copy keeps the link
+    # The source's own id is what the copy must not carry, and so are the ids of its nested blocks:
+    # _default renders those as copies of their own, and the save of the transient copy may not take
+    # up blocks the source holds (Content::EmbeddedReferenceGuard). A flagged nested block
+    # (Feature::ReusableEmbedded) keeps its id, as the copy links it -- as in a page duplicate
+    # (DataHashService.embedded_named_in).
     def embedded_copy_data
       data = render_embedded_object_params[:copy_data].to_h
       data.delete('id')
       data['datahash']&.delete('id')
+
+      unshared_ids = DataCycleCore::DataHashService.embedded_named_in(data).values.reject { |thing| thing.try(:reusable?) }.map(&:id)
+      drop_copy_data_ids!(data, unshared_ids)
       data
+    end
+
+    def drop_copy_data_ids!(value, ids)
+      case value
+      when ::Array then value.each { |v| drop_copy_data_ids!(v, ids) }
+      when ::Hash
+        value.delete('id') if ids.include?(value['id'])
+        value.each_value { |v| drop_copy_data_ids!(v, ids) }
+      end
     end
 
     def render_embedded_object_params

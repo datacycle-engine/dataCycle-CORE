@@ -35,7 +35,7 @@ module DataCycleCore
     # a concept from a scheme the pixie renders no editor for, so it can only survive a save through
     # the retained hidden fields
     def foreign_concept
-      visible_ids = DataCycleCore::ConceptScheme.visible('content_classifier').pluck(:id)
+      visible_ids = DataCycleCore::ConceptScheme.visible('annotation_pixie').pluck(:id)
       DataCycleCore::Concept.where(assignable: true).where.not(concept_scheme_id: visible_ids).first
     end
 

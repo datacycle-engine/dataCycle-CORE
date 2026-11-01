@@ -63,6 +63,21 @@ module DataCycleCore
       assert_equal file_name_png, response.header['Content-Disposition']&.split(';')&.second&.remove('filename=', '"')&.squish
     end
 
+    test 'serves an svg original as a download and a raster original inline' do
+      svg = upload_svg_image 'test_transparent.svg'
+
+      get local_blob_path(id: svg.id, file: 'test_transparent.svg'), params: {}, headers: { referer: root_path }
+
+      assert_response :success
+      assert_equal 'image/svg+xml', response.header['Content-Type']
+      assert_match(/\Aattachment;/, response.header['Content-Disposition'])
+
+      get local_blob_path(id: upload_image('test_rgb.jpeg').id, file: 'test_rgb.jpeg'), params: {}, headers: { referer: root_path }
+
+      assert_response :success
+      assert_match(/\Ainline;/, response.header['Content-Disposition'])
+    end
+
     test 'return 404 for missing files' do
       get File.join(Rails.application.config.asset_host, '/assets/image/4a716959-b68d-4cce-a097-c428db7c9922/not_existing/test_rgbjpeg'), params: {}, headers: {
         referer: root_path

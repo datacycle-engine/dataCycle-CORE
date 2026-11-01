@@ -144,6 +144,14 @@ module DataCycleCore
 
         assert_raises(SUBJECT::Error) { cleanup(external_system: system).stale }
       end
+
+      # every delete job it would queue for a deactivated system could only fail (#52097)
+      test 'it raises for a deactivated system before anything is queued, but still reports on a dry run' do
+        system = DataCycleCore::ExternalSystem.create!(name: 'Stale Cleanup Deactivated ES', deactivated: true, config: @external_system.config)
+
+        assert_raises(DataCycleCore::Error::ExternalSystemDeactivatedError) { cleanup(external_system: system, execute: true).stale }
+        assert_nothing_raised { cleanup(external_system: system).stale.to_a }
+      end
     end
   end
 end

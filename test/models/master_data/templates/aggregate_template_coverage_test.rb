@@ -43,10 +43,11 @@ module DataCycleCore
         end
 
         test 'slug_definition builds a slug compute definition' do
-          result = build({ name: 'X' }).send(:slug_definition, key: 'slug', prop: { 'type' => 'string' })
+          result = build({ name: 'X' }).send(:slug_definition, key: 'slug', prop: { 'type' => 'string', 'default_value' => { 'module' => 'Slug', 'method' => 'generate_slug' } })
 
           assert_equal('slug', result.first.first)
           assert_equal('Slug', result.first.last.dig('compute', 'module'))
+          assert_not(result.first.last.key?('default_value'))
         end
 
         test 'transform_nested_properties! marks nested properties as readonly' do

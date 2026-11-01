@@ -6,10 +6,10 @@ module DataCycleCore
   module Mcp
     module Servers
       # Unit tests for SingleEndpointServer#call itself -- the locale-resolution, description-
-      # interpolation and context-merge logic that the class implements. Complements
-      # test/integration/api/v4/mcp/{mcp_tools_test,mcp_authorization_test}.rb, which exercise the
-      # built MCP::Server end-to-end over HTTP but never assert on the construction logic below
-      # (both integration suites always call through with @endpoint.language left unset).
+      # interpolation and context-merge logic that the class implements. Complements the suites in
+      # test/integration/api/v4/mcp, which exercise the built MCP::Server end-to-end over HTTP but
+      # never assert on the construction logic below (they always call through with
+      # @endpoint.language left unset).
       class SingleEndpointServerTest < DataCycleCore::TestCases::ActiveSupportTestCase
         include DataCycleCore::McpTestHelper
 
@@ -45,22 +45,19 @@ module DataCycleCore
           assert configuration.validate_tool_call_arguments, 'argument validation must survive the result setting'
         end
 
-        test 'call resolves the locale from the first entry of stored_filter.language and interpolates the endpoint name' do
+        test 'call resolves the locale from the first entry of stored_filter.language' do
           server = build_server(@endpoint_first_wins).call
           tool_class = DataCycleCore::Mcp::Tools::SearchContents
-          expected_description = tool_class.description(locale: :en, endpoint_name: @endpoint_first_wins.name)
 
-          assert_equal expected_description, server.tools[tool_class.tool_name].description
-          assert_not_equal tool_class.description(locale: :de, endpoint_name: @endpoint_first_wins.name), server.tools[tool_class.tool_name].description
-          assert_includes server.tools[tool_class.tool_name].description, @endpoint_first_wins.name
+          assert_equal tool_class.description(locale: :en), server.tools[tool_class.tool_name].description
+          assert_not_equal tool_class.description(locale: :de), server.tools[tool_class.tool_name].description
         end
 
         test 'call falls back to I18n.default_locale when stored_filter.language is blank' do
           server = build_server(@endpoint_no_language).call
           tool_class = DataCycleCore::Mcp::Tools::SearchContents
-          expected_description = tool_class.description(locale: I18n.default_locale, endpoint_name: @endpoint_no_language.name)
 
-          assert_equal expected_description, server.tools[tool_class.tool_name].description
+          assert_equal tool_class.description(locale: I18n.default_locale), server.tools[tool_class.tool_name].description
         end
 
         # Api::V4::McpController sets language to ['all'] whenever the request does not ask for a
@@ -72,7 +69,7 @@ module DataCycleCore
           tool_class = DataCycleCore::Mcp::Tools::SearchContents
           description = server.tools[tool_class.tool_name].description
 
-          assert_equal tool_class.description(locale: I18n.default_locale, endpoint_name: @endpoint_all_language.name), description
+          assert_equal tool_class.description(locale: I18n.default_locale), description
           assert_not_includes description, 'translation missing'
         end
 
@@ -80,7 +77,7 @@ module DataCycleCore
           server = build_server(@endpoint_all_then_real).call
           tool_class = DataCycleCore::Mcp::Tools::SearchContents
 
-          assert_equal tool_class.description(locale: :en, endpoint_name: @endpoint_all_then_real.name), server.tools[tool_class.tool_name].description
+          assert_equal tool_class.description(locale: :en), server.tools[tool_class.tool_name].description
         end
 
         # The seam at which the resolved locale reaches the SCHEMA: to_mcp_tool receives it in

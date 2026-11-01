@@ -21,6 +21,16 @@ module DataCycleCore
           assert_includes(report.data.columns, 'creator')
         end
 
+        # #50673: opening a stored filter only moves seen_at, so that is the last dashboard use
+        test 'last_used_dashboard reports seen_at, not updated_at' do
+          filter = DataCycleCore::StoredFilter.create!(name: 'Usage Report Seen At', language: ['de'])
+          filter.update_columns(seen_at: Time.zone.local(2026, 1, 2, 10), updated_at: Time.zone.local(2025, 1, 2, 10))
+
+          row = report.data.to_a.find { |r| r['name'] == filter.name }
+
+          assert_equal filter.seen_at, row['last_used_dashboard'].in_time_zone
+        end
+
         test 'translated_headings maps every column including the month heading' do
           report_instance = report
           report_instance.instance_variable_set(:@data, ActiveRecord::Result.new(['downloads_by_month', 'creator'], []))

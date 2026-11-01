@@ -33,25 +33,5 @@ module DataCycleCore
 
       assert_response :not_found
     end
-
-    test 'authorize is forbidden for a non google business external system' do
-      es = DataCycleCore::ExternalSystem.create!(name: 'Cov Authorize', identifier: 'cov-authorize', config: { 'download_config' => {} })
-
-      get authorize_external_system_path(es.id)
-
-      assert_response :forbidden
-    end
-
-    test 'callback is forbidden for a non google business external system' do
-      es = DataCycleCore::ExternalSystem.create!(name: 'Cov Callback', identifier: 'cov-callback', config: { 'download_config' => {} })
-
-      get callback_external_system_path(es.id)
-
-      assert_response :forbidden
-    end
-
-    # NOTE: the authorize/callback google-business happy paths build
-    # `callback_external_source_url`, a route provided by the GoogleBusiness
-    # connector gem (not present in core), so they are not testable here.
   end
 end

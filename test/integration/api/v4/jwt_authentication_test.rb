@@ -85,6 +85,22 @@ module DataCycleCore
           assert_equal @user_data['email'], json_data.dig('user', 'email')
         end
 
+        test '/api/v4/auth/login - login with basic auth' do
+          post api_v4_authentication_login_path, headers: {
+            Authorization: ActionController::HttpAuthentication::Basic.encode_credentials(@user_data[:email], @user_data[:password])
+          }
+
+          assert_response :success
+          assert_predicate response.parsed_body['token'], :present?
+          assert_equal @user_data['email'], response.parsed_body.dig('user', 'email')
+        end
+
+        test '/api/v4/auth/login - email as an array -> Unauthorized' do
+          post api_v4_authentication_login_path, params: { email: [@user_data[:email]], password: @user_data[:password] }
+
+          assert_response :unauthorized
+        end
+
         test '/api/v4/auth/login - login with token in header as Authorization Bearer -> Unauthorized' do
           post api_v4_authentication_login_path, headers: {
             Authorization: "Bearer #{@current_user.access_token}"

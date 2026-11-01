@@ -287,6 +287,22 @@ module DataCycleCore
             assert_api_count_result(1)
             assert_equal(@cs_a.id, json_data['@graph'].first['@id'])
           end
+
+          # Hosts configure advanced attributes by path, e.g. contact_info.email, so their API names contain
+          # dots. They stay valid only because the name is a key of the attribute wrapper, which
+          # ApiService#validate_api_filters takes out before ApiService#reject_dotted_keys! runs.
+          test 'api/v4/things with filter for a dotted advanced attribute path' do
+            organization = create_content('Organization', { name: 'Dotted', contact_info: { email: 'dotted@example.com' } })
+            create_content('Organization', { name: 'Other', contact_info: { email: 'other@example.com' } })
+
+            DataCycleCore::Feature::AdvancedFilter.stub(:available_advanced_attribute_filters, { 'contact_info.email' => { 'type' => 'string' } }) do
+              post api_v4_things_path(filter: { attribute: { 'contactInfo.email': { in: { like: 'dotted@' } } } })
+            end
+            json_data = response.parsed_body
+
+            assert_api_count_result(1)
+            assert_equal(organization.id, json_data['@graph'].first['@id'])
+          end
         end
       end
     end

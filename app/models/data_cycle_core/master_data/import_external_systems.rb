@@ -35,15 +35,26 @@ module DataCycleCore
         'DataCycleCore::Generic::Common::ImportSyncs'
       ].freeze
 
+      # Clears every system's credentials before it saves, since the database may be a copy of
+      # production, but saves nothing unless every config passes: a failing config stops the deploy,
+      # and clearing first would leave its system without credentials until a deploy passes. Only in
+      # development are they cleared even then, so a local production copy keeps none for its jobs.
+      #
+      # @return [Array<String>, nil] the errors, nil when no config was found
       def self.import_all(paths: nil, validation: true)
-        # remove credentials for safety, when running imported live database
-        DataCycleCore::ExternalSystem.update_all(credentials: nil)
+        systems = []
+        errors = load_all(validation:, paths:) { |data| systems << data }
 
-        load_all(validation:, paths:) do |data|
+        DataCycleCore::ExternalSystem.update_all(credentials: nil) if errors.blank? || Rails.env.development?
+        return errors if errors.present?
+
+        systems.each do |data|
           external_system = DataCycleCore::ExternalSystem.find_by(identifier: data['identifier']) || DataCycleCore::ExternalSystem.find_or_initialize_by(name: data['name'])
           external_system.attributes = data
           external_system.save
         end
+
+        errors
       end
 
       def self.validate_all(paths: nil)

@@ -9,6 +9,10 @@ module DataCycleCore
       class << self
         SUPPORTED_CONTENT_TYPES = ['Bild', 'ImageObject', 'ImageVariant', 'ImageObjectVariant', 'VideoObject', 'Video', 'PDF'].freeze
         SUPPORTED_FILE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'avif', 'webp', 'gif'].freeze
+        # left off the url: imgproxy then keeps an svg source as svg, also for a browser that accepts
+        # webp, and sends it sanitized with `Content-Security-Policy: script-src 'none'`. imgproxy would
+        # refuse a url signed for svg, as nginx passes only SUPPORTED_FILE_EXTENSIONS on as the format.
+        PASSTHROUGH_FILE_EXTENSIONS = ['svg'].freeze
 
         def mini_thumb_url(content:)
           process_image(
@@ -91,7 +95,7 @@ module DataCycleCore
             orig_url = content.content_url
             ext_name = orig_url.present? ? File.extname(orig_url)&.split('.')&.last : ''
           end
-          return if ext_name.blank?
+          return if ext_name.blank? || PASSTHROUGH_FILE_EXTENSIONS.include?(ext_name)
           return 'jpeg' unless SUPPORTED_FILE_EXTENSIONS.include?(ext_name)
 
           ext_name

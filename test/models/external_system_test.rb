@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require 'helpers/struct_double_helper'
 
 module DataCycleCore
   class DummyRefreshStrategy
@@ -9,7 +10,23 @@ module DataCycleCore
     end
   end
 
+  # Fails the way import_concept_schemes does in production: the error is reported through
+  # phase_failed and swallowed, so only the return value tells import_step the step failed.
+  class SwallowingImportStrategy
+    def self.import_data(utility_object:, options:)
+      DataCycleCore::Generic::Common::ImportFunctions.import_concept_schemes(
+        utility_object:,
+        iterator: ->(filter_object:) { raise 'boom' }, # rubocop:disable Lint/UnusedBlockArgument
+        data_processor: ->(**) {},
+        external_system_processor: ->(**) { [] },
+        options:
+      )
+    end
+  end
+
   class ExternalSystemTest < DataCycleCore::TestCases::ActiveSupportTestCase
+    include DataCycleCore::StructDoubleHelper
+
     before(:all) do
       @external_system = DataCycleCore::ExternalSystem.create!(
         name: 'Coverage External System',
@@ -120,12 +137,11 @@ module DataCycleCore
 
     # Returns the payload of the notification the call emitted, or nil if it emitted none.
     def notified_repeated_failure(type, exception)
-      events = []
-      subscriber = ActiveSupport::Notifications.subscribe("#{type}_failed_repeatedly.datacycle") { |*args| events << args }
-      @external_system.check_for_repeated_failure(type, exception)
+      events = capture_repeated_failures(type) do
+        @external_system.check_for_repeated_failure(type, exception)
+      end
+
       events.dig(0, 4)
-    ensure
-      ActiveSupport::Notifications.unsubscribe(subscriber)
     end
 
     test 'check_for_repeated_failure instruments a notification past the grace period' do
@@ -407,6 +423,362 @@ module DataCycleCore
 
       assert_equal 'running', system.last_download_status
       assert_equal 'error', system.last_import_status
+    end
+
+    # --- repeated failure notification ------------------------------------------
+    # These need a system of their own rather than @external_system: its import_config holds
+    # a_detail/b_main without an import_strategy, so timestamp_key_for_step keys them as downloads
+    # ('d_a_detail') and there is no step the import-side path can address.
+    def failing_system(name, error_notification = {})
+      system = DataCycleCore::ExternalSystem.create!(
+        name:,
+        config: { 'import_config' => { 'main' => { 'sorting' => 1, 'import_strategy' => 'DataCycleCore::Generic::Common::Cleanup' } } },
+        default_options: { 'error_notification' => { 'grace_period' => 'P2D', 'emails' => ['ops@datacycle.at'] }.merge(error_notification) }
+      )
+      system.set_import_step_time_info('i_main', { 'last_successful_try' => 3.days.ago, 'status' => 'finished' })
+      system.save!
+      system
+    end
+
+    test 'check_for_repeated_failure reports an outage once and records the marker' do
+      system = failing_system('Repeated Failure Once')
+
+      events = capture_repeated_failures do
+        3.times { system.check_for_repeated_failure('import', StandardError.new('boom'), 'main') }
+      end
+
+      assert_equal(1, events.size)
+      assert_predicate(system.step_info_for('i_main')['error_notified_at'], :present?)
+    end
+
+    def scoped_failing_system(error_notification = {})
+      system = failing_system('Scoped Repeated Failure', error_notification)
+      system.update!(credentials: [{ credential_key: 'a' }, { credential_key: 'b' }])
+      system.set_import_step_time_info('i_main', { last_try: 3.days.ago.iso8601 })
+      ['a', 'b'].each do |key|
+        system.set_import_step_time_info('i_main', {
+          last_try: 1.hour.ago.iso8601,
+          last_successful_try: 10.days.ago.iso8601,
+          failing_since: 5.days.ago.iso8601,
+          status: 'error'
+        }, credential_key: key)
+      end
+      system.save!
+      system.reload
+    end
+
+    test 'a newer full success starts the grace period for a subsequent scoped failure' do
+      system = scoped_failing_system
+      system.set_import_step_time_info('i_main', { last_try: 1.day.ago.iso8601, last_successful_try: 1.day.ago.iso8601 })
+      system.save!
+
+      events = capture_repeated_failures do
+        system.check_for_repeated_failure('import', nil, 'main', 'a')
+      end
+
+      assert_empty(events)
+
+      travel(2.days) do
+        events = capture_repeated_failures do
+          2.times { system.check_for_repeated_failure('import', nil, 'main', 'a') }
+        end
+
+        assert_equal(1, events.size)
+      end
+    end
+
+    test 'a new credential failing for the first time waits for its own grace period' do
+      system = scoped_failing_system
+      system.set_import_step_time_info('i_main', { last_successful_try: 30.days.ago.iso8601 })
+      system.update!(credentials: [{ credential_key: 'a' }, { credential_key: 'b' }, { credential_key: 'c' }])
+      system.reload
+      system.set_import_step_time_info('i_main', { last_try: Time.current.iso8601, status: 'error' }, credential_key: 'c')
+      system.save!
+
+      events = capture_repeated_failures { system.check_for_repeated_failure('import', nil, 'main', 'c') }
+
+      assert_empty(events)
+
+      system.set_import_step_time_info('i_main', { failing_since: Time.current.iso8601 }, credential_key: 'c')
+      system.save!
+
+      travel(3.days) do
+        events = capture_repeated_failures { system.check_for_repeated_failure('import', nil, 'main', 'c') }
+
+        assert_equal(1, events.size)
+      end
+    end
+
+    # One outage can mail once per step and credential, so the text has to say which one failed.
+    test 'check_for_repeated_failure names the failing step and credential' do
+      events = capture_repeated_failures { scoped_failing_system.check_for_repeated_failure('import', nil, 'main', 'a') }
+
+      assert_includes(events.dig(0, 4, :exception)&.message.to_s, 'The import for Scoped Repeated Failure (step main, credential a) has been')
+    end
+
+    test 'a single-credential system marks by_cred and full-run failures in one place' do
+      system = failing_system('Single Credential Repeated Failure')
+      system.update!(credentials: [{ credential_key: 'a' }])
+
+      events = capture_repeated_failures do
+        system.check_for_repeated_failure('import', nil, 'main', 'a')
+        system.check_for_repeated_failure('import', nil, 'main')
+      end
+
+      assert_equal(1, events.size)
+      assert_nil(system.reload.last_import_step_time_info.dig('i_main', 'credentials'))
+    end
+
+    test 'a full recovery re-arms a scoped outage with or without an earlier scoped success' do
+      [10.days.ago.iso8601, nil].each do |scoped_success|
+        system = scoped_failing_system
+        system.set_import_step_time_info('i_main', { last_successful_try: scoped_success }, credential_key: 'a')
+        system.save!
+
+        events = capture_repeated_failures do
+          system.check_for_repeated_failure('import', nil, 'main', 'a')
+          travel(1.day) do
+            system.set_import_step_time_info('i_main', { last_try: Time.current.iso8601, last_successful_try: Time.current.iso8601 })
+            system.save!
+          end
+          travel(2.days) do
+            system.set_import_step_time_info('i_main', { last_try: Time.current.iso8601 }, credential_key: 'a')
+            system.save!
+            system.check_for_repeated_failure('import', nil, 'main', 'a')
+          end
+        end
+
+        assert_equal(1, events.size)
+
+        travel(4.days) do
+          events = capture_repeated_failures do
+            2.times { system.check_for_repeated_failure('import', nil, 'main', 'a') }
+          end
+
+          assert_equal(1, events.size)
+        end
+        system.destroy!
+      end
+    end
+
+    test 'credentials and full runs have independent persisted notification markers' do
+      system = scoped_failing_system
+      events = capture_repeated_failures do
+        ['a', 'b', nil].each do |key|
+          system.check_for_repeated_failure('import', nil, 'main', key)
+          DataCycleCore::ExternalSystem.find(system.id).check_for_repeated_failure('import', nil, 'main', key)
+        end
+      end
+
+      assert_equal(3, events.size)
+      info = system.reload.last_import_step_time_info['i_main']
+
+      assert_predicate(info['error_notified_at'], :present?)
+      ['a', 'b'].each { |key| assert_predicate(info.dig('credentials', key, 'error_notified_at'), :present?) }
+    end
+
+    test 'scoped repeat intervals suppress notifications until the interval expires' do
+      system = scoped_failing_system({ 'repeat_interval' => 'P7D' })
+      events = capture_repeated_failures do
+        system.check_for_repeated_failure('import', nil, 'main', 'a')
+        travel(6.days) { system.reload.check_for_repeated_failure('import', nil, 'main', 'a') }
+        travel(8.days) { system.reload.check_for_repeated_failure('import', nil, 'main', 'a') }
+      end
+
+      assert_equal(2, events.size)
+    end
+
+    test 'a marker write preserves newer database timestamps and unsaved object attributes' do
+      system = scoped_failing_system
+      newer = DataCycleCore::ExternalSystem.find(system.id)
+      newer.set_import_step_time_info('i_main', { last_try: Time.current.iso8601 }, credential_key: 'b')
+      newer.save!
+      stored_info = newer.last_import_step_time_info.deep_dup
+      system.name = 'Unsaved name'
+
+      capture_repeated_failures { system.check_for_repeated_failure('import', nil, 'main', 'a') }
+
+      persisted = DataCycleCore::ExternalSystem.find(system.id)
+      marker = persisted.last_import_step_time_info.dig('i_main', 'credentials', 'a').delete('error_notified_at')
+
+      assert_predicate(marker, :present?)
+      assert_equal(stored_info, persisted.last_import_step_time_info)
+      assert_equal('Scoped Repeated Failure', persisted.name)
+      assert_equal(marker, system.last_import_step_time_info.dig('i_main', 'credentials', 'a', 'error_notified_at'))
+      assert_equal('Unsaved name', system.name)
+    end
+
+    test 'a raising subscriber leaves a scoped outage reportable across instances' do
+      system = scoped_failing_system
+
+      ActiveSupport::Notifications.subscribed(->(*) { raise 'mailer down' }, 'import_failed_repeatedly.datacycle') do
+        assert_raises(RuntimeError) { system.check_for_repeated_failure('import', nil, 'main', 'a') }
+      end
+      assert_nil(system.last_import_step_time_info.dig('i_main', 'credentials', 'a', 'error_notified_at'))
+      assert_nil(system.reload.last_import_step_time_info.dig('i_main', 'credentials', 'a', 'error_notified_at'))
+      events = capture_repeated_failures { system.check_for_repeated_failure('import', nil, 'main', 'a') }
+
+      assert_equal(1, events.size)
+    end
+
+    # Consecutive daily runs of a step whose strategy swallows its error: were that run recorded
+    # as a success, each run would move last_successful_try past the marker and mail again.
+    test 'a step that swallows its error reports an outage once across runs' do
+      system = DataCycleCore::ExternalSystem.create!(
+        name: 'Repeated Failure Swallowed',
+        config: { 'import_config' => { 'main' => { 'sorting' => 1, 'source_type' => 'things', 'import_strategy' => 'DataCycleCore::SwallowingImportStrategy' } } },
+        default_options: { 'locales' => ['de'], 'error_notification' => { 'grace_period' => 'PT1H', 'emails' => ['ops@datacycle.at'] } }
+      )
+      last_success = 3.days.ago.iso8601
+      system.set_import_step_time_info('i_main', { 'last_successful_try' => last_success, 'last_try' => last_success, 'status' => 'finished' })
+      system.save!
+
+      events = capture_repeated_failures do
+        3.times do |day|
+          travel(day.days + 1.hour) do
+            fresh = DataCycleCore::ExternalSystem.find(system.id)
+            fresh.import_step('main', {}, fresh.config.dig('import_config', 'main'))
+          end
+        end
+      end
+
+      entry = DataCycleCore::ExternalSystem.find(system.id).step_info_for('i_main')
+
+      assert_equal(1, events.size)
+      assert_equal('error', entry['status'])
+      assert_predicate(entry['failing_since'], :present?)
+      assert_equal(Time.zone.parse(last_success), Time.zone.parse(entry['last_successful_try'].to_s))
+    end
+
+    test 'check_for_repeated_failure persists the marker for the next process' do
+      system = failing_system('Repeated Failure Persisted')
+
+      events = capture_repeated_failures do
+        system.check_for_repeated_failure('import', StandardError.new('boom'), 'main')
+        DataCycleCore::ExternalSystem.find(system.id).check_for_repeated_failure('import', StandardError.new('boom'), 'main')
+      end
+
+      assert_equal(1, events.size)
+    end
+
+    test 'a later success re-arms the notification' do
+      system = failing_system('Repeated Failure Rearmed')
+
+      events = capture_repeated_failures do
+        system.check_for_repeated_failure('import', StandardError.new('boom'), 'main')
+
+        system.set_import_step_time_info('i_main', { 'last_successful_try' => Time.zone.now })
+        system.save!
+
+        travel(3.days) { system.check_for_repeated_failure('import', StandardError.new('boom'), 'main') }
+      end
+
+      assert_equal(2, events.size)
+    end
+
+    test 'repeat_interval reports an unfixed outage again once the interval has passed' do
+      system = failing_system('Repeated Failure Repeating', { 'repeat_interval' => 'P7D' })
+
+      events = capture_repeated_failures do
+        system.check_for_repeated_failure('import', StandardError.new('boom'), 'main')
+
+        travel(6.days) { system.check_for_repeated_failure('import', StandardError.new('boom'), 'main') }
+        travel(8.days) { system.check_for_repeated_failure('import', StandardError.new('boom'), 'main') }
+      end
+
+      assert_equal(2, events.size)
+    end
+
+    test 'check_for_repeated_failure without a step name suppresses via the type bucket' do
+      system = DataCycleCore::ExternalSystem.create!(
+        name: 'Repeated Failure Bucket',
+        last_successful_import: 3.days.ago,
+        default_options: { 'error_notification' => { 'grace_period' => 'P2D', 'emails' => ['ops@datacycle.at'] } }
+      )
+
+      events = capture_repeated_failures do
+        2.times { system.check_for_repeated_failure('import', StandardError.new('boom')) }
+      end
+
+      assert_equal(1, events.size)
+      assert_predicate(system.step_info_for('import')['error_notified_at'], :present?)
+    end
+
+    test 'check_for_repeated_failure buckets a download outage separately from an import one' do
+      system = DataCycleCore::ExternalSystem.create!(
+        name: 'Repeated Failure Download',
+        last_successful_download: 3.days.ago,
+        default_options: { 'error_notification' => { 'grace_period' => 'P2D', 'emails' => ['ops@datacycle.at'] } }
+      )
+
+      events = capture_repeated_failures('download') do
+        2.times { system.check_for_repeated_failure('download', StandardError.new('boom')) }
+      end
+
+      assert_equal(1, events.size)
+      assert_predicate(system.step_info_for('download')['error_notified_at'], :present?)
+      assert_empty(system.step_info_for('import'))
+    end
+
+    # The subscriber is what mails the outage, so a marker written before it returns would suppress
+    # every following run and the outage would never be reported at all.
+    test 'a raising subscriber leaves the outage reportable on the next run' do
+      system = failing_system('Repeated Failure Unsent')
+      raiser = ->(*_args) { raise 'mailer down' }
+
+      ActiveSupport::Notifications.subscribed(raiser, 'import_failed_repeatedly.datacycle') do
+        assert_raises(RuntimeError) { system.check_for_repeated_failure('import', StandardError.new('boom'), 'main') }
+      end
+
+      assert_nil(system.step_info_for('i_main')['error_notified_at'])
+
+      events = capture_repeated_failures do
+        system.check_for_repeated_failure('import', StandardError.new('boom'), 'main')
+      end
+
+      assert_equal(1, events.size)
+    end
+
+    # --- deactivated systems (#52097) -------------------------------------------
+    test 'ensure_activated! raises for a deactivated system only' do
+      deactivated = DataCycleCore::ExternalSystem.new(name: 'Deactivated ES', deactivated: true)
+
+      assert_nil(@external_system.ensure_activated!(:import))
+      error = assert_raises(DataCycleCore::Error::ExternalSystemDeactivatedError) { deactivated.ensure_activated!(:import) }
+      assert_equal(deactivated, error.external_system)
+      assert_equal(:import, error.action)
+      assert_includes(error.message, 'Deactivated ES')
+    end
+
+    # import_step is where every import and download path meets, so a deactivated system is
+    # refused before a strategy is even resolved
+    test 'import and download steps of a deactivated system are refused' do
+      deactivated = DataCycleCore::ExternalSystem.create!(
+        name: 'Deactivated Import ES',
+        deactivated: true,
+        config: {
+          'download_config' => { 'main' => { 'sorting' => 1, 'download_strategy' => 'DataCycleCore::Generic::Common::DownloadFunctions' } },
+          'import_config' => { 'main' => { 'sorting' => 1, 'import_strategy' => 'DataCycleCore::Generic::Common::ImportFunctions' } }
+        }
+      )
+
+      download_error = assert_raises(DataCycleCore::Error::ExternalSystemDeactivatedError) { deactivated.download_single('main') }
+      assert_equal(:download, download_error.action)
+      import_error = assert_raises(DataCycleCore::Error::ExternalSystemDeactivatedError) { deactivated.import_single('main') }
+      assert_equal(:import, import_error.action)
+    end
+
+    test 'grouped_by_type flags deactivated systems in every section' do
+      deactivated = DataCycleCore::ExternalSystem.create!(
+        name: 'Deactivated Export ES',
+        deactivated: true,
+        config: { 'export_config' => { 'endpoint' => 'DataCycleCore::Export::Generic::Endpoint' } }
+      )
+
+      grouped = DataCycleCore::ExternalSystem.grouped_by_type
+
+      assert(grouped[:export].find { |es| es['id'] == deactivated.id }&.dig('deactivated'))
+      assert(grouped.values.flatten.all? { |es| es.key?('deactivated') })
     end
   end
 end

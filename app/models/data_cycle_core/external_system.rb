@@ -5,6 +5,7 @@ module DataCycleCore
     include ExternalSystemExtensions::Import
     include ExternalSystemExtensions::Status
     include ExternalSystemExtensions::UrlTemplate
+    include ExternalSystemExtensions::StepTimestamps
 
     attribute :last_import_time, :interval
     attribute :last_successful_import_time, :interval
@@ -22,6 +23,8 @@ module DataCycleCore
     has_many :concepts, inverse_of: :external_system
     has_many :concept_schemes, inverse_of: :external_system
     # rubocop:enable Rails/HasManyOrHasOneDependent
+    has_many :embeddings, inverse_of: :external_system, dependent: :delete_all
+    has_many :embedding_histories, inverse_of: :external_system, dependent: :delete_all
 
     # relations as external_source
     # rubocop:disable Rails/HasManyOrHasOneDependent, Rails/InverseOf
@@ -97,6 +100,16 @@ module DataCycleCore
       raise "Ambiguous external system: #{found.map(&:name).join(', ')}" if found.many?
 
       found.first
+    end
+
+    # Redmine #52097: a deactivated system neither imports nor exports. Hiding its buttons in the
+    # admin board stopped nothing - a schedule entry (dc:import:append_job) or a webhook still ran it
+    # - so every import step and every push checks here and fails loudly, which also surfaces the
+    # schedule entries and webhook configs left behind for it.
+    # @param action [Symbol, String] what was refused, e.g. :import, :download, :export
+    # @raise [DataCycleCore::Error::ExternalSystemDeactivatedError] if the system is deactivated
+    def ensure_activated!(action)
+      raise DataCycleCore::Error::ExternalSystemDeactivatedError.new(self, action) if deactivated
     end
 
     def name_with_types
@@ -223,35 +236,6 @@ module DataCycleCore
       export_config&.dig(method_name.to_sym, 'filter', key)
     end
 
-    def step_timestamp(key, name, type)
-      k = timestamp_key_for_step(name, type)
-      last_import_step_time_info.dig(k, key.to_s)
-    end
-
-    def last_try(name, type)
-      step_timestamp(__method__, name, type)&.in_time_zone
-    end
-
-    def last_successful_try(name, type)
-      step_timestamp(__method__, name, type)&.in_time_zone
-    end
-
-    def last_try_time(name, type)
-      step_timestamp(__method__, name, type)&.then { |t| ActiveSupport::Duration.build(t) }
-    end
-
-    def last_successful_try_time(name, type)
-      step_timestamp(__method__, name, type)&.then { |t| ActiveSupport::Duration.build(t) }
-    end
-
-    def set_import_step_time_info(import_step = nil, values = {})
-      return if import_step.blank? || values.blank?
-
-      last_import_step_time_info[import_step] ||= {}
-      last_import_step_time_info[import_step].merge!(values.stringify_keys)
-      invalidate_last_download_and_import
-    end
-
     def full_options(name, type = 'import', options = {})
       (default_options(type) || {})
         .deep_symbolize_keys
@@ -298,9 +282,41 @@ module DataCycleCore
     def handle_import_error_notification(last_exception = nil)
     end
 
-    def check_for_repeated_failure(type, exception = nil, step_name = nil)
+    # The point a step's grace period runs from: the latest success, the credential's own or a full
+    # run's, else failing_since. A credential without a success of its own takes a full run's success
+    # only once it is newer than its failing_since. An older one may predate the credential, and its
+    # first failure would mail at once.
+    # @return [(ActiveSupport::TimeWithZone, Symbol), (nil, nil)]
+    def last_success_for_failure_check(type, step_name, credential_key = nil)
+      return [send(:"last_successful_#{type}"), :success] if step_name.blank?
+
+      entry = current_step_entry(step_name, type, credential_key:)
+      return [nil, nil] if entry.blank?
+
+      success = last_successful_try(step_name, type, credential_key:)
+      failing_since = entry['failing_since']&.in_time_zone
+      return [success, :success] if success.present? && (entry['last_successful_try'].present? || (failing_since.present? && success > failing_since))
+
+      [failing_since, :failing_since]
+    end
+
+    # Mails an outage once its grace period has passed and records an error_notified_at marker per
+    # step and credential, so later failing runs stay silent until a success or the repeat_interval.
+    # The marker is written only once the subscriber has returned: config/initializers/instrumentation.rb
+    # mails the outage, and a marker written ahead of a raising subscriber would suppress every
+    # following run, so the outage would go unreported entirely.
+    # @param type [String] 'import' or 'download'
+    # @param credential_key [String, nil] scoped like the step timestamps (see credential_key_for_run)
+    # @return [void]
+    def check_for_repeated_failure(type, exception = nil, step_name = nil, credential_key = nil)
       options = default_options(type.to_sym)
-      last_success = step_name.present? ? last_successful_try(step_name, type) : send(:"last_successful_#{type}")
+      credential_key = credential_key_for_run({ credential_key: })
+      # 'import'/'download' cannot collide with an i_/d_ prefixed step key
+      step_key = step_name.present? ? timestamp_key_for_step(step_name, type) : type.to_s
+      marker_path = [step_key]
+      marker_path += ['credentials', credential_key] if step_name.present? && credential_key.present?
+      marker_path << 'error_notified_at'
+      last_success, last_success_kind = last_success_for_failure_check(type, step_name, credential_key)
 
       return if options.blank? || last_success.blank?
       return if options['error_notification'].blank?
@@ -308,8 +324,11 @@ module DataCycleCore
       grace_period = ActiveSupport::Duration.parse(options.dig('error_notification', 'grace_period').to_s)
 
       return if Time.zone.now < last_success + grace_period
+      return if repeated_failure_notified?(marker_path, last_success, options.dig('error_notification', 'repeat_interval'))
 
-      error_text = "The #{type} for #{name} has been repeatedly failing for more than #{grace_period.inspect}.\n\nLast successful #{type}: #{last_success.strftime('%d.%m.%Y %H:%M')}."
+      last_success_label = last_success_kind == :success ? "Last successful #{type}" : "Failing #{type} since"
+      failing_scope = [("step #{step_name}" if step_name.present?), ("credential #{credential_key}" if credential_key.present?)].compact.join(', ')
+      error_text = "The #{type} for #{name}#{" (#{failing_scope})" if failing_scope.present?} has been repeatedly failing for more than #{grace_period.inspect}.\n\n#{last_success_label}: #{last_success.strftime('%d.%m.%Y %H:%M')}."
       # same rendering as the import log — this text is what the failure mail renders verbatim
       error_text += "\n\nThe last exception was: #{DataCycleCore::Error.describe(exception)}" if exception.present?
       error = "DataCycleCore::Error::#{type.to_s.classify}::RepeatedFailureError".safe_constantize&.new(error_text)
@@ -325,6 +344,8 @@ module DataCycleCore
         type:,
         external_system: self
       }
+
+      mark_repeated_failure_notified!(marker_path)
     end
 
     def refresh(options = {})
@@ -465,17 +486,20 @@ module DataCycleCore
         !service_module?
     end
 
+    # the attributes the admin board renders a module card from, in every section
+    DASHBOARD_ATTRIBUTES = [:id, :name, :identifier, :deactivated].freeze
+
     def self.grouped_by_type(additional_properties = {})
       external_systems = order(name: :asc).to_a
 
       {
         import: external_systems.filter { |v| v.import_module? || v.webhook_module? }
-          .as_json(only: [:id, :name, :identifier])
+          .as_json(only: DASHBOARD_ATTRIBUTES)
           .map { |es| es.with_indifferent_access.merge(additional_properties&.dig(es['id']) || { webhook_only: true }) }
           .sort_by { |v| [v[:deactivated] ? 1 : 0, v[:webhook_only] ? 1 : 0, v[:name].downcase] },
-        export: external_systems.filter(&:export_module?).as_json(only: [:id, :name, :identifier]),
-        service: external_systems.filter(&:service_module?).as_json(only: [:id, :name, :identifier]),
-        foreign: external_systems.filter(&:foreign_module?).as_json(only: [:id, :name, :identifier])
+        export: external_systems.filter(&:export_module?).as_json(only: DASHBOARD_ATTRIBUTES),
+        service: external_systems.filter(&:service_module?).as_json(only: DASHBOARD_ATTRIBUTES),
+        foreign: external_systems.filter(&:foreign_module?).as_json(only: DASHBOARD_ATTRIBUTES)
       }.with_indifferent_access
     end
 
@@ -506,11 +530,9 @@ module DataCycleCore
       remove_instance_variable(:@import_list_ranked) if instance_variable_defined?(:@import_list_ranked)
       remove_instance_variable(:@import_pretty_list) if instance_variable_defined?(:@import_pretty_list)
       remove_instance_variable(:@credentials) if instance_variable_defined?(:@credentials)
+      remove_instance_variable(:@configured_credential_keys) if instance_variable_defined?(:@configured_credential_keys)
+      remove_instance_variable(:@parsed_step_times) if instance_variable_defined?(:@parsed_step_times)
       remove_instance_variable(:@default_options) if instance_variable_defined?(:@default_options)
-    end
-
-    def step_info_for(key)
-      last_import_step_time_info[key.to_s] || {}
     end
 
     def locales
@@ -519,22 +541,52 @@ module DataCycleCore
 
     private
 
+    # Whether the current failure streak has already been reported. Nothing ever clears the marker:
+    # a recovery moves +last_success+ past it, which is what makes it stale.
+    # @param marker_path [Array<String>] raw shared or credential-scoped notification marker path
+    # @param last_success [ActiveSupport::TimeWithZone] the timestamp the grace period is measured from
+    # @param repeat_interval [String, nil] ISO-8601 duration; when set, an unfixed outage is
+    #   reported again once that much time has passed since the last mail
+    # @return [Boolean]
+    def repeated_failure_notified?(marker_path, last_success, repeat_interval)
+      notified_at = last_import_step_time_info.dig(*marker_path)&.in_time_zone
+
+      return false if notified_at.nil? || notified_at <= last_success
+      return true if repeat_interval.blank?
+
+      Time.zone.now < notified_at + ActiveSupport::Duration.parse(repeat_interval.to_s)
+    end
+
+    # Records the error_notified_at marker in the database and in memory, as the ISO-8601 string the
+    # jsonb column reads back. The memory copy is needed: the running step ends by saving its whole
+    # last_import_step_time_info, which would drop a marker only the database had.
+    # @param marker_path [Array<String>] e.g. ['i_main', 'credentials', 'a', 'error_notified_at']
+    # @return [void]
+    def mark_repeated_failure_notified!(marker_path)
+      notified_at = Time.zone.now.iso8601(3)
+      entry = marker_path[...-1].reduce(last_import_step_time_info) { |data, key| data[key] ||= {} }
+      entry[marker_path.last] = notified_at
+
+      return unless persisted?
+
+      # Create missing parents without replacing existing timestamps or another process's entries.
+      expression = 'last_import_step_time_info'
+      binds = []
+      marker_path.each_index do |index|
+        path = marker_path[..index]
+        if index == marker_path.size - 1
+          expression = "jsonb_set(#{expression}, ARRAY[?]::text[], ?::jsonb)"
+          binds.push(path, notified_at.to_json)
+        else
+          expression = "jsonb_set(#{expression}, ARRAY[?]::text[], COALESCE(last_import_step_time_info #> ARRAY[?]::text[], '{}'::jsonb))"
+          binds.push(path, path)
+        end
+      end
+      self.class.where(id:).update_all(["last_import_step_time_info = #{expression}", *binds])
+    end
+
     def set_identifier
       self.identifier ||= name.to_s.to_slug
-    end
-
-    def download_accessors
-      return @download_accessors if defined? @download_accessors
-
-      @download_accessors = full_sorted_steps(:download)
-        .map { |name| timestamp_key_for_step(name, :download).to_sym }
-    end
-
-    def import_accessors
-      return @import_accessors if defined? @import_accessors
-
-      @import_accessors = full_sorted_steps(:import)
-        .map { |name| timestamp_key_for_step(name, :import).to_sym }
     end
   end
 end

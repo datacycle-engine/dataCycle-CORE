@@ -37,11 +37,39 @@ module DataCycleCore
             {
               'type' => 'object',
               'properties' => {
-                'max' => number_or_string,
-                'min' => number_or_string,
+                'max' => attribute_min_max,
+                'min' => attribute_min_max,
                 'equals' => number_or_string,
                 'like' => { 'type' => 'string' },
                 'bool' => { 'type' => 'boolean' }
+              }
+            }
+          end
+
+          # min/max of an attribute: a number, a date or a string - or a RelativeDate for the
+          # attributes ApiService::API_RELATIVE_DATE_ATTRIBUTES lists, mirroring the contract routing.
+          def attribute_min_max
+            {
+              'oneOf' => [{ 'type' => 'number' }, { 'type' => 'string' }, ref('RelativeDate')],
+              'description' => t('filter.attribute_min_max', attributes: DataCycleCore::ApiService::API_RELATIVE_DATE_ATTRIBUTES.join(', '))
+            }
+          end
+
+          # A date or date-time, or a RelativeDate.
+          def date_bound
+            { 'oneOf' => [{ 'type' => 'string' }, ref('RelativeDate')], 'description' => t('filter.min_max') }
+          end
+
+          # A bound relative to the request time, as BaseContract::RELATIVE_DATE validates it.
+          def relative_date
+            {
+              'type' => 'object',
+              'description' => t('filter.relative_date'),
+              'required' => ['n'],
+              'properties' => {
+                'n' => { 'type' => 'integer', 'minimum' => 0 },
+                'unit' => { 'type' => 'string', 'enum' => DataCycleCore::Filter::Common::Date::RELATIVE_DATE_UNITS, 'default' => 'day' },
+                'mode' => { 'type' => 'string', 'enum' => DataCycleCore::Filter::Common::Date::RELATIVE_DATE_MODES, 'default' => 'm' }
               }
             }
           end
@@ -51,8 +79,8 @@ module DataCycleCore
             min_max = {
               'type' => 'object',
               'properties' => {
-                'min' => { 'type' => 'string', 'description' => t('filter.min_max') },
-                'max' => { 'type' => 'string', 'description' => t('filter.min_max') }
+                'min' => date_bound,
+                'max' => date_bound
               }
             }
             {
@@ -164,6 +192,20 @@ module DataCycleCore
                     'like' => { 'type' => 'string' }
                   }
                 }
+              }
+            }
+          end
+
+          # similarTo: the semantic neighbourhood of a content or of a freetext term, mirroring
+          # BaseContract::SIMILAR_TO_FILTER.
+          def similar_to_filter
+            {
+              'type' => 'object',
+              'properties' => {
+                'thing' => { 'type' => 'string', 'format' => 'uuid', 'description' => t('filter.similar_to_thing') },
+                'query' => { 'type' => 'string', 'description' => t('filter.similar_to_query') },
+                'externalSystem' => { 'type' => 'string', 'description' => t('filter.similar_to_external_system') },
+                'maxDistance' => { 'type' => 'number', 'description' => t('filter.similar_to_max_distance') }
               }
             }
           end

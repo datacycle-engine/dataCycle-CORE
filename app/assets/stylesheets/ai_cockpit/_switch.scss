@@ -1,0 +1,52 @@
+@use "mixins" as *;
+
+// The switch of a workflow card (ai_cockpit/_workflow_card.html.erb), 34 × 20 px, whose hit area
+// grows to 24 px high, 44 × 44 px on a phone. aria-disabled rather than disabled keeps it focusable
+// while it switches.
+.ac-switch {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 34px;
+  height: 20px;
+  padding: 1.5px;
+  border: 1.5px solid var(--color-placeholder);
+  border-radius: var(--radius-chip);
+  background: var(--color-line-strong);
+  cursor: pointer;
+  transition: background-color 150ms, border-color 150ms;
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: -12px -5px;
+
+    @include sm {
+      inset: -2px 0;
+    }
+  }
+
+  &[aria-checked="true"] {
+    border-color: var(--color-ink);
+    background: var(--color-ink);
+  }
+
+  &[aria-disabled="true"] {
+    cursor: progress;
+  }
+}
+
+.ac-switch__thumb {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--radius-chip);
+  background: var(--color-surface);
+  transition: transform 150ms;
+
+  [aria-checked="true"] > & {
+    transform: translateX(14px);
+  }
+}

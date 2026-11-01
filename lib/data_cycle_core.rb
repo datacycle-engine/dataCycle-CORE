@@ -218,7 +218,7 @@ module DataCycleCore
   self.oembed_providers = {}
 
   mattr_accessor :classification_visibilities
-  self.classification_visibilities = ['show', 'api', 'tile', 'show_more', 'xml', 'compact', 'edit', 'list', 'filter', 'classification_overview', 'classification_administration', 'tree_view', 'content_classifier']
+  self.classification_visibilities = ['show', 'api', 'tile', 'show_more', 'xml', 'compact', 'edit', 'list', 'filter', 'classification_overview', 'classification_administration', 'tree_view', 'content_classifier', 'annotation_pixie']
 
   mattr_accessor :classification_change_behaviour
   self.classification_change_behaviour = ['trigger_webhooks']
@@ -249,11 +249,6 @@ module DataCycleCore
 
   mattr_accessor :permissions
   self.permissions = {}
-
-  # client ids of the OAuth applications that skip the consent screen, not their editable, non-unique names;
-  # a project's own config/configurations/oauth_trusted_client_ids.yml extends core's list instead of replacing it
-  mattr_accessor :oauth_trusted_client_ids
-  self.oauth_trusted_client_ids = []
 
   mattr_accessor :http_user_agent
   self.http_user_agent = "dataCycle/#{Gem.loaded_specs['data_cycle_core'].version} (#{ENV['COMPOSE_PROJECT_NAME'] || 'generic'})"

@@ -48,7 +48,7 @@ module DataCycleCore
       end
 
       test 'resolve matches the concept name case-insensitively and returns nil for unknown or blank places' do
-        assert_equal @land.id, DataCycleCore::Mcp::GeoScope.resolve('testland').anchor.id
+        assert_equal [@land.id], DataCycleCore::Mcp::GeoScope.resolve('testland').anchors.map(&:id)
         assert_nil DataCycleCore::Mcp::GeoScope.resolve('Nirgendwo')
         assert_nil DataCycleCore::Mcp::GeoScope.resolve('')
         assert_nil DataCycleCore::Mcp::GeoScope.resolve(nil)
@@ -104,27 +104,32 @@ module DataCycleCore
         assert_raises(ArgumentError) { scope.send(:stage_resolved?, :elevation) }
       end
 
-      # The resolved tree follows the configuration order, not the order of discovery in the
-      # database: in practice the same place name exists in several trees (four "Vorarlberg"s in
-      # vcloud-dev), and without a fixed priority the result would not be reproducible.
-      test 'resolve prefers the first configured tree when the same name exists in several trees' do
+      # The trees complement each other: in Rheinland-Pfalz 304 events carry "Mainz" only in
+      # "Feratel - Orte", which the first tree's match alone would have dropped.
+      test 'resolve matches the place name in every configured tree' do
         duplicate = create_concept(@region_tree, ['Testland'])
+        thing = create_lodging(classifications: [duplicate])
 
-        stub_geo_scope_feature(resolution_trees: [@region_tree.name, @admin_tree.name], geo_region_trees: [])
+        stub_geo_scope_feature(resolution_trees: [@admin_tree.name, @region_tree.name], geo_region_trees: [])
+        scope = DataCycleCore::Mcp::GeoScope.resolve('Testland')
 
-        assert_equal duplicate.id, DataCycleCore::Mcp::GeoScope.resolve('Testland').anchor.id
-
-        stub_geo_scope_feature(resolution_trees: [@admin_tree.name, @region_tree.name], geo_region_trees: [@region_tree.name])
-
-        assert_equal @land.id, DataCycleCore::Mcp::GeoScope.resolve('Testland').anchor.id
+        assert_equal [@land.id, duplicate.id].sort, scope.anchors.map(&:id).sort
+        assert_equal :classification, stage_of(scope, thing)
       end
 
-      # A tree name is not unique in the database ("Kulinarisches Erbe" exists twice in vcloud-dev).
-      # find_by took an arbitrary one of them -- which one was decided by the query plan, so the
-      # resolution hung on exactly the chance the fixed stage and tree order rules out.
+      test 'a configured tree without the place name does not block the lower stages' do
+        thing = create_lodging(classifications: [@region_inside], locality: 'Testdorf')
+
+        stub_geo_scope_feature(resolution_trees: [@admin_tree.name, @region_tree.name], geo_region_trees: [], locality_prefixes: ['Gemeinde'])
+
+        assert_equal :address, stage_of(DataCycleCore::Mcp::GeoScope.resolve('Gemeinde Testdorf'), thing)
+      end
+
+      # A tree name is not unique in the database ("Kulinarisches Erbe" exists twice in vcloud-dev),
+      # so every tree of a configured name is searched, not an arbitrary one of them.
       test 'resolve searches all trees sharing the configured name' do
         shared_name = SecureRandom.hex(10)
-        empty_tree = DataCycleCore::ConceptScheme.create!(name: shared_name, external_system_id: DataCycleCore::ExternalSystem.first.id)
+        DataCycleCore::ConceptScheme.create!(name: shared_name, external_system_id: DataCycleCore::ExternalSystem.first.id)
         filled_tree = DataCycleCore::ConceptScheme.create!(name: shared_name, external_system_id: DataCycleCore::ExternalSystem.first.id)
         anchor = create_concept(filled_tree, ['Doppelort'])
 
@@ -132,9 +137,7 @@ module DataCycleCore
         scope = DataCycleCore::Mcp::GeoScope.resolve('Doppelort')
 
         assert_not_nil scope, 'the anchor lives in the second tree of the same name and must still be found'
-        assert_equal anchor.id, scope.anchor.id
-        assert_equal filled_tree.id, scope.concept_scheme.id
-        assert_not_equal empty_tree.id, scope.concept_scheme.id
+        assert_equal [{ id: anchor.id, concept_scheme: shared_name, path: 'Doppelort' }], scope.to_h[:concepts]
       end
 
       test 'stage 1 matches contents classified anywhere in the resolved subtree' do
@@ -182,9 +185,22 @@ module DataCycleCore
 
         scope = DataCycleCore::Mcp::GeoScope.resolve('Testland')
 
-        assert_includes scope.send(:localities), 'Testdorf'
+        assert_includes scope.send(:address_match).send(:localities), 'Testdorf'
         assert_includes ids(scope), thing.id
         assert_equal :address, stage_of(scope, thing)
+      end
+
+      test 'stage 3 matches the address of the linked location' do
+        venue = create_lodging(locality: 'Testdorf')
+        event = create_lodging
+        unrelated = create_lodging
+        DataCycleCore::ContentContent.create!(content_a_id: event.id, relation_a: 'content_location', content_b_id: venue.id)
+        DataCycleCore::ContentContent.create!(content_a_id: unrelated.id, relation_a: 'image', content_b_id: venue.id)
+
+        scope = DataCycleCore::Mcp::GeoScope.resolve('Testland')
+
+        assert_equal :address, stage_of(scope, event)
+        assert_not_includes ids(scope), unrelated.id
       end
 
       test 'stage 3 matches the configured postal code pattern for the resolved place' do
@@ -225,6 +241,49 @@ module DataCycleCore
         filtered = scope.apply(base_query)
 
         assert_equal filtered.count, scope.coverage(filtered).values.sum
+      end
+
+      # Feldkirchen in Kaernten, in Landkreis Muenchen and in Landkreis Straubing-Bogen: one name, three
+      # places in one tree. This and the next two tests build trees of their own: the class shares
+      # @admin_tree across its tests, and a second "Testland" there would break the anchor assertions.
+      test 'a name for places under different parents in one tree warns with their paths' do
+        tree = create_concept_scheme
+        create_concept(tree, ['Testland', 'Zwillingsort'])
+        create_concept(tree, ['Nachbarland', 'Zwillingsort'])
+        stub_geo_scope_feature(resolution_trees: [tree.name])
+
+        scope = DataCycleCore::Mcp::GeoScope.resolve('Zwillingsort')
+
+        assert_equal ['Nachbarland > Zwillingsort', 'Testland > Zwillingsort'], scope.to_h[:concepts].pluck(:path).sort
+        assert_includes scope.ambiguity_warning, 'Testland > Zwillingsort'
+        assert_includes scope.ambiguity_warning, 'Nachbarland > Zwillingsort'
+      end
+
+      # The city of Salzburg below the state of Salzburg: the state's subtree holds the city anyway.
+      test 'a place below a same-named place is no second place' do
+        tree = create_concept_scheme
+        create_concept(tree, ['Salzland', 'Salzland'])
+        stub_geo_scope_feature(resolution_trees: [tree.name])
+
+        scope = DataCycleCore::Mcp::GeoScope.resolve('Salzland')
+
+        assert_equal 2, scope.anchors.size
+        assert_nil scope.ambiguity_warning
+      end
+
+      # The union is meant for this: one place held in several trees, or twice under one parent as
+      # an import duplicate.
+      test 'one place in two trees or twice under one parent is no ambiguity' do
+        tree = create_concept_scheme
+        other_tree = create_concept_scheme
+        parent = create_concept(tree, ['Doppelland'])
+        create_concept(other_tree, ['Doppelland'])
+        2.times { build_concept(tree, 'Doppeldorf', parent_concept: parent) }
+        stub_geo_scope_feature(resolution_trees: [tree.name, other_tree.name])
+
+        assert_nil DataCycleCore::Mcp::GeoScope.resolve('Doppelland').ambiguity_warning
+        assert_equal 2, DataCycleCore::Mcp::GeoScope.resolve('Doppeldorf').anchors.size
+        assert_nil DataCycleCore::Mcp::GeoScope.resolve('Doppeldorf').ambiguity_warning
       end
 
       test 'to_h reports which stages resolved for the place' do

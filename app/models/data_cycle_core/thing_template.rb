@@ -154,7 +154,7 @@ module DataCycleCore
 
     # compute parameters address nested properties as "property.path"
     def self.parameter_names(parameters)
-      Array.wrap(parameters).map { |parameter| parameter.split('.').first }
+      Array.wrap(parameters).map { |parameter| DataCycleCore::MasterData::Templates::ComputeParameters.attribute_name(parameter) }
     end
     private_class_method :parameter_names
 

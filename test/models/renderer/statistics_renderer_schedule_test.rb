@@ -31,7 +31,7 @@ module DataCycleCore
       DataCycleCore::ApiRenderer::StatisticsRenderer.new(
         query: DataCycleCore::Thing.where(template_name:),
         attribute:,
-        group_by: group_by&.dup,
+        group_by:,
         data_format: 'object',
         time:
       )

@@ -32,7 +32,7 @@ module DataCycleCore
 
         @query = query.reorder(nil)
 
-        group_by.prepend('count_') if group_by&.in?(DEFAULT_GROUPS)
+        group_by = "count_#{group_by}" if group_by&.in?(DEFAULT_GROUPS)
 
         if group_by.present? && !respond_to?(group_by)
           @error = "wrong groupBy parameter -> #{group_by}"

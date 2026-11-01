@@ -1,0 +1,179 @@
+@use "sass:list";
+@use "mixins" as *;
+
+// the placeholders of the tiles' frames (_tiles.scss), in the shapes of chats and workflow cards
+.ac-skeleton {
+  display: block;
+  border-radius: var(--radius-skeleton);
+  background: var(--color-skeleton);
+}
+
+.ac-skeleton--soft {
+  background: var(--color-skeleton-soft);
+}
+
+.ac-skeleton--strong {
+  background: var(--color-line);
+}
+
+.ac-chats-skeleton {
+  padding: 2px 16px;
+
+  @include sm {
+    padding: 4px 20px;
+  }
+}
+
+.ac-chats-skeleton__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-block: 12px;
+
+  & + & {
+    border-top: 1px solid var(--color-line-soft);
+  }
+
+  @include sm {
+    gap: 14px;
+    padding-block: 14px;
+  }
+}
+
+.ac-chats-skeleton__icon {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-button-sm);
+
+  @include sm {
+    width: 36px;
+    height: 36px;
+  }
+}
+
+.ac-chats-skeleton__lines {
+  flex: 1;
+  min-width: 0;
+}
+
+.ac-chats-skeleton__title {
+  height: 14px;
+}
+
+.ac-chats-skeleton__subtitle {
+  height: 12px;
+  margin-top: 8px;
+}
+
+.ac-chats-skeleton__time {
+  width: 52px;
+  height: 12px;
+}
+
+// widths of title and subtitle, row by row
+$chat-skeleton-rows: (62% 44%) (70% 38%) (48% 52%) (58% 34%) (66% 46%);
+
+@for $i from 1 through list.length($chat-skeleton-rows) {
+  $row: list.nth($chat-skeleton-rows, $i);
+
+  .ac-chats-skeleton__row:nth-child(#{$i}) {
+    .ac-chats-skeleton__title {
+      width: list.nth($row, 1);
+    }
+
+    .ac-chats-skeleton__subtitle {
+      width: list.nth($row, 2);
+    }
+  }
+}
+
+.ac-workflows-skeleton {
+  display: grid;
+  gap: 12px;
+
+  @include sm {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+}
+
+.ac-workflows-skeleton__card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+
+  @include sm {
+    padding: 18px;
+  }
+}
+
+.ac-workflows-skeleton__top,
+.ac-workflows-skeleton__buttons {
+  display: flex;
+  justify-content: space-between;
+}
+
+.ac-workflows-skeleton__buttons {
+  justify-content: flex-start;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.ac-workflows-skeleton__label,
+.ac-workflows-skeleton__line {
+  height: 12px;
+}
+
+.ac-workflows-skeleton__badge {
+  height: 20px;
+  border-radius: var(--radius-chip);
+}
+
+.ac-workflows-skeleton__title {
+  height: 16px;
+}
+
+.ac-workflows-skeleton__run,
+.ac-workflows-skeleton__edit {
+  height: 40px;
+  border-radius: var(--radius-button-sm);
+}
+
+.ac-workflows-skeleton__run {
+  width: 116px;
+}
+
+.ac-workflows-skeleton__edit {
+  width: 84px;
+}
+
+// widths of label, badge, title and both lines, card by card
+$workflow-skeleton-cards: (96px 72px 78% 92% 60%) (110px 60px 70% 88% 54%) (88px 66px 62% 94% 48%)
+  (104px 64px 74% 90% 56%);
+
+@for $i from 1 through list.length($workflow-skeleton-cards) {
+  $card: list.nth($workflow-skeleton-cards, $i);
+
+  .ac-workflows-skeleton__card:nth-child(#{$i}) {
+    .ac-workflows-skeleton__label {
+      width: list.nth($card, 1);
+    }
+
+    .ac-workflows-skeleton__badge {
+      width: list.nth($card, 2);
+    }
+
+    .ac-workflows-skeleton__title {
+      width: list.nth($card, 3);
+    }
+
+    .ac-workflows-skeleton__line:nth-child(3) {
+      width: list.nth($card, 4);
+    }
+
+    .ac-workflows-skeleton__line:nth-child(4) {
+      width: list.nth($card, 5);
+    }
+  }
+}
