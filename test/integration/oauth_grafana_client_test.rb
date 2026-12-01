@@ -33,6 +33,34 @@ module DataCycleCore
       assert_redirected_to(CODE_REDIRECT)
     end
 
+    test 'the Grafana client signs a super admin without a Pixelpoint login in' do
+      sign_in(build_throwaway_user(role_id: DataCycleCore::Role.find_by(name: 'super_admin').id))
+
+      get oauth_authorization_path, params: authorization_params
+
+      assert_redirected_to(CODE_REDIRECT)
+    end
+
+    test 'the Grafana client has a signed-out user sign in before it checks the Grafana dashboards permission' do
+      password = Devise.friendly_token
+      user = build_throwaway_user(password:, role_id: DataCycleCore::Role.find_by(name: 'guest').id)
+
+      get oauth_authorization_path, params: authorization_params
+
+      assert_redirected_to new_user_session_path
+
+      post user_session_path, params: { user: { email: user.email, password: } }
+      follow_redirect!
+
+      assert_response :unauthorized
+    end
+
+    test 'the Grafana client answers prompt=none of a signed-out user with login_required' do
+      get oauth_authorization_path, params: authorization_params.merge(scope: 'openid', prompt: 'none')
+
+      assert_redirected_to(/\A#{Regexp.escape(REDIRECT_URI)}\?error=login_required&/o)
+    end
+
     private
 
     def authorization_params

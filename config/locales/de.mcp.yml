@@ -4,7 +4,7 @@ de:
     # Assembled by Mcp::ServerInstructions in this order: <endpoint|global>, language, workflow, reporting, <write_enabled|read_only>.
     instructions:
       endpoint: "Dieser Server liefert den Endpoint \"%{endpoint_name}\", eine kuratierte Teilmenge der Instanz: jede Zahl und jedes \"gibt es nicht\" bezieht sich nur auf diesen Endpoint."
-      global: "Dieser Server liefert alle Inhalte, die der aufrufende Nutzer über die API sehen darf, über alle Inhaltstypen hinweg: jede Zahl mit template_names und Klassifizierungen eingrenzen."
+      global: "Dieser Server liefert alle Inhalte, die der aufrufende Nutzer in dataCycle sieht, über alle Inhaltstypen hinweg: jede Zahl mit template_names und Klassifizierungen eingrenzen."
       language: "Sprache der Sitzung: %{session_locale} (verfügbar: %{available_locales}); Tools ohne locale-Argument verwenden sie."
       workflow: "Erst erkunden, dann filtern: list_templates für Inhaltstypen, list_facets für Klassifizierungsbäume, list_attributes für filterbare Werte. Begriffe des Nutzers mit resolve_concepts und resolve_place auflösen, dann mit search_contents filtern. Typen, Kategorien, Themen und Regionen sind nie Volltext."
       reporting: "Zu jeder Zahl den tatsächlich angewendeten Filter nennen (applied_filters). Ein leeres Ergebnis kann auch heißen, dass auf dieser Instanz eine Voraussetzung fehlt (ein Feature, eine API-Freigabe): das sagen statt \"gibt es nicht\". Zum Verlinken eines Inhalts seine backend_url verwenden, seine Seite in dataCycle; dc:entityUrl ist die API."
@@ -44,7 +44,7 @@ de:
             not_in: "Wie in, verneint."
       get_content:
         description: "Lädt einen Inhalt per ID, wie ihn die APIv4 ausliefert, Linien- und Flächengeometrien zusammengefasst; eine ID von anderswo kann außerhalb dieses Servers liegen."
-        response_too_large: "get_content kann einen Inhalt nicht kürzen: download (an einem Endpoint) liefert ihn als Datei, sofern für ihn freigegeben."
+        response_too_large: "get_content kann einen Inhalt nicht kürzen: seine backend_url aus search_contents öffnet ihn in dataCycle."
       list_facets:
         description: "Listet die Klassifizierungsbäume dieses Servers mit thing_count und, wo gepflegt, ihrer Beschreibung; die ID eines Baums geht an facet_values oder resolve_concepts."
       facet_values:
@@ -76,18 +76,12 @@ de:
           time: "Zeitraum, z. B. {\"in\": {\"min\": \"2026-01-01\", \"max\": \"2026-12-31\"}}."
       elevation_profile:
         description: "Höhenprofil eines Inhalts mit Liniengeometrie samt Höhendaten, z. B. einer Tour."
-      download:
-        description: "Liefert eine Download-URL für diesen Endpoint oder einen Inhalt darin; die Formate hängen von der Konfiguration ab."
-        arguments:
-          id: "(optional: ein Inhalt statt des ganzen Endpoints)"
-          format: "Serialisierungsformat, z. B. \"gpx\""
-        note: "Erfordert denselben Bearer-Token wie diese MCP-Sitzung (Authorization-Header)."
       resolve_place:
         description: "Prüft einen Ortsnamen für place von search_contents und zählt die Treffer je Stufe (Klassifizierung, Regionspolygon, Adresse); bei resolved false filtert place nichts."
         arguments:
           place: "Ortsname, wie der Nutzer ihn nennt."
       list_endpoints:
-        description: "Listet die API-Endpoints des Nutzers, count ist die Gesamtzahl. Jeder ist ein eigener MCP-Server (gleicher Token, <host>/api/v4/endpoints/<id>/mcp), den diese Sitzung nicht abfragen kann."
+        description: "Listet die gespeicherten Suchen und Merklisten des Nutzers, count ist die Gesamtzahl. Jede ist ein eigener MCP-Server (gleicher Token, <host>/api/v4/endpoints/<id>/mcp), den diese Sitzung nicht abfragen kann."
         arguments:
           search: "Trifft Name, Slug oder Beschreibung."
           limit: "Max. Anzahl Endpoints"
@@ -124,13 +118,11 @@ de:
       not_a_uuid: "\"%{value}\" ist keine UUID: hier wird die ID erwartet, nicht der Name."
       response_too_large: "Das Ergebnis hat %{size} kB, mehr als die %{limit} kB, die ein Tool-Ergebnis vom Kontext eines Modells belegen darf. %{advice}"
       response_too_large_advice: "Den Aufruf eingrenzen: kleineres limit, weiterer Filter oder ein Inhalt statt einer Liste."
-      download_not_allowed: "Hier ist kein Download freigegeben, in keinem Format."
-      download_format_not_allowed: "Das Format \"%{requested}\" ist hier nicht freigegeben; freigegeben: %{enabled}."
       unknown_template: "Unbekanntes Template \"%{template}\"; get_schema ohne Argument listet die Namen."
       unresolved_place: "Der Ortsname \"%{place}\" steht in keinem der konfigurierten Bäume (searched_concept_schemes): ein place-Filter darauf filtert nichts."
     # Results, not errors: the call succeeded, but the number beside them rests on something that did not take effect.
     warnings:
-      summarized_geometry: "Geometrie zusammengefasst (%{paths}): Typ, Punktzahl, Bounding Box und bei einer Linie Start und Ende, aber keine Koordinaten. elevation_profile liefert das Profil einer Linie, download (an einem Endpoint, sofern freigegeben) die ganze Geometrie."
+      summarized_geometry: "Geometrie zusammengefasst (%{paths}): Typ, Punktzahl, Bounding Box und bei einer Linie Start und Ende, aber keine Koordinaten. elevation_profile liefert das Profil einer Linie, die Seite des Inhalts in dataCycle (backend_url) die ganze Geometrie."
       truncated_facet_values: "%{returned} von %{total} Concepts, die mit den meisten Inhalten: resolve_concepts findet ein einzelnes per Name, limit oder min_count_with_subtree ändern die Liste."
       truncated_concepts: "%{returned} von %{total} Namenstreffern, exakte Namen und die mit den meisten Inhalten zuerst: Gruppe und count gelten nur für diese. Ein größeres limit oder ein genauerer Begriff holt die übrigen."
       downsampled_series: "Auf %{returned} von %{total} Punkten ausgedünnt: der Verlauf stimmt, Einzelwerte, Minima, Maxima und Summen nicht. Für exakte Werte den Zeitraum eingrenzen oder aggregieren (time, group_by)."
@@ -143,7 +135,7 @@ de:
         redundant: "redundant: ein Vorfahr in der Gruppe deckt es ab"
         empty: "keine Inhalte in diesem Bereich"
     scope:
-      global: "alle Inhalte, die der aufrufende Nutzer über die API sehen darf (kein Endpoint)"
+      global: "alle Inhalte, die der aufrufende Nutzer in dataCycle sieht (kein Endpoint)"
     resources:
       schema_index:
         description: "Die Inhalts-Templates, deren Schema schema_template liefert (an einem Endpoint nur die dort vorhandenen)."

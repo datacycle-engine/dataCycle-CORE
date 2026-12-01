@@ -54,6 +54,19 @@ module DataCycleCore
       assert_equal ['3'], n8n.running_executions('project-1').pluck('id')
     end
 
+    test 'execution_custom_data asks for the execution with its data, which alone carries what the workflow set' do
+      n8n = api do |stub|
+        stub.get('/api/v1/executions/41', KEY_HEADER) do |env|
+          assert_equal({ 'includeData' => 'true' }, env.params)
+          [200, JSON_HEADERS, { id: 41, data: { resultData: { runData: {} } }, customData: { resultUrl: 'https://example.com/drafts/1', resultLabel: 'Entwurf öffnen' } }.to_json]
+        end
+        stub.get('/api/v1/executions/42') { [200, JSON_HEADERS, { id: 42, data: {} }.to_json] }
+      end
+
+      assert_equal({ 'resultUrl' => 'https://example.com/drafts/1', 'resultLabel' => 'Entwurf öffnen' }, n8n.execution_custom_data('41'))
+      assert_equal({}, n8n.execution_custom_data('42'))
+    end
+
     # a stub answers only the query, body and headers it names, so the answers prove what was sent
     test 'update_workflow, save_draft, publish_workflow and unpublish_workflow send what they are given' do
       attributes = { name: 'Weekly', nodes: [] }

@@ -41,6 +41,8 @@ module DataCycleCore
           common_graph_filter_prep(filter, name, query, true)
         end
 
+        private
+
         def common_graph_filter_prep(filter, name, query, exclude = false)
           subquery = graph_filter_query(filter, name, query == 'items_linked_to')
           return self if subquery.nil?
@@ -51,8 +53,6 @@ module DataCycleCore
             reflect(@query.where(subquery))
           end
         end
-
-        private
 
         def graph_filter_query(filter, relation = nil, inverse = false)
           filter_query = related_to_filter_query(filter)

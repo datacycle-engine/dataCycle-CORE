@@ -11,7 +11,7 @@
     <span><%= t("filter.#{filter_name}", default: filter_title, locale: active_ui_locale) %></span>
   </div>
   <div class="advanced-filter-mode">
-    <%= select_tag "f[#{identifier}][m]", advanced_relation_filter_options(filter_method, filter_restrictions.present?) %>
+    <%= select_tag "f[#{identifier}][m]", advanced_relation_filter_options(filter_method, thing_filter: filter_restrictions.present?) %>
   </div>
 
   <div class="advanced-filter-selector">

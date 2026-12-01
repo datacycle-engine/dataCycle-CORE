@@ -20,4 +20,5 @@
     - [Datenschnittstelle für Datenendpunkte](/docs/api/endpoints)
     - [Individuelle Bild-URLs (imgproxy)](/docs/api/image_urls)
 - [Authentifizierung über OAuth 2.0 / OpenID Connect](/docs/oauth)
+- [Download & Import aus externen Systemen](/docs/download_import)
 - [Verknüpfung zu externen Systemen](/docs/external_references)

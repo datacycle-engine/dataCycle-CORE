@@ -129,6 +129,18 @@ module DataCycleCore
       assert_equal I18n.t('external_connections.remove_external_system_sync.success', locale: @current_user.ui_locale), flash[:notice]
     end
 
+    test 'remove external_source clears the mongo document' do
+      content = create_content('Artikel', { name: 'TestArtikel Mongo', dc_mongo_collection: 'places', dc_mongo_key: 'doc-1' })
+      content.update_columns(external_source_id: @external_system.id, external_key: 'test-mongo')
+
+      delete remove_external_connection_thing_path(content), headers: {
+        referer: polymorphic_url(content)
+      }
+
+      assert_nil content.reload.external_source_id
+      assert_nil content.dc_mongo_key
+    end
+
     test 'remove external_source with missing param' do
       @content.update_columns(external_source_id: @external_system.id, external_key: 'test-1')
 

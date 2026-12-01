@@ -366,6 +366,22 @@ module DataCycleCore
       assert_empty Array.wrap(candidate_module.duplicates(content: nil))
     end
 
+    # A row or a saved search can name a method no loaded rule defines: one a gem renamed, until the
+    # data migration renames its rows, or one of a gem the project dropped.
+    test 'a method no rule defines is labelled by its identifier' do
+      base = DataCycleCore::Utility::DuplicateCandidate::Base
+
+      assert_nil base.by_identifier('retired_rule')
+      assert_nil base.by_identifier('no such rule')
+      assert_equal 'retired_rule', base.human_name('retired_rule', locale: :de)
+      # constant lookup reaches Ruby's own classes through the namespace: DuplicateCandidate::Hash is ::Hash
+      ['hash', 'string', 'object'].each do |identifier|
+        assert_nil base.by_identifier(identifier), "#{identifier} resolved to a rule"
+        assert_equal identifier, base.human_name(identifier, locale: :de)
+      end
+      assert_equal DataCycleCore::Utility::DuplicateCandidate::Manual.model_name.human(count: 1, locale: :de), base.human_name('manual', locale: :de)
+    end
+
     test 'the backend method filter offers the manual method as well' do
       selectable = DataCycleCore::Feature::DuplicateCandidate.selectable_rules
 

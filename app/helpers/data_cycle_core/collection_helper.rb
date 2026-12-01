@@ -71,17 +71,22 @@ module DataCycleCore
              watch_list: current_user.my_selection
     end
 
+    # The bookmark icon of a content's watch-list dropdown, marked as DataCycleCore::WatchList.memberships_for
+    # says. A page of tiles preloads the memberships of all its contents
+    # (FilterConcern#preload_watch_list_memberships); any other content - the detail view's,
+    # add_item.js.erb's - asks on its own.
+    #
+    # @param content [DataCycleCore::Thing]
+    # @return [ActiveSupport::SafeBuffer]
     def watch_list_link_icon(content)
-      link_html = ActionView::OutputBuffer.new
-
-      if content.watch_lists.loaded? ? content.watch_lists.any? { |w| can?(:read, w) } : content.watch_lists.accessible_by(current_ability).exists?
-        link_html << tag.i(class: 'fa fa-bookmark')
-        link_html << tag.i(class: 'fa fa-star my-collection-star-icon') if DataCycleCore::Feature::MySelection.enabled? && (content.watch_lists.loaded? ? content.watch_lists.any? { |w| w.my_selection && can?(:read, w) } : content.watch_lists.accessible_by(current_ability).my_selection.exists?)
-      else
-        link_html << tag.i(class: 'fa fa-bookmark-o')
+      membership = (@watch_list_memberships || {}).fetch(content.id) do
+        DataCycleCore::WatchList.memberships_for([content.id], current_ability)[content.id]
       end
+      return tag.i(class: 'fa fa-bookmark-o') if membership.nil?
 
-      link_html
+      star = tag.i(class: 'fa fa-star my-collection-star-icon') if membership == :my_selection && DataCycleCore::Feature::MySelection.enabled?
+
+      safe_join([tag.i(class: 'fa fa-bookmark'), star].compact)
     end
 
     def manual_order_allowed?(mode, language, filters)

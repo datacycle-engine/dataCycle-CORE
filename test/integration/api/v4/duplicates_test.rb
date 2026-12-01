@@ -92,6 +92,19 @@ module DataCycleCore
           assert_equal ['only_title'], entry['dc:duplicateMethod']
           assert_not entry['dc:falsePositive']
           assert_predicate entry['name'], :present?
+          assert_not entry.key?('dc:reason'), 'a pair no language model confirmed has no reason'
+        end
+
+        # #47886: the reason a language model gave for a pair it confirmed.
+        test 'GET duplicates returns the reason of a judged pair' do
+          mark_pair(@content, @duplicate, method: 'embedding_distance', score: 92)
+          judge = DataCycleCore::ExternalSystem.find_or_create_by!(name: 'Duplicates-Api-Judge') { |s| s.identifier = 'duplicates-api-judge' }
+          DataCycleCore::DuplicateJudgement.create!(thing: @duplicate, duplicate: @content, duplicate_method: 'embedding_distance', external_system: judge, confirmed: true, reason: 'Gleicher Ort, gleiche Beschreibung.')
+
+          get api_v4_thing_duplicates_path(id: @content.id)
+
+          assert_response :ok
+          assert_equal 'Gleicher Ort, gleiche Beschreibung.', duplicate_entries.first['dc:reason']
         end
 
         test 'GET duplicates groups the methods of one pair into a single entry' do

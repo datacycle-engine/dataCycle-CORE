@@ -81,7 +81,7 @@ module DataCycleCore
         }
 
         assert_response :success
-        assert_select 'li.grid-item > .content-link > .inner > .title', { count: 0, text: 'TestArtikel' }
+        assert_select deferred_results, 'li.grid-item > .content-link > .inner > .title', { count: 0, text: 'TestArtikel' }
 
         get root_path, params: {
           utf8: '✓',
@@ -98,7 +98,7 @@ module DataCycleCore
         }
 
         assert_response :success
-        assert_select 'li.grid-item > .content-link > .inner > .title', { count: 0, text: 'TestContainer' }
+        assert_select deferred_results, 'li.grid-item > .content-link > .inner > .title', { count: 0, text: 'TestContainer' }
       end
 
       # test 'move content to new parent and update life_cycle_stage' do

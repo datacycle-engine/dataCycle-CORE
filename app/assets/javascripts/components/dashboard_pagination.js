@@ -1,4 +1,5 @@
 import DomElementHelper from "../helpers/dom_element_helpers";
+import { searchFormData } from "../helpers/search_form_helpers";
 
 class DashboardPagination {
 	constructor(element) {
@@ -29,11 +30,7 @@ class DashboardPagination {
 
 		DataCycle.disableElement(this.paginationElement);
 
-		const formData = new FormData();
-		for (const [key, value] of DomElementHelper.parseDataAttribute(
-			this.form.dataset.initialFormData,
-		) || [])
-			formData.append(key, value);
+		const formData = searchFormData(this.form);
 
 		if (
 			(this.listContainer.classList.contains("grid") ||

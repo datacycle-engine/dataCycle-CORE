@@ -212,5 +212,56 @@ module DataCycleCore
 
       assert_equal(0, items.count)
     end
+
+    def create_overlay_event(data_hash)
+      create_content('EventNewOverlay', { name: 'DDD0' }.merge(data_hash))
+    end
+
+    def schedule_search_count(date, relation = [])
+      DataCycleCore::Filter::Search.new(locale: :de).schedule_search({ 'from' => date, 'until' => date }, relation).count
+    end
+
+    test 'override replaces the original schedule' do
+      create_overlay_event(event_schedule: schedule_hash(Time.zone.now), event_schedule_override: schedule_hash(1.day.from_now))
+
+      assert_equal(0, schedule_search_count(Date.current))
+      assert_equal(1, schedule_search_count(Date.current + 1.day))
+    end
+
+    test 'add extends the original schedule' do
+      create_overlay_event(event_schedule: schedule_hash(Time.zone.now), event_schedule_add: schedule_hash(1.day.from_now))
+
+      assert_equal(1, schedule_search_count(Date.current))
+      assert_equal(1, schedule_search_count(Date.current + 1.day))
+    end
+
+    test 'override replaces the original and the add schedule' do
+      create_overlay_event(event_schedule: schedule_hash(Time.zone.now), event_schedule_add: schedule_hash(2.days.from_now), event_schedule_override: schedule_hash(1.day.from_now))
+
+      assert_equal(0, schedule_search_count(Date.current))
+      assert_equal(1, schedule_search_count(Date.current + 1.day))
+      assert_equal(0, schedule_search_count(Date.current + 2.days))
+    end
+
+    test 'explicit relation resolves overlays too' do
+      create_overlay_event(event_schedule: schedule_hash(Time.zone.now), event_schedule_override: schedule_hash(1.day.from_now))
+
+      assert_equal(0, schedule_search_count(Date.current, 'event_schedule'))
+      assert_equal(1, schedule_search_count(Date.current + 1.day, 'event_schedule'))
+    end
+
+    test 'removing the override restores the original schedule' do
+      event = create_overlay_event(event_schedule: schedule_hash(Time.zone.now), event_schedule_override: schedule_hash(1.day.from_now))
+      event.schedules.where(relation: 'event_schedule_override').delete_all
+
+      assert_equal(1, schedule_search_count(Date.current))
+      assert_equal(0, schedule_search_count(Date.current + 1.day))
+    end
+
+    test 'a host prepend on Common::Date still precedes Common::Schedule#in_schedule' do
+      ancestors = DataCycleCore::Filter::Search.ancestors
+
+      assert_operator(ancestors.index(DataCycleCore::Filter::Common::Date), :<, ancestors.index(DataCycleCore::Filter::Common::Schedule))
+    end
   end
 end

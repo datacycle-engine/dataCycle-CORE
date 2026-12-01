@@ -1,0 +1,9 @@
+<%# On a phone, once the composer has scrolled out of view above the tab bar, the dock leads back to it %>
+<%# and puts the focus into its field (javascripts/ai_cockpit/composer_dock.js, which takes the inert away). %>
+<div class="ac-dock ac-mobile-only" inert data-ai-cockpit-dock>
+  <button type="button" class="ac-dock__button" aria-label="<%= t('data_cycle_core.ai_cockpit.composer.dock_label') %>">
+    <span class="ac-dock__spark"><%= ai_cockpit_icon(:sparkle, size: 16, stroke_width: 2.2) %></span>
+    <span class="ac-dock__text"><%= t('data_cycle_core.ai_cockpit.composer.dock') %></span>
+    <span class="ac-dock__go"><%= ai_cockpit_icon(:plane_takeoff, size: 18) %></span>
+  </button>
+</div>

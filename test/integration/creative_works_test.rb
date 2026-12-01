@@ -57,7 +57,7 @@ module DataCycleCore
       }
 
       assert_response :success
-      assert_select 'li.grid-item > .content-link > .inner > .title', 'TestArtikel'
+      assert_select deferred_results, 'li.grid-item > .content-link > .inner > .title', 'TestArtikel'
     end
 
     test 'update content' do
@@ -181,7 +181,7 @@ module DataCycleCore
       }
 
       assert_response :success
-      assert_select 'li.grid-item > .content-link > .inner > .title', { count: 0, text: 'TestArtikel' }
+      assert_select deferred_results, 'li.grid-item > .content-link > .inner > .title', { count: 0, text: 'TestArtikel' }
     end
 
     test 'load more contents - show' do

@@ -46,6 +46,18 @@ module DataCycleCore
       assert_includes response.body, 'formatted-json'
     end
 
+    # json-formatter renders every url of the payload as a link inside the tab's frame. Turbo would
+    # prefetch an extension-less one on hover, and one redirecting to another origin (dc:originalUrl,
+    # #52392) fails that fetch, which turbo_frame_events.js answers by replacing the json with its
+    # load error.
+    test 'the json tab keeps Turbo off the links of the rendered payload' do
+      sign_in(@super_admin)
+      get admin_panel_json_api_thing_path(@article)
+
+      assert_response :success
+      assert_select 'code.formatted-json[data-turbo="false"]'
+    end
+
     test 'every admin_panel tab denies a user without show_admin_panel' do
       sign_in(@guest)
 

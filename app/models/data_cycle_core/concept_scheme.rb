@@ -32,10 +32,17 @@ module DataCycleCore
     }.freeze
 
     validates :name, presence: true
+    validates :external_key, presence: true, on: :create, if: :external_system_id?
+
+    before_validation :default_external_key, on: :create
 
     belongs_to :external_system
 
-    has_many :concepts, dependent: :destroy
+    has_many :concepts
+    # Only the roots: Concept#destroy takes each one's subtree along, so destroying every concept
+    # would run a descendant's callbacks a second time. A concept outside every root's subtree goes
+    # by the FK ON DELETE CASCADE on concept_scheme_id.
+    has_many :root_concepts, -> { roots }, class_name: 'DataCycleCore::Concept', inverse_of: false, dependent: :destroy
 
     has_many :things, -> { unscope(:order).distinct }, through: :concepts
 
@@ -164,9 +171,9 @@ module DataCycleCore
               SELECT concepts.id,
                 ARRAY [concepts.internal_name]
               FROM concepts
-                LEFT OUTER JOIN concept_links ON concept_links.child_id = concepts.id
+                JOIN concept_links ON concept_links.child_id = concepts.id
                 AND concept_links.link_type = 'broader'
-              WHERE concept_links.id IS NULL
+              WHERE concept_links.parent_id IS NULL
                 AND concepts.concept_scheme_id = :id
               UNION
               SELECT concepts.id,
@@ -212,6 +219,16 @@ module DataCycleCore
       return { name: attributes } if attributes.is_a?(String)
 
       compact ? attributes.compact_blank : attributes
+    end
+
+    # Imports find a scheme of an external system by its key, so a keyless one was copied on every
+    # run (Redmine #52971). The name is the key ImportClassifications looks for. When another scheme
+    # of the system holds it, the key stays blank and the creation fails validation.
+    def default_external_key
+      return if external_system_id.blank? || external_key.present?
+      return if self.class.exists?(external_system_id:, external_key: name)
+
+      self.external_key = name
     end
   end
 end

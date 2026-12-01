@@ -62,8 +62,8 @@ module DataCycleCore
         # ApiCollectionContract cannot validate #index: the :endpoint it requires is what
         # #create resolves the source collection from, so #index would be rejected outright.
         #
-        # Returning nil does not skip validation - ApiService#validate_api_params falls back
-        # to the catch-all ApiContract. That one also covers the content-lookup params this
+        # Returning nil does not skip validation - ApiService::FilterValidation#validate_api_params
+        # falls back to the catch-all ApiContract. That one also covers the content-lookup params this
         # controller inherits from ContentsController (uuids, external_keys, content_id),
         # which listing endpoints ignores, so `?uuids=<id>` answered 200 with every endpoint.
         # ApiCollectionIndexContract is the list shape its siblings use instead.

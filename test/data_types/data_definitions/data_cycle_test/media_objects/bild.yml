@@ -101,7 +101,7 @@
               :data-size: basic
         :advanced_search: true
       # [#47881] mirrors the generated ALT label the imageDescriptionPixie ships (its own compute
-      # lives in the embedding plugin gem, which is not loaded here). It is delivered as
+      # lives in the ai_lector plugin gem, which is not loaded here). It is delivered as
       # `description` and the editorial description has to win whenever it is filled -- which only
       # works because of the :position:, so that is what the API test pins.
       :description_generated:

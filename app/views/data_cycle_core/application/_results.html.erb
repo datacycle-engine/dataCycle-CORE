@@ -1,19 +1,10 @@
 <section class="search-results" id="search-results">
-  <% @mode ||= 'grid' %>
-
-  <% if @mode.in?(['tree', 'map']) || contents.present? %>
-
-    <ul class="no-bullet no-format <%= @mode %>">
-      <%= render "data_cycle_core/application/presentation/#{valid_mode(@mode)}", contents: contents %>
-    </ul>
-
+  <% if @deferred_results_params %>
+    <%= tag.div(class: 'search-results-loader', data: { additional_form_parameters: @deferred_results_params.to_json }) do %>
+      <i class="fa fa-spinner fa-spin fa-fw" aria-hidden="true"></i>
+      <span class="sr-only"><%= t('common.loading', locale: active_ui_locale) %></span>
+    <% end %>
   <% else %>
-
-    <div class="row">
-      <div class="small-12">
-        <span class="no-results"><%= t('common.no_results', locale: active_ui_locale) %></span>
-      </div>
-    </div>
-
+    <%= render 'data_cycle_core/application/results_content', contents: contents %>
   <% end %>
 </section>

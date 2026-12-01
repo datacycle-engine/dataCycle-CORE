@@ -1,0 +1,183 @@
+// A chevron's box plus the gap after it: what a module and a release indent the text after the
+// chevron by, so a release's body starts under its version rather than under its chevron.
+$release-notes-chevron: 1rem;
+$release-notes-indent: $release-notes-chevron + 0.75rem;
+
+// Foundation's accordion title without its box, led by the global chevron (_base.scss) that points
+// right until its item opens - the same toggle for a module and for each of its releases. Foundation
+// colours every title as a link; this one reads as text and turns link-blue on hover only.
+@mixin release-notes-toggle {
+  display: flex;
+  gap: $release-notes-indent - $release-notes-chevron;
+  padding: 0;
+  border: none;
+  color: var(--black);
+
+  &:hover,
+  &:focus {
+    background: transparent;
+  }
+
+  &:hover,
+  &:focus-visible {
+    color: var(--primary-color);
+  }
+
+  &::before {
+    position: static;
+    flex: none;
+    content: "\f054";
+    margin-top: 0;
+    width: $release-notes-chevron;
+    height: auto;
+    font-size: 0.75rem;
+    color: var(--black);
+    transition: transform 160ms ease;
+  }
+}
+
+@mixin release-notes-toggle-open {
+  content: "\f054";
+  transform: rotate(90deg);
+}
+
+// A centred reading column with a side gutter, as on /static (_static.scss).
+.release-notes {
+  max-width: min(53.75rem, calc(100vw - 4rem));
+  margin: auto;
+  padding: 2rem 0 5rem;
+
+  >h1 {
+    font-size: 2rem;
+    font-weight: 700;
+    line-height: 1.2;
+    margin-bottom: 1.5rem;
+  }
+
+  .release-notes-overview {
+    margin: 0;
+
+    >li.accordion-item {
+      padding: 0.7rem 0;
+
+      &+li.accordion-item {
+        border-top: 1px solid var(--light-gray);
+      }
+
+      >.accordion-title {
+        @include release-notes-toggle;
+
+        display: inline-flex;
+        align-items: center;
+        font-size: 1.25rem;
+        font-weight: 700;
+        line-height: 1.4;
+        vertical-align: middle;
+      }
+
+      &.is-active>.accordion-title::before {
+        @include release-notes-toggle-open;
+      }
+
+      // the open module's header ends in a strong rule, as a page title would
+      >.accordion-content {
+        border: none;
+        border-top: 2px solid var(--black);
+        margin-top: 0.75rem;
+        padding: 0;
+      }
+    }
+
+    .version {
+      padding: 0.125rem 0.5rem;
+      border-radius: var(--global-radius);
+      background: var(--light-gray);
+      color: var(--black);
+      font-size: 0.8125rem;
+      font-weight: 600;
+    }
+
+    .permalink {
+      display: inline-flex;
+      margin-left: 0.5rem;
+      color: var(--dark-gray);
+      vertical-align: middle;
+
+      &:hover,
+      &:focus {
+        color: var(--primary-color);
+      }
+    }
+  }
+}
+
+// A module's releases, one row each between hairlines; opening one only adds its body below the
+// row, so the version stays where it was.
+.release-notes-releases {
+  margin: 0;
+  background: none;
+
+  >li.accordion-item {
+    >.accordion-title {
+      @include release-notes-toggle;
+
+      align-items: baseline;
+      padding: 0.75rem 0;
+      border-top: 1px solid var(--light-gray);
+      line-height: 1.4;
+    }
+
+    &.is-active>.accordion-title::before {
+      @include release-notes-toggle-open;
+    }
+
+    // on the item, not the title: Foundation drops is-active before the body slides shut, so a line
+    // keyed to it would show above the body while that still moves
+    &:last-child {
+      border-bottom: 1px solid var(--light-gray);
+    }
+
+    // the spacing sits inside the body, so it slides open and shut along with it
+    >.accordion-content {
+      border: none;
+      background: none;
+      padding: 1rem 0 2.5rem $release-notes-indent;
+    }
+  }
+}
+
+.release-notes-version {
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.release-notes-date {
+  font-size: 0.9375rem;
+  color: var(--darker-gray);
+}
+
+// What the user has not been shown yet (ReleaseNotes::SeenVersions): the count beside a module's
+// name, the badge beside each release - in the colour of the dot on the menu button that led here.
+.release-notes-unread {
+  padding: 0.125rem 0.5rem;
+  border-radius: var(--global-radius);
+  background: var(--warning-color);
+  color: var(--black);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+// The dot on the menu button's initials while a module has a release the user has not been shown
+// (ReleaseNotesHelper), ringed in the button's background so it stands off the initials. Three
+// classes outrank the header's `button.show-sidebar span { position: relative }`.
+.show-sidebar .user-initials .release-notes-unread-dot {
+  position: absolute;
+  top: -0.125rem;
+  right: -0.125rem;
+  width: 0.625rem;
+  height: 0.625rem;
+  border: 2px solid darken($black, 3%);
+  border-radius: 50%;
+  background: var(--warning-color);
+}

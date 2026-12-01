@@ -24,7 +24,7 @@ module DataCycleCore
       OPENAPI_ONLY = [
         # Recursive branches: each nests the whole filter again. dry-schema cannot
         # express a self-referential schema, so the contract cannot validate them.
-        'graph', 'union', 'linked',
+        'graph', 'union', 'intersection', 'linked',
         # Generic per-attribute map (filter[attribute][<name>]…). The contract
         # validates the concrete attribute keys individually instead (CONTRACT_ONLY).
         'attribute'

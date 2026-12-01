@@ -6,6 +6,11 @@ module DataCycleCore
       class UsersController < ::DataCycleCore::Api::V4::ContentsController
         include DataCycleCore::UserGroupAssignmentGuard
 
+        # ErrorHandler answers a missing permission with 401, which the portal takes for a token to renew;
+        # 403 tells it that a new token changes nothing, as on the AI cockpit's tiles. Development raises,
+        # as ErrorHandler leaves it.
+        rescue_from CanCan::AccessDenied, with: :refuse_access unless Rails.env.development?
+
         before_action :prepare_url_parameters
         before_action :init_user_api_feature, except: :index
         helper 'data_cycle_core/email'
@@ -42,21 +47,37 @@ module DataCycleCore
           render json: @users.map(&:as_user_api_json)
         end
 
+        # Admins create users through :create_user on their own account (admin.yml's user_actions) and take
+        # the account over: they set its password, and the answer carries a token that signs in as it. A
+        # member of a user group that grants user_api_create_user (common.yml) creates one for somebody else,
+        # through :create on :user_api_users: a request with a password is refused, the account gets no rank
+        # above the member's own, and the answer no token. Its owner sets a password through the mail
+        # #invite_to_set_password sends, or signs in through single sign-on. The KI-Plattform's portal,
+        # signed in with the user's OAuth token (AiCockpitAccessTokenStrategy), creates users only the second
+        # way, whatever the caller's role.
         def create
-          authorize! :create_user, current_user
+          takes_over = !DataCycleCore::AiCockpitAccessTokenStrategy.authenticated?(request) && can?(:create_user, current_user)
+          authorize! :create, :user_api_users unless takes_over
+          return render(json: { errors: { password: ['PASSWORD_NOT_ALLOWED'] } }, status: :unprocessable_content) unless takes_over || params[:password].blank?
 
           @user = DataCycleCore::User.new(sign_up_params.merge(creator: current_user))
+          leave_password_to_owner(@user) unless takes_over
           @user.user_api_feature = @user_api_feature
           @user.user_api_feature.user = @user
           @user.role = @user.user_api_feature.allowed_role!(role_params[:rank])
+          raise DataCycleCore::Error::Api::UserApiRankError, 'RANK_NOT_ALLOWED' unless takes_over || within_own_rank?(@user.role)
+
           @user.user_groups = @user.user_api_feature.default_user_groups if @user.user_groups.none?
           @user.jti = SecureRandom.uuid
           @user.attributes = layout_params
 
           if @user.save
             @user.user_api_feature.notify_users if @user.user_api_feature.new_user_notification?
+            invite_to_set_password(@user) unless takes_over
 
-            render json: @user.as_user_api_json.merge(@user.generate_user_token.to_h).deep_transform_keys { |k| k.to_s.camelize(:lower) }, status: :created
+            json = @user.as_user_api_json
+            json = json.merge(@user.generate_user_token.to_h) if takes_over
+            render json: json.deep_transform_keys { |k| k.to_s.camelize(:lower) }, status: :created
           else
             render json: { errors: @user.errors }, status: :unprocessable_content
           end
@@ -197,6 +218,34 @@ module DataCycleCore
 
         def role_params
           params.permit(:rank)
+        end
+
+        # the rule DataCycleCore::UsersController#authorize_role_assignment! applies to the user form; a rank
+        # no role holds counts as above, since User#set_default_role would pick the role, e.g. the user
+        # registration's default
+        def within_own_rank?(role)
+          role.present? && role.rank.to_i <= current_user.role.rank.to_i
+        end
+
+        # Nobody knows the random password, only the address receives the mail of #invite_to_set_password,
+        # and single sign-on vouches for the address itself, so where UserConfirmation is on, the account
+        # starts confirmed rather than getting a confirmation mail on top.
+        def leave_password_to_owner(user)
+          user.password = Devise.friendly_token
+          user.skip_confirmation! if user.confirmable?
+        end
+
+        # User#invite_to_set_password in the user API's words (devise.mailer.set_password_instructions.user_api),
+        # unless the request's mailerLayout or issuer has words of its own
+        def invite_to_set_password(user)
+          user.template_namespaces = [*user.template_namespaces, 'user_api']
+          user.invite_to_set_password
+        end
+
+        def refuse_access(exception)
+          return forbidden(exception) if DataCycleCore::AiCockpitAccessTokenStrategy.authenticated?(request)
+
+          unauthorized(exception)
         end
 
         def init_user_api_feature

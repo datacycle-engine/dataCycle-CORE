@@ -476,10 +476,13 @@ module DataCycleCore
         # Without a locale argument the write language is the requested language -- on BOTH mounts.
         # Were the :locale key missing from the endpoint server's context, the same call would
         # silently write into the instance's default language there: the client would get a
-        # confirmation carrying the requested title while the title sits in another translation.
+        # confirmation carrying the requested title while the title sits in another translation. A
+        # watch list carries no language of its own, so its mount takes the requested one as well.
         test 'create_content writes into the requested language on both mounts' do
+          watch_list = DataCycleCore::WatchList.create!(full_path: 'mcp write language', user_id: @user.id)
+
           with_write_enabled do
-            [nil, @endpoint.id].each do |endpoint_id|
+            [nil, @endpoint.id, watch_list.id].each do |endpoint_id|
               result = call_tool('create_content', { 'template_name' => 'Artikel', 'data' => { 'name' => 'MCP Write Language' } }, endpoint_id:, language: 'en')
 
               assert_equal 'en', result['locale'], "mount #{endpoint_id || 'global'} wrote another language"

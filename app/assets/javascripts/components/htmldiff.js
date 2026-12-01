@@ -42,12 +42,12 @@ Match = (() => {
 })();
 
 html_to_tokens = (html) => {
-	var char, current_word, i, len, mode, words;
+	var char, current_word, mode, words;
 	mode = "char";
 	current_word = "";
 	words = [];
-	for (i = 0, len = html.length; i < len; i++) {
-		char = html[i];
+	// by code point: html[i] would split an emoji or a CJK Ext-B character into lone surrogates
+	for (char of html) {
 		switch (mode) {
 			case "tag":
 				if (is_end_of_tag(char)) {
@@ -76,8 +76,13 @@ html_to_tokens = (html) => {
 					}
 					current_word = char;
 					mode = "whitespace";
-				} else if (/[\w#@]+/i.test(char)) {
+				} else if (/[\p{L}\p{M}\p{N}_#@]/u.test(char)) {
+					// letters, combining marks and digits of any script: \w would split "gemütlich" into "gem", "ü", "tlich"
 					current_word += char;
+				} else if (char === ";" && /^&#?[\p{L}\p{N}]+$/u.test(current_word)) {
+					// an entity such as &nbsp; stays one token, so a change after it does not take its ";"
+					words.push(current_word + char);
+					current_word = "";
 				} else {
 					if (current_word) {
 						words.push(current_word);
@@ -467,6 +472,34 @@ diff = (before, after) => {
 	after = html_to_tokens(after);
 	ops = calculate_operations(before, after);
 	return render_operations(before, after, ops);
+};
+
+// The same comparison as two texts to read side by side (#47876): +before+ with what goes marked
+// <del>, +after+ with what comes marked <ins>. Each side keeps its own tags, so a paragraph the
+// new text splits stays one paragraph on the left.
+diff.split = (before, after) => {
+	if (before === after) return [before, after];
+
+	const before_tokens = html_to_tokens(before);
+	const after_tokens = html_to_tokens(after);
+	const ops = calculate_operations(before_tokens, after_tokens);
+	const side = (render) =>
+		ops
+			.map((op) => render[op.action]?.(op, before_tokens, after_tokens) ?? "")
+			.join("");
+
+	return [
+		side({
+			equal: op_map.equal,
+			delete: op_map.delete,
+			replace: op_map.delete,
+		}),
+		side({
+			equal: op_map.equal,
+			insert: op_map.insert,
+			replace: op_map.insert,
+		}),
+	];
 };
 
 diff.html_to_tokens = html_to_tokens;

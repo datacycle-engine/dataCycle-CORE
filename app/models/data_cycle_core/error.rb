@@ -8,6 +8,27 @@ module DataCycleCore
       [exception.class.name, exception.to_s].compact_blank.uniq.join(': ')
     end
 
+    # The Postgres errors that fail every statement alike: out of disk, memory or connections
+    # (class 53), an I/O error (class 58), a server shutting down or starting up (57P01-57P03).
+    # Class XX stays out, PostGIS raises XX000 for a client's invalid geometry.
+    DATABASE_UNAVAILABLE_ERRORS = [
+      PG::InsufficientResources,
+      PG::SystemError,
+      PG::AdminShutdown,
+      PG::CrashShutdown,
+      PG::CannotConnectNow
+    ].freeze
+
+    # Whether the database failed +exception+'s statement for reasons of its own, so that the same
+    # request succeeds once the database has recovered.
+    # @param exception [Exception] usually an ActiveRecord::StatementInvalid wrapping the PG error
+    # @return [Boolean]
+    def self.database_unavailable?(exception)
+      return true if exception.is_a?(ActiveRecord::ConnectionFailed)
+
+      DATABASE_UNAVAILABLE_ERRORS.any? { |pg_error| exception.cause.is_a?(pg_error) }
+    end
+
     module Api
       class InvalidArgumentError < StandardError
       end
@@ -89,6 +110,20 @@ module DataCycleCore
         @target = target
 
         super("cannot merge #{source.id} into #{target.id}: they carry different external identities (#{source.external_system_id}/#{source.external_key} and #{target.external_system_id}/#{target.external_key}) and only one can survive")
+      end
+    end
+
+    # Redmine #52535: a move or merge of a concept below itself or one of its descendants, which would
+    # leave a `broader` cycle without a root. ConceptExtensions::Pathable#ensure_outside_subtree!
+    # raises it, and .ensure_acyclic! for a bulk import batch that closes one.
+    class ConceptCycleError < StandardError
+      attr_reader :concept, :target_id
+
+      def initialize(concept, target_id)
+        @concept = concept
+        @target_id = target_id
+
+        super("cannot move or merge #{concept.id} below #{target_id}: the target is the concept itself or one of its descendants")
       end
     end
 
@@ -204,6 +239,15 @@ module DataCycleCore
       class FilterRecursionError < StandardError
         def message
           'stored filters cannot filter on themselves (infinite recursion)'
+        end
+      end
+
+      # A filter parameter names a method it may not run (Filter::Search.filter_method?,
+      # Filter::FilterMethods#apply_named_filter): a filter renamed or removed since the search was
+      # saved, a request naming QueryBuilder#where, or similar_to named in a `q` or `n`.
+      class UnknownFilterMethodError < StandardError
+        def initialize(method_name = nil)
+          super("unknown filter method: #{method_name.to_s.truncate(100).inspect}")
         end
       end
     end

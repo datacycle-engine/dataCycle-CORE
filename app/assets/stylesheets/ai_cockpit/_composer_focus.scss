@@ -1,0 +1,35 @@
+// Focus on the chat (javascripts/ai_cockpit/composer_focus.js): the rest of the page recedes behind a
+// veil while the composer's field has the focus.
+.ac-body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  background: var(--color-veil);
+  opacity: 0;
+  pointer-events: none;
+  backdrop-filter: blur(4px);
+  transition: opacity 350ms ease;
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+
+.ac-focus {
+  .ac-body::after {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .ac-composer {
+    z-index: 46;
+    box-shadow: 0 0 0 6px rgb(255 111 97 / 0.16), 0 30px 70px -24px rgb(15 23 42 / 0.5);
+  }
+
+  // a first visit's questions to try stay within reach, so that one replaces another (keepsFocus)
+  .ac-example-prompts {
+    position: relative;
+    z-index: 46;
+  }
+}

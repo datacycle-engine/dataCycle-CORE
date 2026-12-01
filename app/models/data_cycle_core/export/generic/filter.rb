@@ -93,7 +93,8 @@ module DataCycleCore
         # What an endpoint contains, for the filter above and for the candidates
         # DataCycleCore::Export::RelatedWebhooks narrows to before enqueueing: the two decide the same
         # question at either end of a job and fall apart silently if they read different sets.
-        # DataCycleCore::Export::StaleCleanup deliberately reads wider — see #endpoint_things_all_locales.
+        # DataCycleCore::Export::StaleCleanup keeps this set and the one in every locale - see
+        # #endpoint_contents.
         def self.endpoint_things(endpoint)
           endpoint.unsorted_things
         end

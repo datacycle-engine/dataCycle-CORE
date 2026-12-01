@@ -18,8 +18,15 @@ module DataCycleCore
           @subject = DataCycleCore::Concept
         end
 
+        # true when neither the concept nor anything its destroy takes along - its whole subtree
+        # since Redmine #52535 (Concept#linked_subtree), not only its children - is imported or
+        # internal: an import would bring an imported concept back under a new id, and code finds an
+        # internal one by its name.
+        #
+        # @param concept [DataCycleCore::Concept]
+        # @return [Boolean]
         def include?(concept, *_args)
-          concept.external_system_id.nil? && !concept.internal && concept.children&.none?(&:internal) && concept.children.none?(&:external_system_id)
+          concept.external_system_id.nil? && !concept.internal && concept.linked_subtree.where('concepts.internal OR concepts.external_system_id IS NOT NULL').none?
         end
 
         def to_proc

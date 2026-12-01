@@ -1,0 +1,11 @@
+# frozen_string_literal: true
+
+# @chats is nil where Open WebUI did not answer (AiCockpitController#chats)
+if @chats
+  {
+    url: ai_cockpit_openwebui_url,
+    chats: @chats.map { |chat| chat.to_h.slice(:id, :title, :snippet, :updated_at).merge(url: ai_cockpit_chat_url(chat)) }
+  }
+else
+  { error: 'unavailable' }
+end

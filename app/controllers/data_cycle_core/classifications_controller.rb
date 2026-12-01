@@ -3,6 +3,7 @@
 module DataCycleCore
   class ClassificationsController < ApplicationController
     include DataCycleCore::ClassificationParams
+    include DataCycleCore::ConceptTreeChangeActions
 
     DEFAULT_CLASSIFICATION_SEARCH_LIMIT = 128
     UNLINK_PARAMS_SCHEMA = DataCycleCore::BaseSchema.params do
@@ -231,45 +232,6 @@ module DataCycleCore
       end
     end
 
-    def move
-      concept_scheme = DataCycleCore::ConceptScheme.find(move_params[:concept_scheme_id])
-
-      authorize! :edit, concept_scheme
-
-      raise ActiveRecord::RecordNotFound if move_params[:concept_id].blank?
-
-      concepts = DataCycleCore::Concept.where(id: move_params.values_at(:concept_id, :previous_concept_id, :new_parent_concept_id).compact).index_by(&:id)
-
-      concepts[move_params[:concept_id]].move_after(
-        concept_scheme,
-        move_params[:previous_concept_id]&.then { |id| concepts[id] },
-        move_params[:new_parent_concept_id]&.then { |id| concepts[id] }
-      )
-
-      flash.now[:success] = I18n.t('classification_administration.move.success', locale: helpers.active_ui_locale)
-
-      render json: flash.discard.to_h
-    end
-
-    def merge
-      concepts = DataCycleCore::Concept.where(id: merge_params.values_at(:source_concept_id, :target_concept_id).compact).index_by(&:id)
-      source_concept = concepts[merge_params[:source_concept_id]]
-      target_concept = concepts[merge_params[:target_concept_id]]
-
-      raise ActiveRecord::RecordNotFound if source_concept.nil? || target_concept.nil?
-
-      authorize! :edit, source_concept
-      authorize! :edit, target_concept
-
-      source_concept.merge_with_children(target_concept)
-
-      flash.now[:success] = I18n.t('classification_administration.merge.success', locale: helpers.active_ui_locale)
-
-      render json: flash.discard.to_h
-    rescue DataCycleCore::Error::AmbiguousConceptExternalSystemError
-      render json: { error: I18n.t('classification_administration.merge.ambiguous_external_system', locale: helpers.active_ui_locale) }
-    end
-
     def unlink_contents
       collection = DataCycleCore::Collection.find(link_params[:collection_id])
       concept_scheme = DataCycleCore::ConceptScheme.find(link_params[:id])
@@ -361,14 +323,6 @@ module DataCycleCore
 
     def search_params
       params.permit(:q, :max, :tree_label, :exclude, :exclude_tree_label, :disabled_unless_any?, :with_geometry, :preload, preload: [])
-    end
-
-    def move_params
-      params.transform_keys(&:underscore).permit(:concept_id, :concept_scheme_id, :previous_concept_id, :new_parent_concept_id)
-    end
-
-    def merge_params
-      params.transform_keys(&:underscore).permit(:source_concept_id, :target_concept_id)
     end
 
     def destroy_params

@@ -130,7 +130,7 @@ module DataCycleCore
       get watch_list_path(@watch_list)
 
       assert_response :success
-      assert_select 'li.grid-item > .content-link > .inner > .title', 'TestArtikel'
+      assert_select deferred_results, 'li.grid-item > .content-link > .inner > .title', 'TestArtikel'
 
       get api_v2_collection_path(@watch_list)
 
@@ -160,7 +160,7 @@ module DataCycleCore
       get watch_list_path(@watch_list)
 
       assert_response :success
-      assert_select 'li.grid-item > .content-link > .inner > .title', 'TestBildB'
+      assert_select deferred_results, 'li.grid-item > .content-link > .inner > .title', 'TestBildB'
 
       get api_v2_collection_path(@watch_list)
 
@@ -193,7 +193,7 @@ module DataCycleCore
       get watch_list_path(watch_list)
 
       assert_response :success
-      assert_select 'li.grid-item > .content-link > .inner > .title', 'TestBildB'
+      assert_select deferred_results, 'li.grid-item > .content-link > .inner > .title', 'TestBildB'
 
       get api_v2_collection_path(watch_list)
 
@@ -218,7 +218,7 @@ module DataCycleCore
       get watch_list_path(@watch_list)
 
       assert_response :success
-      assert_select 'li.grid-item > .content-link > .inner > .title', { count: 0, text: 'TestArtikel' }
+      assert_select deferred_results, 'li.grid-item > .content-link > .inner > .title', { count: 0, text: 'TestArtikel' }
 
       get api_v2_collection_path(@watch_list)
 

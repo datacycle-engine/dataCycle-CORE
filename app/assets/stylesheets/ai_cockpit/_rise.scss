@@ -1,0 +1,67 @@
+// The page builds itself up as the demo's does (13.11.2026), as the portal and the website do: the
+// header fades in, the greeting, its lead, the composer, "Auf einen Blick", the chats and the workflows
+// rise into place 60 to 70 ms apart, 14 px over 0.6 s. The chats' rows and the workflows' cards, which
+// their frames bring, follow one after another as they come; a running card breathes beside its rise.
+// Reduced motion leaves everything in place. "Auf einen Blick" rises with the page alone
+// (data-ac-rise), not once the workflows tile replaces it (ai_cockpit/workflows.html.erb), and its
+// gauge waits for the rise before it sweeps (javascripts/ai_cockpit/gauge_sweep.js).
+$ease-rise: cubic-bezier(0.22, 1, 0.36, 1);
+
+@media (prefers-reduced-motion: no-preference) {
+  .ac-header {
+    animation: ac-appear 450ms ease backwards;
+  }
+
+  @each $selector, $delay in (".ac-greeting__title": 40ms, ".ac-greeting__lead": 110ms, ".ac-composer": 180ms, ".ac-glance-tile[data-ac-rise]": 260ms, "#ai-cockpit-chats": 330ms, "#ai-cockpit-workflows": 400ms) {
+    #{$selector} {
+      animation: ac-rise 600ms $ease-rise $delay backwards;
+    }
+  }
+
+  .ac-composer-hint {
+    animation: ac-appear 500ms ease 300ms backwards;
+  }
+
+  .ac-chats__item {
+    animation: ac-rise 500ms $ease-rise 380ms backwards;
+
+    &:nth-child(2) {
+      animation-delay: 430ms;
+    }
+
+    &:nth-child(3) {
+      animation-delay: 480ms;
+    }
+  }
+
+  .ac-workflow-grid > * {
+    animation: ac-rise 600ms $ease-rise 450ms backwards;
+
+    @each $nth, $delay in ("3": 510ms, "4": 570ms, "5": 630ms, "n+6": 690ms) {
+      &:nth-child(#{$nth}) {
+        animation-delay: $delay;
+      }
+    }
+  }
+
+  // a running card breathes (_workflows.scss) beside its rise, which a card turning to run then keeps
+  // from starting over: longhands, so that each card's delay stays its own
+  .ac-workflow-grid > .ac-workflow--running {
+    animation-name: ac-rise, ac-workflow-breathe;
+    animation-duration: 600ms, 2.8s;
+    animation-timing-function: $ease-rise, ease-in-out;
+    animation-iteration-count: 1, infinite;
+    animation-fill-mode: backwards, none;
+  }
+
+  .ac-footer-wrap {
+    animation: ac-appear 500ms ease 500ms backwards;
+  }
+}
+
+@keyframes ac-rise {
+  from {
+    opacity: 0;
+    translate: 0 14px;
+  }
+}

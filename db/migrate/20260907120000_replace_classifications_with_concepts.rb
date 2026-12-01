@@ -5,9 +5,11 @@
 # read-only projection of them.
 #
 # One migration, therefore one transaction - the way back is the dump the deploy takes anyway, so
-# there is no `down`. The step order is forced: the history backfill and both content rebuilds read
-# the legacy tables, the rebuilds join over `concepts.classification_id`, and a trigger function can
-# only be replaced once the tables it names carry their new names.
+# there is no `down`. The step order is forced: the history backfill and the content rebuild read the
+# legacy tables, the rebuild and the content history mapping read `concepts.classification_id`
+# before drop_projection_columns drops it, and a trigger function can only be replaced once the
+# tables it names carry their new names. The content history rows themselves move in
+# 20261124075746, outside this transaction.
 class ReplaceClassificationsWithConcepts < ActiveRecord::Migration[8.0]
   LEGACY_TABLES = [
     'classification_groups',
@@ -118,6 +120,7 @@ class ReplaceClassificationsWithConcepts < ActiveRecord::Migration[8.0]
     backfill_histories
     drop_legacy_ccc_triggers
     build_concept_contents
+    prepare_content_history_move
     remap_user_group_concepts
     purge_stale_transitive_paths
     purge_stale_collected_contents
@@ -381,7 +384,7 @@ class ReplaceClassificationsWithConcepts < ActiveRecord::Migration[8.0]
   # `classification_content_histories` aborts on neither: a history row names the classifications
   # one content version carried, so a missing concept costs that version a line in its list -
   # `Restorable#restore_concept_contents` skips a history row with no concept anyway - and two
-  # concepts is a choice build_concept_contents makes rather than a defect to stop on. vcloud-dev
+  # concepts is a choice prepare_content_history_move makes rather than a defect to stop on. vcloud-dev
   # has 16,180 rows with no concept, every one of which would otherwise block the deploy.
   #
   # The things reference is counted for a different reason: 20231123103232 added that foreign key
@@ -452,25 +455,7 @@ class ReplaceClassificationsWithConcepts < ActiveRecord::Migration[8.0]
   # to one, which is what lets `cc.id` carry through as the new primary key. It is a fresh table
   # rather than an UPDATE because the UPDATE would rewrite every row and leave the bloat behind, and
   # because the triggers only go on once the data is in - otherwise every row fires ccc generation.
-  #
-  # `concept_content_histories` carries `cch.id` the same way, but its source rows have passed no
-  # such guard: the join takes one row per classification - the lowest of the concepts it projects
-  # to - so a source row projecting to none is dropped and one projecting to several keeps a single
-  # concept. That pick is resolved on the small side, because ordering the join output by `cch.id`
-  # would sort the whole history table; both counts come off one pass over it, while it still exists.
   def build_concept_contents
-    dropped, collapsed = select_rows(<<~SQL.squish).first
-      WITH projection AS (
-        SELECT classification_id, COUNT(*) AS concepts
-        FROM concepts WHERE classification_id IS NOT NULL
-        GROUP BY classification_id
-      )
-      SELECT COUNT(*) FILTER (WHERE p.concepts IS NULL),
-        COUNT(*) FILTER (WHERE p.concepts > 1)
-      FROM classification_content_histories cch
-      LEFT JOIN projection p ON p.classification_id = cch.classification_id
-    SQL
-
     execute <<~SQL.squish
       CREATE TABLE concept_contents (
         id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -496,6 +481,26 @@ class ReplaceClassificationsWithConcepts < ActiveRecord::Migration[8.0]
       ALTER TABLE concept_contents ADD CONSTRAINT fk_concept_contents_concepts
         FOREIGN KEY (concept_id) REFERENCES concepts(id) ON DELETE CASCADE;
 
+      DROP TABLE classification_contents;
+    SQL
+  end
+
+  # `classification_content_histories` takes the same join, but outside this transaction: a table
+  # dropped here frees its disk only at commit, so copying it needs room for the history table
+  # twice, and burgenland's 80 GB free ran out on that (deploy job 688869). The rows move in
+  # 20261124075746_move_legacy_content_histories_to_concepts instead, and this step keeps for it
+  # what drop_projection_columns takes away: per classification, the lowest of the concepts it
+  # projects to and how many there are. History rows passed no verify_rebuild_preconditions!, so
+  # one projecting to no concept is dropped and one projecting to several keeps the lowest.
+  #
+  # The rename keeps the code still serving until the restart away from the table, as the DROP did:
+  # its history view would otherwise scan it in full once the move has dropped its indexes, and hold
+  # off the VACUUM the move needs. `concept_content_histories` starts empty and unindexed:
+  # to_concept_content_history writes to it from this commit on, and the move indexes it.
+  def prepare_content_history_move
+    execute <<~SQL.squish
+      ALTER TABLE classification_content_histories RENAME TO legacy_classification_content_histories;
+
       CREATE TABLE concept_content_histories (
         id uuid DEFAULT gen_random_uuid() NOT NULL,
         content_data_history_id uuid,
@@ -506,25 +511,15 @@ class ReplaceClassificationsWithConcepts < ActiveRecord::Migration[8.0]
         relation character varying
       );
 
-      INSERT INTO concept_content_histories (id, content_data_history_id, concept_id, seen_at, created_at, updated_at, relation)
-      SELECT cch.id, cch.content_data_history_id, c.concept_id, cch.seen_at, cch.created_at, cch.updated_at, cch.relation
-      FROM classification_content_histories cch
-      JOIN (
-        SELECT DISTINCT ON (classification_id) classification_id, id AS concept_id
-        FROM concepts
-        WHERE classification_id IS NOT NULL
-        ORDER BY classification_id, id
-      ) c ON c.classification_id = cch.classification_id;
+      CREATE TABLE legacy_classification_concepts AS
+      SELECT DISTINCT ON (classification_id) classification_id, id AS concept_id,
+        COUNT(*) OVER (PARTITION BY classification_id) AS concepts
+      FROM concepts
+      WHERE classification_id IS NOT NULL
+      ORDER BY classification_id, id;
 
-      ALTER TABLE concept_content_histories ADD CONSTRAINT concept_content_histories_pkey PRIMARY KEY (id);
-      CREATE INDEX concept_content_data_history_id_idx ON concept_content_histories USING btree (content_data_history_id);
-      CREATE INDEX index_concept_content_histories_on_concept_id ON concept_content_histories USING btree (concept_id);
-
-      DROP TABLE classification_contents;
-      DROP TABLE classification_content_histories;
+      ALTER TABLE legacy_classification_concepts ADD PRIMARY KEY (classification_id);
     SQL
-
-    say "dropped #{dropped} content history assignments whose classification projects to no concept, kept the lowest concept for #{collapsed} projecting to several"
   end
 
   # `classification_user_groups` is the one satellite table keyed by a classification rather than by

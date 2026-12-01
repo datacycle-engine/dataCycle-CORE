@@ -39,14 +39,19 @@ Rückgabewert:
       "name": "Gasthof zur Post",
       "dct:modified": "2026-07-30T09:12:44.123+02:00",
       "dc:score": 100.0,
-      "dc:duplicateMethod": ["manual", "only_title"],
-      "dc:falsePositive": false
+      "dc:duplicateMethod": ["manual", "embedding_distance"],
+      "dc:falsePositive": false,
+      "dc:reason": "Gleicher Name, gleiche Adresse und dieselbe Beschreibung des Gasthofs."
     }
   ]
 }
 ```
 
 Die Kandidaten sind nach `dc:score` absteigend sortiert. Verworfene Paare sind standardmäßig nicht enthalten.
+
+`dc:reason` ist nur bei Paaren vorhanden, die ein Sprachmodell bestätigt hat, und begründet dessen Urteil. Er steht nur, solange die Methode, für die das Modell gefragt wurde, das Paar findet.
+
+Die Methode `embedding_distance` vergleicht die Vektoren zweier Inhalte, für Bilder wie für Texte, und vergibt höchstens Score 99. Sie hieß früher `bild_embedding` und galt nur für Bilder; gespeicherte Suchen wurden auf den neuen Namen umgestellt, eine Abfrage mit dem alten Namen findet keine Kandidaten mehr.
 
 ## Duplikat manuell markieren
 

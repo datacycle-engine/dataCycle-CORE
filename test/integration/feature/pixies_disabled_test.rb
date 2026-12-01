@@ -76,7 +76,7 @@ module DataCycleCore
       assert_select 'div.form-element', minimum: 5
     end
 
-    # Opts a text attribute in the way datacycle-feature-embedding's template set does, so the
+    # Opts a text attribute in the way datacycle-feature-ai_lector's template set does, so the
     # imageDescriptionPixie's wand has somewhere to render. Core's own dummy opts none in, which is
     # what would make the assertion below pass for the wrong reason.
     def with_text_property(key, source, &)

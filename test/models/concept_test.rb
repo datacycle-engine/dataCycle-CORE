@@ -147,5 +147,19 @@ module DataCycleCore
       assert_not concept.saved_change_to_description_i18n?
       assert_equal({ 'de' => '', 'en' => '<b>Valley</b>' }, concept.reload.description_i18n)
     end
+
+    test 'assigned_things are the contents of the concept and of the concepts it maps' do
+      scheme = ConceptScheme.create!(name: "Assigned Things #{SecureRandom.hex(4)}")
+      concept = scheme.create_concept('A')
+      mapped = scheme.create_concept('B')
+      child = scheme.create_concept('A', 'C')
+      create_mapping(concept, mapped)
+      own = create_content('POI', { name: "Assigned Own #{SecureRandom.hex(4)}", universal_classifications: [concept.id] })
+      through_mapping = create_content('POI', { name: "Assigned Mapped #{SecureRandom.hex(4)}", universal_classifications: [mapped.id] })
+      create_content('POI', { name: "Assigned Child #{SecureRandom.hex(4)}", universal_classifications: [child.id] })
+
+      assert_equal [own.id, through_mapping.id].sort, concept.assigned_things.pluck(:id).sort
+      assert_not child.assigned_things.exists?(id: [own.id, through_mapping.id])
+    end
   end
 end

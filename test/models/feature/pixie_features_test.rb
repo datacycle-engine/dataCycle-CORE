@@ -4,8 +4,8 @@ require 'test_helper'
 
 module DataCycleCore
   # The dataPixie frontend features are pure composition layers over backend features that live
-  # in separate plugin gems (content_classifier, embedding), none of which is loaded in
-  # data-cycle-core's standalone test environment. Both are reached exclusively through
+  # in separate plugin gems (content_classifier, ai_lector), none of which is loaded in
+  # data-cycle-core's standalone test environment. Each is reached exclusively through
   # Feature::Base#dependencies_*, so the tests stub the dependency verdict rather than the gems.
   class PixieFeaturesTest < DataCycleCore::TestCases::ActiveSupportTestCase
     CLASSIFICATION_PIXIE = DataCycleCore::Feature::ClassificationPixie
@@ -95,9 +95,9 @@ module DataCycleCore
     end
 
     test 'the annotations of a result that carries none are an empty hash' do
-      assert_equal({ 'alt_text' => { 'de' => 'Lavendel' } }, ANNOTATION_PIXIE.annotation_data({ 'data' => { 'alt_text' => { 'de' => 'Lavendel' } } }))
-      assert_empty ANNOTATION_PIXIE.annotation_data({ 'data' => nil })
-      assert_empty ANNOTATION_PIXIE.annotation_data({})
+      assert_equal({ 'alt_text' => { 'de' => 'Lavendel' } }, ANNOTATION_PIXIE.annotation_data({ 'alt_text' => { 'de' => 'Lavendel' } }))
+      assert_empty ANNOTATION_PIXIE.annotation_data(nil)
+      assert_empty ANNOTATION_PIXIE.annotation_data(['not', 'an', 'annotation'])
     end
 
     test 'AnnotationPixie delegates tree eligibility to the content classifier content module, for its own visibility' do
@@ -281,6 +281,49 @@ module DataCycleCore
       # the languages belong to :generate_for:, so a stray top-level key is not one of them
       IMAGE_DESCRIPTION_PIXIE.stub(:configuration, ->(*) { { 'languages' => ['de', 'en'] } }) do
         assert_equal [I18n.default_locale.to_s], IMAGE_DESCRIPTION_PIXIE.generate_languages
+      end
+    end
+
+    # A project that names no :dependencies: of its own - Datenhafen Bodensee - inherits core's.
+    test 'core makes both image pixies depend on ai_lector, not on embedding' do
+      defaults = YAML.safe_load_file(DataCycleCore::Engine.root.join('config', 'configurations', 'features.yml'), permitted_classes: [Symbol], aliases: true)
+
+      assert_equal ['content_classifier', 'ai_lector'], defaults.dig(:annotation_pixie, :dependencies)
+      assert_equal ['ai_lector'], defaults.dig(:image_description_pixie, :dependencies)
+    end
+
+    def with_on_save(value, &)
+      IMAGE_DESCRIPTION_PIXIE.stub(:configuration, ->(*) { { 'generate_for' => { 'on_save' => value } } }, &)
+    end
+
+    # An unconfigured project asks for nothing on save: an import re-saving every image would
+    # otherwise pay one request per image.
+    test 'ImageDescriptionPixie reads :on_save: from :generate_for:, none unless configured' do
+      IMAGE_DESCRIPTION_PIXIE.stub(:configuration, ->(*) { {} }) do
+        assert_equal 'none', IMAGE_DESCRIPTION_PIXIE.on_save
+      end
+
+      ['all', 'new', 'none'].each do |mode|
+        with_on_save(mode) { assert_equal mode, IMAGE_DESCRIPTION_PIXIE.on_save }
+      end
+
+      with_on_save(true) { assert_equal 'all', IMAGE_DESCRIPTION_PIXIE.on_save }
+      # YAML reads `off` as false, and a misspelled mode is to cost a missing label, not a backfill
+      with_on_save(false) { assert_equal 'none', IMAGE_DESCRIPTION_PIXIE.on_save }
+      with_on_save('alle') { assert_equal 'none', IMAGE_DESCRIPTION_PIXIE.on_save }
+    end
+
+    test 'ImageDescriptionPixie lets a save ask by :on_save:, keeping an annotated image current under new' do
+      old_image = DataCycleCore::Thing.new(template_name: IMAGE_TEMPLATE, created_at: 2.days.ago)
+      new_image = DataCycleCore::Thing.new(template_name: IMAGE_TEMPLATE, created_at: 1.hour.ago)
+
+      with_on_save('all') { assert IMAGE_DESCRIPTION_PIXIE.ask_on_save?(old_image) }
+      with_on_save('none') { assert_not IMAGE_DESCRIPTION_PIXIE.ask_on_save?(new_image, kept: true) }
+
+      with_on_save('new') do
+        assert IMAGE_DESCRIPTION_PIXIE.ask_on_save?(new_image)
+        assert IMAGE_DESCRIPTION_PIXIE.ask_on_save?(old_image, kept: true)
+        assert_not IMAGE_DESCRIPTION_PIXIE.ask_on_save?(old_image)
       end
     end
 

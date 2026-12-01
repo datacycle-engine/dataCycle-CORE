@@ -130,6 +130,11 @@ class AttributeLocaleSwitcher {
 				}
 			});
 
+		// the compliancePixie's content check lists the translation shown, like the edit link opens it
+		$container.find(".compliance-pixie-content-button").each((_index, item) => {
+			item.dataset.locale = this.locale;
+		});
+
 		$container.find("[data-open], [data-toggle]").each((_index, item) => {
 			this.changeTranslationRecursive(
 				$(`#${$(item).data("open") || $(item).data("toggle")}`),

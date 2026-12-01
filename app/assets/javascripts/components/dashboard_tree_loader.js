@@ -1,5 +1,5 @@
 import DashboardPagination from "./dashboard_pagination";
-import DomElementHelper from "../helpers/dom_element_helpers";
+import { searchFormData } from "../helpers/search_form_helpers";
 
 class DashboardTreeLoader extends DashboardPagination {
 	constructor(element) {
@@ -31,13 +31,7 @@ class DashboardTreeLoader extends DashboardPagination {
 		DataCycle.disableElement(this.paginationElement);
 		this.paginationElement.classList.add("loading");
 
-		const formData = new FormData();
-		for (const [key, value] of DomElementHelper.parseDataAttribute(
-			this.form.dataset.initialFormData,
-		) || [])
-			formData.append(key, value);
-
-		this.loadPageContent(formData);
+		this.loadPageContent(searchFormData(this.form));
 	}
 	insertNewData(_page, data) {
 		DataCycle.enableElement(this.paginationElement);

@@ -26,7 +26,7 @@ module DataCycleCore
       get subscriptions_path
 
       assert_response :success
-      assert_select 'li.grid-item > .content-link > .inner > .title', 'TestArtikel'
+      assert_select deferred_results, 'li.grid-item > .content-link > .inner > .title', 'TestArtikel'
 
       @content.set_data_hash(data_hash: {
         name: 'TestArtikel123'
@@ -46,7 +46,7 @@ module DataCycleCore
       get subscriptions_path
 
       assert_response :success
-      assert_select 'li.grid-item > .content-link > .inner > .title', 'TestArtikel'
+      assert_select deferred_results, 'li.grid-item > .content-link > .inner > .title', 'TestArtikel'
 
       subscription = @content.subscriptions.find_by(user_id: user.id)
 
@@ -59,7 +59,7 @@ module DataCycleCore
       get subscriptions_path
 
       assert_response :success
-      assert_select 'li.grid-item > .content-link > .inner > .title', { count: 0, text: 'TestArtikel' }
+      assert_select deferred_results, 'li.grid-item > .content-link > .inner > .title', { count: 0, text: 'TestArtikel' }
     end
   end
 end

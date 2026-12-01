@@ -3,12 +3,12 @@
 require 'test_helper'
 
 module DataCycleCore
-  # #47881: the text suggestion endpoint. PixieLens answers focus point and texts in one response,
-  # so the imageDescriptionPixie reads the same annotation the annotationPixie already asks for --
-  # which only pays off while both ask with identical arguments (Feature::Embedding caches per url +
-  # languages + generate_tags), and both ask for the one locale being edited. The service is
-  # stubbed; what is under test is the request the endpoint builds, the guards it applies and how it
-  # maps the annotation onto the attribute being filled.
+  # #47881: the text suggestion endpoint. One annotation carries focus point and texts, so the
+  # imageDescriptionPixie reads the same annotation the annotationPixie already asks for -- which only
+  # pays off while both ask with identical arguments (ai_lector caches per system, url, languages and
+  # tags, #52851), and both ask for the one locale being edited. The backend is stubbed; what is under
+  # test is the request the endpoint builds, the guards it applies, how it maps the annotation onto the
+  # attribute being filled and what it says when the annotation fails.
   class ImageDescriptionPixieTest < DataCycleCore::TestCases::ActionDispatchIntegrationTest
     TEMPLATE_NAME = 'Bild'
     NON_IMAGE_TEMPLATE_NAME = 'Artikel'
@@ -28,12 +28,14 @@ module DataCycleCore
       @content = pixie_image('ImageDescriptionPixie', template_name: TEMPLATE_NAME)
     end
 
-    # Opts the given attributes in the way a template would, for the duration of the block.
+    # Opts the given attributes in the way a template would, for the duration of the block. The
+    # dependencies stay the configured ones, so #allowed? still holds the pixie to its backend.
     def with_text_properties(properties, &)
       configuration = {
         'allowed' => true,
-        'attribute_keys' => properties.keys
-      }
+        'attribute_keys' => properties.keys,
+        'dependencies' => DataCycleCore.features.dig(:image_description_pixie, :dependencies)
+      }.with_indifferent_access
 
       DataCycleCore::Feature::ImageDescriptionPixie.stub(:configuration, lambda { |_content = nil, key = nil|
         key.nil? ? configuration : configuration.merge('source' => properties[key.to_s])
@@ -45,14 +47,35 @@ module DataCycleCore
       DataCycleCore::Feature::ImageDescriptionPixie.stub(:generate_languages, ->(*) { languages }, &)
     end
 
-    # An annotation already kept on the content's embedding row, as a backfilled image has one.
-    def with_stored_annotation(data, &)
-      DataCycleCore::Feature['Embedding'].stub(:stored_annotation, ->(_content) { data }, &)
+    # An annotation already kept for the content (image_annotations), as a backfilled image has one.
+    # The content is shared by the class's tests (create_content finds it by name), so the row goes
+    # again afterwards.
+    def with_stored_annotation(data, picture_digest: nil)
+      annotation = DataCycleCore::ImageAnnotation.create!(thing: @content, external_system: pixie_annotation_system, producer: 'Pixie-Annotation-System', data:, picture_digest:)
+      yield
+    ensure
+      annotation&.destroy
+    end
+
+    # @return [String] the message the endpoint answered a failed annotation with
+    def annotation_error(error)
+      with_text_properties('description' => 'alt_text') do
+        stub_annotation(nil, error:) do
+          post description_suggestion_things_path, params: { thing_id: @content.id }, headers: JSON_HEADERS
+        end
+      end
+
+      assert_response :unprocessable_content
+      response.parsed_body['error']
+    end
+
+    def endpoint_error(status)
+      DataCycleCore::Generic::Common::Error::EndpointError.new('failed', nil, status)
     end
 
     test 'it answers with one suggestion per opted-in attribute, keyed by locale' do
-      # the three text attributes Bild opts in (datacycle-feature-embedding's feature_image_description
-      # template set): every one of them is read from the same annotation
+      # the three text attributes Bild opts in (datacycle-feature-ai_lector's template set): every one
+      # of them is read from the same annotation
       with_text_properties('description' => 'alt_text', 'name' => 'title', 'caption' => 'captions') do
         stub_annotation(ANNOTATION) do
           post description_suggestion_things_path, params: { thing_id: @content.id }, headers: JSON_HEADERS
@@ -176,7 +199,7 @@ module DataCycleCore
       end
 
       assert_equal 2, calls.size
-      assert_equal calls.first, calls.second, 'both endpoints have to hit the same Feature::Embedding cache entry'
+      assert_equal calls.first, calls.second, 'both endpoints have to hit the same entry of the annotation cache'
     end
 
     test 'an attribute the service returned nothing for is omitted' do
@@ -216,9 +239,57 @@ module DataCycleCore
 
       assert_response :success
       # a backfilled image has been annotated once already, and the row outlives the three day
-      # cache Feature::Embedding keeps -- so the wand costs nothing and answers at once
+      # cache ai_lector keeps -- so the wand costs nothing and answers at once
       assert_empty calls
       assert_equal({ 'de' => '<p>Ein Feld voller Lavendel</p>' }, response.parsed_body.dig('texts', 'description'))
+    end
+
+    # The annotation of a replaced picture would suggest the old picture's texts (#52851).
+    test 'a stored annotation of another picture asks the service' do
+      calls = nil
+
+      with_text_properties('description' => 'alt_text') do
+        with_stored_annotation({ 'alt_text' => { 'de' => 'Das alte Bild' } }, picture_digest: 'of another picture') do
+          calls = stub_annotation(ANNOTATION) do
+            post description_suggestion_things_path, params: { thing_id: @content.id }, headers: JSON_HEADERS
+          end
+        end
+      end
+
+      assert_response :success
+      assert_equal 1, calls.size
+      assert_equal({ 'de' => '<p>Ein Feld voller Lavendel</p>' }, response.parsed_body.dig('texts', 'description'))
+    end
+
+    # Datenhafen Bodensee and Kärnten Werbung run both image pixies without the embedding feature.
+    test 'both wands answer with the embedding feature switched off' do
+      with_embedding_disabled do
+        with_text_properties('description' => 'alt_text') do
+          stub_annotation(ANNOTATION) do
+            post description_suggestion_things_path, params: { thing_id: @content.id }, headers: JSON_HEADERS
+
+            assert_response :success
+
+            post focus_point_suggestion_things_path, params: { thing_id: @content.id }, headers: JSON_HEADERS
+
+            assert_response :success
+          end
+        end
+      end
+    end
+
+    # The features hash is frozen, so it is swapped rather than written into; #enabled? is memoized,
+    # so every feature whose answer depends on embedding's is reloaded.
+    def with_embedding_disabled
+      original = DataCycleCore.features
+      features = [DataCycleCore::Feature::Embedding, DataCycleCore::Feature::ImageDescriptionPixie, DataCycleCore::Feature::AnnotationPixie]
+      DataCycleCore.features = original.merge(embedding: original[:embedding].merge('enabled' => false, 'allowed' => false))
+      features.each(&:reload)
+
+      yield
+    ensure
+      DataCycleCore.features = original if original
+      features&.each(&:reload)
     end
 
     test 'a stored annotation without the locale being edited still asks the service' do
@@ -316,15 +387,67 @@ module DataCycleCore
       assert_equal({ 'de' => '<p>Ein Feld voller Lavendel</p>' }, response.parsed_body.dig('texts', 'description'))
     end
 
-    test 'an enabled service answering with nothing is reported as an outage, not as a missing feature' do
+    test 'an enabled service answering with nothing is reported as a failed description, not as a missing feature' do
       with_text_properties('description' => 'alt_text') do
-        DataCycleCore::Feature['Embedding'].stub(:annotate, ->(**) { {} }) do
+        stub_annotation(nil) do
           post description_suggestion_things_path, params: { thing_id: @content.id }, headers: JSON_HEADERS
         end
       end
 
       assert_response :unprocessable_content
-      assert_equal I18n.t('validation.errors.embedding_endpoint_error', locale: :de), response.parsed_body['error']
+      assert_equal 'Fehler beim Abruf der Bildbeschreibung.', response.parsed_body['error']
+    end
+
+    # #52851: a failed annotation names the image description and, where it is known, the cause -
+    # never "Embedding" (validation.errors.image_annotation_*).
+    test 'a failed annotation says why, where the cause is known' do
+      assert_equal 'Fehler beim Abruf der Bildbeschreibung: Das Bild ist für den Anbieter nicht erreichbar.', annotation_error(endpoint_error(:unreachable_image))
+      assert_equal 'Fehler beim Abruf der Bildbeschreibung: Für Pixie-Annotation-System ist kein gültiger API-Key hinterlegt.', annotation_error(endpoint_error(:missing_key))
+      assert_equal 'Fehler beim Abruf der Bildbeschreibung: Für Pixie-Annotation-System ist kein gültiger API-Key hinterlegt.', annotation_error(endpoint_error(401)), 'a key the provider refuses'
+      assert_equal 'Fehler beim Abruf der Bildbeschreibung: Pixie-Annotation-System meldet einen Fehler (402).', annotation_error(endpoint_error(402))
+      assert_equal 'Fehler beim Abruf der Bildbeschreibung: Pixie-Annotation-System meldet einen Fehler (TimeoutError).', annotation_error(Faraday::TimeoutError.new('timed out'))
+      assert_equal 'Fehler beim Abruf der Bildbeschreibung: Es ist kein Anbieter für die Bildbeschreibung eingerichtet.', annotation_error(endpoint_error(:unknown_source))
+      assert_equal 'Fehler beim Abruf der Bildbeschreibung: Es ist kein Anbieter für die Bildbeschreibung eingerichtet.', annotation_error(endpoint_error(:invalid_source)), 'a system without the credentials its client takes'
+      assert_equal 'Fehler beim Abruf der Bildbeschreibung.', annotation_error(endpoint_error(:invalid_response))
+    end
+
+    test 'without an annotation system the wand says so instead of asking another model' do
+      calls = nil
+
+      with_text_properties('description' => 'alt_text') do
+        DataCycleCore::Feature['AiLector'].stub(:annotation_source, nil) do
+          calls = with_ai_lector_requests do
+            post description_suggestion_things_path, params: { thing_id: @content.id }, headers: JSON_HEADERS
+          end
+        end
+      end
+
+      assert_response :unprocessable_content
+      assert_equal 'Fehler beim Abruf der Bildbeschreibung: Es ist kein Anbieter für die Bildbeschreibung eingerichtet.', response.parsed_body['error']
+      # Feature['AiLector'].new without a system would ask the ai_lector's own :external_source:
+      assert_empty calls
+    end
+
+    test 'the annotation is asked of the annotation system' do
+      double = PixieAnnotationTestHelper::AiLectorDouble.new(answer: ANNOTATION)
+
+      with_text_properties('description' => 'alt_text') do
+        with_annotation_source do
+          with_ai_lector(double) do
+            post description_suggestion_things_path, params: { thing_id: @content.id }, headers: JSON_HEADERS
+          end
+        end
+      end
+
+      assert_response :success
+      assert_equal 'Pixie-Annotation-System', double.options[:external_source]
+    end
+
+    # Runs the block with a backend that records whether it is asked at all.
+    def with_ai_lector_requests(&)
+      double = PixieAnnotationTestHelper::AiLectorDouble.new(answer: ANNOTATION)
+      with_ai_lector(double, &)
+      double.requests
     end
 
     test 'an annotation the service shaped differently answers empty instead of failing' do

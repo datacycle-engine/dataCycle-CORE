@@ -1,0 +1,140 @@
+@use "mixins" as *;
+
+// gray while there is no question, the brand's gradient once there is one, which a sheen crosses
+.ac-composer__start {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  padding: 0 14px 0 16px;
+  overflow: hidden;
+  border-radius: var(--radius-button);
+  background: linear-gradient(95deg, var(--color-surface-muted) 0%, var(--color-fill-strong) 52%, var(--color-line-strong) 100%);
+  font-size: var(--text-body);
+  font-weight: 700;
+  color: var(--color-on-brand);
+  transition:
+    filter 200ms ease,
+    scale 150ms ease,
+    color 300ms ease;
+
+  &::before,
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+  }
+
+  &::before {
+    background: var(--gradient-brand);
+    transition: opacity 350ms ease;
+  }
+
+  &::after {
+    background: linear-gradient(105deg, transparent 30%, rgb(255 255 255 / 0.55) 50%, transparent 70%);
+    translate: -110% 0;
+    pointer-events: none;
+  }
+
+  &:hover:enabled {
+    filter: brightness(1.07);
+  }
+
+  &:active:enabled {
+    scale: 0.97;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 3px;
+  }
+
+  &:disabled {
+    color: var(--color-body-2);
+    cursor: not-allowed;
+
+    &::before {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    &:enabled {
+      animation: ac-start-wake 450ms cubic-bezier(0.34, 1.56, 0.64, 1);
+
+      &::after {
+        animation: ac-start-sheen 700ms cubic-bezier(0.4, 0, 0.2, 1) 120ms;
+      }
+
+      .ac-plane {
+        animation: ac-plane-nod 600ms cubic-bezier(0.16, 1, 0.3, 1) 80ms;
+      }
+    }
+  }
+
+  @include sm {
+    gap: 10px;
+    height: 46px;
+    padding-inline: 24px;
+    font-size: var(--text-button-lg);
+  }
+}
+
+.ac-composer__start-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  overflow: visible;
+
+  // the plane alone lifts off, its runway stays; the lengths are units of Phosphor's 256 × 256 drawing,
+  // 46/-64 ≈ 4/-5.5 px at 22 px
+  .ac-plane {
+    transform-box: fill-box;
+    transform-origin: center;
+    transition: transform 500ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  :is(:hover, :focus-visible) > & .ac-plane {
+    transform: translate(46px, -64px) rotate(-14deg);
+  }
+
+  @include sm {
+    width: 22px;
+    height: 22px;
+  }
+}
+
+@keyframes ac-start-wake {
+  40% {
+    scale: 1.04;
+  }
+}
+
+@keyframes ac-plane-nod {
+  40% {
+    transform: translate(46px, -64px) rotate(-14deg);
+  }
+}
+
+@keyframes ac-start-sheen {
+  to {
+    translate: 110% 0;
+  }
+}
+
+// narrow phones close "Starten" up, and below 340 px it goes without its plane (_composer.scss)
+@media (max-width: 379.98px) {
+  .ac-composer__start {
+    gap: 4px;
+    padding-inline: 12px;
+  }
+}
+
+@media (max-width: 339.98px) {
+  .ac-composer__start-icon {
+    display: none;
+  }
+}

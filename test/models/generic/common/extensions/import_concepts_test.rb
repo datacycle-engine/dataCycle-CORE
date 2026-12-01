@@ -39,6 +39,38 @@ module DataCycleCore
             assert_equal([{ name: 'CS One', external_key: 'cs-1', external_source_id: @local_system.id }], captured)
           end
 
+          # Redmine #52971: a run against a keyless scheme of the name keys it instead of adding a copy
+          test 'import_concept_schemes keys an existing keyless scheme instead of inserting a copy, run after run' do
+            keyless = keyless_concept_scheme('ICS Keyless', external_system_id: @local_system.id)
+
+            2.times { import_concept_schemes_of({ 'name' => 'ICS Keyless' }) }
+
+            assert_equal([keyless.id], DataCycleCore::ConceptScheme.where(name: 'ICS Keyless').ids)
+            assert_equal('ICS Keyless', keyless.reload.external_key)
+          end
+
+          # Redmine #53007. Both tests backdate the timestamps: CURRENT_TIMESTAMP is the start of the test
+          # transaction, so a scheme touched within it shows the time it was created at.
+          test 'import_concept_schemes leaves an unchanged scheme as it is' do
+            import_concept_schemes_of({ 'id' => 'ics-unchanged', 'name' => 'ICS Unchanged' })
+            scheme = DataCycleCore::ConceptScheme.find_by!(external_system_id: @local_system.id, external_key: 'ics-unchanged')
+            scheme.update_columns(created_at: backdated, updated_at: backdated, visibility: ['api'])
+
+            import_concept_schemes_of({ 'id' => 'ics-unchanged', 'name' => 'ICS Unchanged' })
+
+            assert_equal([backdated, backdated, ['api']], scheme.reload.attributes.values_at('created_at', 'updated_at', 'visibility'))
+          end
+
+          test 'import_concept_schemes renames a scheme by its key, keeping created_at and visibility' do
+            scheme = DataCycleCore::ConceptScheme.create!(name: 'ICS Old Name', external_system_id: @local_system.id, external_key: 'ics-renamed', visibility: ['api'])
+            scheme.update_columns(created_at: backdated, updated_at: backdated)
+
+            import_concept_schemes_of({ 'id' => 'ics-renamed', 'name' => 'ICS New Name' })
+
+            assert_equal(['ICS New Name', backdated, ['api']], scheme.reload.attributes.values_at('name', 'created_at', 'visibility'))
+            assert_operator(scheme.updated_at, :>, backdated)
+          end
+
           test 'import_concept_schemes fails the phase when processing raises' do
             data_processor = ->(**) { raise 'boom' }
             external_system_processor = ->(**) { [] }
@@ -135,6 +167,21 @@ module DataCycleCore
               locales: [:de],
               import: { import_strategy: 'DataCycleCore::Generic::Common::ImportContents', source_type: 'things', name: }
             )
+          end
+
+          # one run of the ImportConceptSchemes strategy over +items+, the raw data of one scheme each
+          def import_concept_schemes_of(*items)
+            strategy = DataCycleCore::Generic::Common::ImportConceptSchemes
+            iterator = ->(filter_object:) { items.map { |item| raw_item(item) } } # rubocop:disable Lint/UnusedBlockArgument
+
+            assert(@subject.import_concept_schemes(
+                     utility_object: import_object('ics_strategy_step'), iterator:, options: { import: { locales: ['de'] } },
+                     data_processor: strategy.method(:process_content).to_proc, external_system_processor: strategy.method(:external_system_identifiers_to_ids).to_proc
+                   ))
+          end
+
+          def backdated
+            Time.zone.local(2026, 1, 1, 12)
           end
 
           def raw_item(data)

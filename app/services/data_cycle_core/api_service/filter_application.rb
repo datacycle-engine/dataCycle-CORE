@@ -6,22 +6,20 @@ module DataCycleCore
     # apply_<key>_filters method, which turns the key's value into calls on the query object.
     # Mixed into ApiService, so the attribute mappings and error helpers they call still resolve.
     module FilterApplication
+      # A value is a hash, a string (+search+, +q+) or, for +union+ and +intersection+, an array of
+      # complete filters, which stays an array: Array#to_h would raise on its hashes.
       def apply_filters(query, filters, key_path = [:filter])
         return query if filters.blank?
 
         filters.each do |filter_k, filter_v|
-          if filter_k == 'union'
-            query = apply_union_filters(query, filter_v)
-          else
-            filter_v = filter_v.to_h.deep_symbolize_keys if filter_v.respond_to?(:to_h)
-            next if filter_v.blank?
+          filter_v = filter_v.to_h.deep_symbolize_keys if filter_v.respond_to?(:to_h) && !filter_v.is_a?(::Array)
+          next if filter_v.blank?
 
-            filter_method_name = "apply_#{filter_k.to_s.underscore_blanks}_filters"
-            # TODO: add API error
-            next unless respond_to?(filter_method_name)
+          filter_method_name = "apply_#{filter_k.to_s.underscore_blanks}_filters"
+          # TODO: add API error
+          next unless respond_to?(filter_method_name)
 
-            query = query_filter_method(filter_method_name, query, filter_v, key_path + [filter_k])
-          end
+          query = query_filter_method(filter_method_name, query, filter_v, key_path + [filter_k])
         end
 
         query
@@ -192,7 +190,7 @@ module DataCycleCore
         linked_filter.each do |linked_name, attribute_filter|
           linked_query = DataCycleCore::StoredFilter.new(include_embedded: true).apply_nested
 
-          linked_query = apply_filters(linked_query, attribute_filter)
+          linked_query = apply_filters(linked_query, attribute_filter, key_path + [linked_name])
           next if linked_query.blank?
 
           query = query.relation_filter(
@@ -208,7 +206,7 @@ module DataCycleCore
         graph_filters.each do |graph_name, attribute_filter|
           graph_query = DataCycleCore::StoredFilter.new(include_embedded: true).apply_nested
 
-          graph_query = apply_filters(graph_query, attribute_filter)
+          graph_query = apply_filters(graph_query, attribute_filter, key_path + [graph_name])
           next if graph_query.blank?
 
           query = query.graph_filter(
@@ -221,25 +219,23 @@ module DataCycleCore
         query
       end
 
+      # Each branch is evaluated in the locale of the query it joins (see StoredFilter#apply_nested).
       def apply_union_filters(query, filters, key_path = [:filter])
-        all_filters = []
-        filters.each.with_index do |filter, index|
-          union_query = DataCycleCore::StoredFilter.new(include_embedded: true).apply_nested
-
-          filter.each do |filter_k, filter_v|
-            filter_v = filter_v&.try(:to_h)&.deep_symbolize_keys
-            next if filter_v.blank?
-
-            filter_method_name = "apply_#{filter_k.to_s.underscore_blanks}_filters"
-            next unless respond_to?(filter_method_name)
-
-            union_query = query_filter_method(filter_method_name, union_query, filter_v, key_path + [index, filter_k])
-          end
-
-          all_filters += [union_query]
+        branches = filters.map.with_index do |filter, index|
+          apply_filters(DataCycleCore::StoredFilter.new(include_embedded: true).apply_nested(locale: query.locale), filter, key_path + [index])
         end
 
-        query.union_filter(all_filters)
+        query.union_filter(branches)
+      end
+
+      # Every element is a complete filter that has to match, so a key may repeat across elements -
+      # two graph.aggregateRating conditions, each free to match a different rating - which one
+      # filter object cannot hold. Applying the elements one after the other to the same query is
+      # the AND: every graph filter adds an EXISTS of its own (Filter::Common::Graph).
+      def apply_intersection_filters(query, filters, key_path = [:filter])
+        filters.each_with_index.reduce(query) do |intersected, (filter, index)|
+          apply_filters(intersected, filter, key_path + [index])
+        end
       end
 
       def apply_content_id_filters(query, filters)

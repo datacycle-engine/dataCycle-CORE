@@ -79,9 +79,9 @@ module DataCycleCore
             assert_equal 1, calls
           end
 
-          # StoredFilter#apply_single_filter! dispatches filter['t'] onto the query with no
-          # whitelist, so the freetext variant is reachable by any signed-in caller. A disabled
-          # feature must therefore cost nothing, not merely return nothing.
+          # StoredFilter#apply_single_filter! dispatches filter['t'] onto any filter method of the
+          # query with no contract in between, so the freetext variant is reachable by any signed-in
+          # caller. A disabled feature must therefore cost nothing, not merely return nothing.
           test 'filter[similarTo][query] asks no provider while the feature is disabled' do
             DataCycleCore.features[:embedding][:enabled] = false
             DataCycleCore::Feature::Embedding.reload

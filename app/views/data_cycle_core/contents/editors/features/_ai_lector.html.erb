@@ -1,8 +1,12 @@
 <% dropdown_id = "#{sanitize_to_id(key)}-ai-lector-dropdown" %>
 
 <%
-  tips = DataCycleCore::Feature['AiLector'].config_by_type(content, key, 'tips', I18n.locale)
-  improvements = DataCycleCore::Feature['AiLector'].config_by_type(content, key, 'improvements', I18n.locale)
+  # ai_lector's tips and improvements where it is allowed, the compliancePixie's checks where those
+  # are offered (_attribute_action_buttons decides both)
+  ai_lector = local_assigns.fetch(:ai_lector, true)
+  compliance_checks = local_assigns[:compliance_checks] || {}
+  tips = ai_lector ? DataCycleCore::Feature['AiLector'].config_by_type(content, key, 'tips', I18n.locale) : {}
+  improvements = ai_lector ? DataCycleCore::Feature['AiLector'].config_by_type(content, key, 'improvements', I18n.locale) : {}
   proofing_improvements = improvements.select { |_k, v| v[:category].to_s == 'proofing' }
   targeting_improvements = improvements.select { |_k, v| v[:category].to_s == 'targeting' }
 %>
@@ -13,7 +17,7 @@
     class="ai-lector-dropdown-button"
     data-toggle="<%= dropdown_id %>"
     aria-haspopup="true"
-    data-dc-tooltip="<%= t('feature.ai_lector.title', default: 'data.pixies', locale: active_ui_locale) %>"
+    data-dc-tooltip="<%= t('feature.ai_lector.title', default: 'dataPixies', locale: active_ui_locale) %>"
   >
     <i class="fa fa-magic" aria-hidden="true"></i>
   </button>
@@ -29,7 +33,7 @@
     <ul class="no-bullet">
       <% local_assigns.fetch(:text_pixies, []).each do |pixie| %>
         <%= render 'data_cycle_core/contents/editors/features/ai_lector_section_header',
-              css_class: 'text-pixie', icon: 'fa-magic',
+              css_class: 'text-pixie', icon: text_pixie_icon(pixie),
               title: t("feature.#{pixie}.section_title", locale: active_ui_locale) %>
 
         <li class="ai-lector-row text-pixie">
@@ -53,21 +57,46 @@
 
       <% if proofing_improvements.present? %>
         <%= render 'data_cycle_core/contents/editors/features/ai_lector_section_header',
-              css_class: 'proofing', icon: 'fa-magic',
-              title: t('feature.ai_lector.proofing.title', default: 'Proofing Pixie', locale: active_ui_locale),
+              css_class: 'proofing', icon: 'fa-check-square-o',
+              title: t('feature.ai_lector.proofing.title', default: 'proofingPixie', locale: active_ui_locale),
               subtitle: t('feature.ai_lector.proofing.subtitle', default: nil, locale: active_ui_locale) %>
 
         <% proofing_improvements.each do |k, v| %>
           <%= render 'data_cycle_core/contents/editors/features/ai_lector_improvement_row',
                 content:, key:, k:, v:, category: 'proofing',
-                icon: v[:icon].presence || 'fa-magic' %>
+                icon: v[:icon].presence || 'fa-check-square-o' %>
+        <% end %>
+      <% end %>
+
+      <% if compliance_checks.present? %>
+        <%= render 'data_cycle_core/contents/editors/features/ai_lector_section_header',
+              css_class: 'compliance', icon: 'fa-balance-scale',
+              title: t('feature.compliance_pixie.section_title', locale: active_ui_locale) %>
+
+        <% compliance_checks.each do |check_id, check| %>
+          <li class="ai-lector-row compliance">
+            <%= button_tag type: 'button',
+                  class: 'ai-lector-button compliance-pixie-check-button',
+                  data: {
+                    key:,
+                    check: check_id,
+                    check_title: check['title'],
+                    locale: I18n.locale,
+                    thing_id: local_assigns[:root]&.persisted? ? local_assigns[:root].id : nil,
+                    template_name: local_assigns[:root]&.template_name,
+                    check_url: compliance_check_things_path
+                  } do %>
+              <i class="fa <%= check['icon'] %> ai-lector-button-icon" aria-hidden="true"></i>
+              <span class="ai-lector-button-label"><%= check['title'] %></span>
+            <% end %>
+          </li>
         <% end %>
       <% end %>
 
       <% if targeting_improvements.present? %>
         <%= render 'data_cycle_core/contents/editors/features/ai_lector_section_header',
               css_class: 'targeting', icon: 'fa-bullseye',
-              title: t('feature.ai_lector.targeting.title', default: 'Targeting Pixie', locale: active_ui_locale),
+              title: t('feature.ai_lector.targeting.title', default: 'targetingPixie', locale: active_ui_locale),
               subtitle: t('feature.ai_lector.targeting.subtitle', default: nil, locale: active_ui_locale) %>
 
         <% targeting_improvements.each do |k, v| %>

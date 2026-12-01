@@ -838,9 +838,20 @@ module DataCycleCore
         DataCycleCore::Utility::Virtual::Base.virtual_values(property_name, self, locale)
       end
 
-      def load_json_attribute(property_name, property_definition, _overlay_flag)
+      # Where a json-stored property is read from: its storage_location, except that a 'column'
+      # property other than external_key and slug lives in the translated or untranslated jsonb
+      # store.
+      #
+      # @return [String] 'column', 'value' or 'translated_value'
+      def json_storage_location(property_name, property_definition)
         storage_location = property_definition['storage_location']
-        storage_location = translatable_property?(property_name, property_definition) ? 'translated_value' : 'value' if storage_location == 'column' && ['external_key', 'slug'].exclude?(property_name)
+        return storage_location unless storage_location == 'column' && ['external_key', 'slug'].exclude?(property_name)
+
+        translatable_property?(property_name, property_definition) ? 'translated_value' : 'value'
+      end
+
+      def load_json_attribute(property_name, property_definition, _overlay_flag)
+        storage_location = json_storage_location(property_name, property_definition)
 
         if storage_location == 'column'
           send(property_name)

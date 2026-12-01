@@ -24,5 +24,13 @@ module DataCycleCore
         assert_includes mail.attachments.map(&:filename), 'report.pdf'
       end
     end
+
+    test 'notify names a report the instance does not enable' do
+      error = assert_raises(ArgumentError) do
+        DataCycleCore::ReportMailer.notify('stored_searches_usage', 'csv', ['admin@datacycle.at']).message
+      end
+
+      assert_equal 'report stored_searches_usage is not enabled', error.message
+    end
   end
 end

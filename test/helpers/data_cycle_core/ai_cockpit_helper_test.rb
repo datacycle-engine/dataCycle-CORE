@@ -14,21 +14,60 @@ module DataCycleCore
       assert_equal ['Guten Morgen, Anna.', 'Guten Morgen, Anna.', 'Guten Tag, Anna.', 'Guten Tag, Anna.', 'Guten Abend, Anna.'], greetings
     end
 
-    test 'the gauge fills nothing at 0 %, takes the long way round past 75 % and ends on the track at 100 %' do
-      assert_nil ai_cockpit_gauge_fill_path(0)
-      assert_equal 'M34.2 134 A76 76 0 0 1 100.0 20.0', ai_cockpit_gauge_fill_path(50)
-      assert_equal 'M34.2 134 A76 76 0 1 1 165.8 134.0', ai_cockpit_gauge_fill_path(100)
-      assert_equal ai_cockpit_gauge_fill_path(100), ai_cockpit_gauge_fill_path(140)
+    # the demo's Skala (16.11.2026), whose geometry its own SVG pins: ticks from (24.09, 96.27) to (175.91, 96.27)
+    test 'the Skala draws 32 ticks on a half circle, lit up to the value, the last lit one current' do
+      ticks = ai_cockpit_gauge_ticks(62)
+
+      assert_equal 32, ticks.size
+      assert_equal ['24.09', '96.27', '6.11', '95.39'], ticks.first.values_at(:x1, :y1, :x2, :y2)
+      assert_equal ['175.91', '96.27', '193.89', '95.39'], ticks.last.values_at(:x1, :y1, :x2, :y2)
+      assert_equal [20, 19], [ticks.count { |tick| tick[:on] }, ticks.index { |tick| tick[:current] }]
+      assert_equal([0, 32, 32, 0], [0, 100, 140, nil].map { |percent| ai_cockpit_gauge_ticks(percent).count { |tick| tick[:on] } })
     end
 
-    test 'the usage is named after the period its limit resets after, the month in UTC' do
+    test 'the zones of the Skala end at 60 and 85 %, and its pointer stands on the current tick' do
+      assert_equal [:ok, :warn, :bad], ai_cockpit_gauge_zones.keys
+      assert_equal ['M31.05 97.40 A69 69 0 0 1 117.58 33.28', 'M125.00 35.69 A69 69 0 0 1 159.61 65.25', 'M163.15 72.20 A69 69 0 0 1 168.95 97.40'], ai_cockpit_gauge_zones.values
+      assert_equal 'rotate(19.69 100 100)', ai_cockpit_gauge_pointer(62)
+      assert_nil ai_cockpit_gauge_pointer(0)
+    end
+
+    test 'the gauge says the period its limit resets after, the month in UTC, which a phone shortens' do
       labels = travel_to(Time.utc(2026, 10, 31, 23, 30)) do
         ['monthly', 'weekly', 'daily', nil].map { |period| ai_cockpit_usage_labels(DataCycleCore::OpenRouterUsage::Usage.new(62.0, 100.0, period)) }
       end
 
-      assert_equal ['Token im Oktober', 'Token diese Woche', 'Token heute', 'Token bisher'], labels.pluck(:headline)
-      assert_equal ['vom Monatsbudget', 'vom Wochenbudget', 'vom Tagesbudget', 'vom Budget'], labels.pluck(:budget)
+      assert_equal ['im Oktober', 'diese Woche', 'heute', 'insgesamt'], labels.pluck(:what)
+      assert_equal ['im Okt.', 'diese Woche', 'heute', 'insgesamt'], labels.pluck(:what_short)
       assert_equal '62 Prozent des Wochenbudgets verbraucht', labels.second[:gauge]
+
+      shortened = [3, 5, 6, 7].map { |month| travel_to(Time.utc(2026, month, 15)) { ai_cockpit_usage_labels(DataCycleCore::OpenRouterUsage::Usage.new(1.0, 2.0, 'monthly'))[:what_short] } }
+
+      assert_equal ['im März', 'im Mai', 'im Juni', 'im Juli'], shortened
+    end
+
+    test 'without a limit the gauge tells in dollars what the key spent in the month, the month in UTC' do
+      labels = travel_to(Time.utc(2026, 10, 31, 23, 30)) { ai_cockpit_usage_labels(DataCycleCore::OpenRouterUsage::Usage.new(1234.5, nil, 'monthly')) }
+
+      assert_equal({ what: 'im Oktober', what_short: 'im Okt.', gauge: '1.234,50 $ verbraucht' }, labels)
+    end
+
+    test 'the chats tile offers the first question to try, unless the configuration names one of its own' do
+      start_page = DataCycleCore::Feature::AiCockpit.start_page
+
+      assert_equal 3, ai_cockpit_example_prompts.size
+      assert_equal 'Welche Veranstaltungen laufen am Wochenende?', ai_cockpit_example_prompt
+
+      DataCycleCore::Feature::AiCockpit.stub(:start_page, start_page.merge(example_prompts: [{ de: 'Erste Frage', en: 'First question' }, ''])) do
+        assert_equal ['Erste Frage'], ai_cockpit_example_prompts
+        assert_equal 'Erste Frage', ai_cockpit_example_prompt
+      end
+      DataCycleCore::Feature::AiCockpit.stub(:start_page, start_page.merge(example_prompt: { de: 'Eigene Frage' })) do
+        assert_equal 'Eigene Frage', ai_cockpit_example_prompt
+      end
+      DataCycleCore::Feature::AiCockpit.stub(:start_page, start_page.merge(example_prompts: nil)) do
+        assert_nil ai_cockpit_example_prompt
+      end
     end
 
     test 'a text of the configuration is one for every locale or one per locale, the first for a locale without its own' do
@@ -67,13 +106,6 @@ module DataCycleCore
       stub(:ai_cockpit_openwebui_url, 'https://ai.example.com') do
         assert_equal 'https://ai.example.com/c/3f2b9c1e-7acc-4ce5-b0e6-59e8bbef5e2d', ai_cockpit_chat_url(chat)
       end
-    end
-
-    test 'an icon is an SVG hidden from assistive technology, in the size asked for' do
-      svg = Nokogiri::HTML5.fragment(ai_cockpit_icon(:check, size: 14, class: 'ac-chip__check')).at_css('svg')
-
-      assert_equal(['14', '14', 'true', 'ac-chip__check'], ['width', 'height', 'aria-hidden', 'class'].map { |name| svg[name] })
-      assert_equal 'M20 6 9 17l-5-5', svg.at_css('path')['d']
     end
   end
 end

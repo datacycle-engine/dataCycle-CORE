@@ -152,12 +152,15 @@ namespace :dc do
       # makes the build stale between two runs. Vite skips the build while it is fresh.
       sh({ 'RAILS_ENV' => 'test', 'TEST_ENV_NUMBER' => nil },
          'bundle', 'exec', 'rails', "#{rake_prefix.call}vite:build")
-      # system tests need capybara/selenium (not bundled and skipped by `rails test` too).
-      # parallel_test is a bare binary, not `rails test`, so nothing forces the env for its
-      # workers -- a shell that exports RAILS_ENV (the dev containers set `development`) would
-      # otherwise have them boot the development app and run the suite against its database.
-      sh({ 'RAILS_ENV' => 'test' },
-         'bundle', 'exec', 'parallel_test', 'test/', '-t', 'test', '--exclude-pattern', 'test/system', *n)
+      require File.join(test_lib, 'helpers/parallel_runtime_log')
+      DataCycleCore::ParallelRuntimeLog.recording do
+        # system tests need capybara/selenium (not bundled and skipped by `rails test` too).
+        # parallel_test is a bare binary, not `rails test`, so nothing forces the env for its
+        # workers -- a shell that exports RAILS_ENV (the dev containers set `development`) would
+        # otherwise have them boot the development app and run the suite against its database.
+        sh({ 'RAILS_ENV' => 'test' },
+           'bundle', 'exec', 'parallel_test', 'test/', '-t', 'test', '--exclude-pattern', 'test/system', *n)
+      end
       # Only reached when the suite passed (sh raises otherwise) — gate on the merged coverage.
       check_coverage.call
     end

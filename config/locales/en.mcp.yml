@@ -4,7 +4,7 @@ en:
     # Assembled by Mcp::ServerInstructions in this order: <endpoint|global>, language, workflow, reporting, <write_enabled|read_only>.
     instructions:
       endpoint: "This server serves the endpoint \"%{endpoint_name}\", a curated subset of the instance: every count and every \"none\" refers to this endpoint only."
-      global: "This server serves every content the calling user may see through the API, across all content types: narrow every count with template_names and classifications."
+      global: "This server serves every content the calling user sees in dataCycle, across all content types: narrow every count with template_names and classifications."
       language: "Session language: %{session_locale} (available: %{available_locales}); tools without a locale argument use it."
       workflow: "Discover before filtering: list_templates for content types, list_facets for classification trees, list_attributes for filterable values. Resolve the user's terms with resolve_concepts and resolve_place, then filter with search_contents. Types, categories, topics and regions are never full text."
       reporting: "With every number, name the filter actually applied (applied_filters). An empty result can also mean that a prerequisite is missing on this instance (a feature, an API release): say so instead of \"none\". To link a content, use its backend_url, its page in dataCycle; dc:entityUrl is the API."
@@ -44,7 +44,7 @@ en:
             not_in: "Like in, negated."
       get_content:
         description: "Loads one content by id as the APIv4 renders it, line and area geometries summarized; an id from elsewhere can lie outside this server."
-        response_too_large: "get_content cannot shorten a content: download (on an endpoint) delivers it as a file where enabled for it."
+        response_too_large: "get_content cannot shorten a content: its backend_url from search_contents opens it in dataCycle."
       list_facets:
         description: "Lists this server's classification trees with thing_count and, where maintained, their description; a tree's id goes to facet_values or resolve_concepts."
       facet_values:
@@ -76,18 +76,12 @@ en:
           time: "Time range, e.g. {\"in\": {\"min\": \"2026-01-01\", \"max\": \"2026-12-31\"}}."
       elevation_profile:
         description: "Elevation profile of one content with a line geometry carrying elevation data, e.g. a tour."
-      download:
-        description: "Returns a download URL for this endpoint or one content in it; the formats depend on the configuration."
-        arguments:
-          id: "(optional: one content instead of the whole endpoint)"
-          format: "Serialisation format, e.g. \"gpx\""
-        note: "Requires the same Bearer token as this MCP session (Authorization header)."
       resolve_place:
         description: "Checks a place name for search_contents' place and counts the matches per stage (classification, region polygon, address); with resolved false, place filters nothing."
         arguments:
           place: "Place name as the user gave it."
       list_endpoints:
-        description: "Lists the user's API endpoints, count is the total. Each is an MCP server of its own (same token, <host>/api/v4/endpoints/<id>/mcp) that this session cannot query."
+        description: "Lists the user's saved searches and watch lists, count is the total. Each is an MCP server of its own (same token, <host>/api/v4/endpoints/<id>/mcp) that this session cannot query."
         arguments:
           search: "Matches name, slug or description."
           limit: "Max. number of endpoints"
@@ -124,13 +118,11 @@ en:
       not_a_uuid: "\"%{value}\" is not a UUID: this takes the id, not the name."
       response_too_large: "The result has %{size} kB, more than the %{limit} kB a tool result may take of a model's context. %{advice}"
       response_too_large_advice: "Narrow the call: a lower limit, a further filter, or one content instead of a list."
-      download_not_allowed: "No download is enabled here, in any format."
-      download_format_not_allowed: "The format \"%{requested}\" is not enabled here; enabled: %{enabled}."
       unknown_template: "Unknown template \"%{template}\"; get_schema without an argument lists the names."
       unresolved_place: "The place name \"%{place}\" is in none of the configured trees (searched_concept_schemes): a place filter on it filters nothing."
     # Results, not errors: the call succeeded, but the number beside them rests on something that did not take effect.
     warnings:
-      summarized_geometry: "Geometry summarized (%{paths}): type, point count, bounding box and, for a line, start and end, but no coordinates. elevation_profile gives a line's profile, download (on an endpoint, where enabled) the full geometry."
+      summarized_geometry: "Geometry summarized (%{paths}): type, point count, bounding box and, for a line, start and end, but no coordinates. elevation_profile gives a line's profile, the content's page in dataCycle (backend_url) the full geometry."
       truncated_facet_values: "%{returned} of %{total} concepts, those with the most contents: resolve_concepts finds a single one by name, limit or min_count_with_subtree change the list."
       truncated_concepts: "%{returned} of %{total} name matches, exact names and those with the most contents first: the group and count cover only these. A higher limit or a narrower term brings in the rest."
       downsampled_series: "Thinned to %{returned} of %{total} points: the shape holds, single values, minima, maxima and sums do not. Narrow the range or aggregate (time, group_by) for exact values."
@@ -143,7 +135,7 @@ en:
         redundant: "redundant: an ancestor in the group covers it"
         empty: "no contents in this scope"
     scope:
-      global: "every content the calling user may see through the API (no endpoint)"
+      global: "every content the calling user sees in dataCycle (no endpoint)"
     resources:
       schema_index:
         description: "The content templates whose schema schema_template provides (on an endpoint: only those present there)."

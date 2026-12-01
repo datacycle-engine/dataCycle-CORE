@@ -65,6 +65,32 @@ module DataCycleCore
       DataCycleCore.features[key][:enabled] = !DataCycleCore.features[key][:enabled]
     end
 
+    # Redmine #53007: the destroyed scheme is not the latest one, so only the count can move the key
+    test 'the cached concept scheme filters follow a destroyed scheme' do
+      destroyed = DataCycleCore::ConceptScheme.create!(name: 'AFT Destroyed Scheme')
+      destroyed.update_columns(updated_at: Time.zone.local(2000, 1, 1))
+      DataCycleCore::ConceptScheme.create!(name: 'AFT Latest Scheme')
+
+      SUBJECT.stub(:configuration, { 'concept_ids' => true }) do
+        before = feature.cache_key_base
+        destroyed.destroy!
+
+        assert_not_equal before, feature.cache_key_base
+      end
+    end
+
+    test 'the cached concept scheme filters follow an edit within the same second' do
+      latest = DataCycleCore::ConceptScheme.create!(name: 'AFT Edited Scheme')
+      latest.update_columns(updated_at: Time.zone.local(2100, 1, 1, 12))
+
+      SUBJECT.stub(:configuration, { 'concept_ids' => true }) do
+        before = feature.cache_key_base
+        latest.update_columns(updated_at: Time.zone.local(2100, 1, 1, 12) + 0.5.seconds)
+
+        assert_not_equal before, feature.cache_key_base
+      end
+    end
+
     # "Ähnlich zu" picks an image (filters/_similar_to), "Bilder zu" takes a search term (advanced
     # type query, filters/_similar_to_query).
     test 'the similarity filters are an image and a term, while their feature is on' do

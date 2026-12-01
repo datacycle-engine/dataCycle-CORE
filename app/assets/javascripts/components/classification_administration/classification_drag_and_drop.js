@@ -109,6 +109,18 @@ class ClassificationDragAndDrop {
 			...event,
 		});
 	}
+	/**
+	 * Puts a concept whose move the server refused back from the event's own data. revertMove takes
+	 * Sortable's: it counts from where the last drag in this list started and skips the dragged item
+	 * only while a drag lasts, so once the response is in it would land one place off.
+	 */
+	revertRefusedMove(event) {
+		const siblings = [...event.from.children].filter(
+			(child) => child !== event.item,
+		);
+
+		event.from.insertBefore(event.item, siblings[event.oldIndex] ?? null);
+	}
 	async mergeWithElement(event, target) {
 		const source = event.item;
 
@@ -163,15 +175,17 @@ class ClassificationDragAndDrop {
 				),
 				confirmationClass: "warning",
 				cancelable: true,
-				confirmationCallback: this.sendMoveRequest.bind(this, element),
+				confirmationCallback: this.sendMoveRequest.bind(this, event),
 				cancelCallback: () => {
 					this.revertMove(event);
 					this.enableMoveElement(element);
 				},
 			});
-		} else this.sendMoveRequest(element);
+		} else this.sendMoveRequest(event);
 	}
-	sendMoveRequest(element) {
+	sendMoveRequest(event) {
+		const element = event.item;
+
 		this.sendRequest(
 			{
 				conceptId: element.dataset.id,
@@ -182,7 +196,11 @@ class ClassificationDragAndDrop {
 			},
 			"move",
 		)
-			.then(this.renderResponseMessage.bind(this))
+			.then((data) => {
+				this.renderResponseMessage(data);
+				// a refused move answers 200 with an error payload and leaves the concept where it was
+				if (data?.error) this.revertRefusedMove(event);
+			})
 			.catch(this.renderGeneralError.bind(this, "move"))
 			.finally(() => this.enableMoveElement(element));
 	}

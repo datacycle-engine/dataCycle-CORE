@@ -1,6 +1,9 @@
 import { nanoid } from "nanoid";
 import CalloutHelpers from "../../helpers/callout_helpers.js";
-import QuillHelpers from "../../helpers/quill_helpers.js";
+import {
+	readFieldValue,
+	writeFieldValue,
+} from "../../helpers/form_field_value.js";
 import StateMachine from "../../helpers/state_machine.js";
 
 export default class AiLectorTipButton {
@@ -32,7 +35,6 @@ export default class AiLectorTipButton {
 		this.originalContent = this.getValue();
 		this.newContent = "";
 		this.state = this.createStateMachine();
-		this.promptContext = "";
 
 		this.setupEventHandlers();
 	}
@@ -135,22 +137,11 @@ export default class AiLectorTipButton {
 	}
 
 	getValue() {
-		if (this.valueField.type === "hidden")
-			QuillHelpers.updateEditors(this.formElement);
-		return this.valueField.value;
+		return readFieldValue(this.formElement, this.valueField);
 	}
 
 	setValue(value) {
-		this.valueField.value = value;
-
-		if (this.valueField.type === "hidden") {
-			const editor = this.formElement.querySelector(".quill-editor");
-
-			$(editor).trigger("dc:import:data", {
-				force: true,
-				value: value,
-			});
-		}
+		writeFieldValue(this.formElement, this.valueField, value);
 	}
 
 	contentFieldLoading() {
@@ -188,7 +179,6 @@ export default class AiLectorTipButton {
 	reset() {
 		this.contentFieldFinished();
 		this.originalContent = this.getValue();
-		this.promptContext = "";
 
 		if (this.resultContent) {
 			this.resultContent.textContent = "";
@@ -205,8 +195,8 @@ export default class AiLectorTipButton {
 		CalloutHelpers.show(message, cssClass);
 		// No state transition here: renderError runs inside the "error" state's
 		// onEnter, so any transition() call is swallowed by the re-entrancy guard.
-		// The caller (tip dataHandler, or the improvement's closeModalHandler on
-		// modal close) drives the return to idle once this transition settles.
+		// The caller's dataHandler (tip and improvement alike) drives the return
+		// to idle once this transition settles.
 	}
 
 	showTipResult() {

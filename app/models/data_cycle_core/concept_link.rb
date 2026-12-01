@@ -18,8 +18,9 @@ module DataCycleCore
     LINK_TYPES = [LINK_TYPE_BROADER, LINK_TYPE_RELATED].freeze
 
     # Every concept is reachable through exactly one `broader` link, and a root's carries no parent:
-    # concept_paths and update_concepts_order_a both start their walk at the link whose parent_id is
-    # NULL, so a root without one would have neither a path nor an order.
+    # concept_paths, update_concepts_order_a and ConceptScheme#sort_concepts_alphabetically! start
+    # their walk at the link whose parent_id is NULL, so a root without one would have neither a path
+    # nor an order.
     belongs_to :parent, class_name: 'Concept', optional: true
     belongs_to :child, class_name: 'Concept'
 

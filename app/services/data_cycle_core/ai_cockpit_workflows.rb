@@ -23,8 +23,9 @@ module DataCycleCore
     class AlreadyRunning < StandardError; end
 
     # own: whether the user works in n8n as the login the workflows belong to, and so switches them
-    # and opens them there; cards are all of the group's workflows, failed ones first, then by their
-    # latest activity, and the first CARDS_PER_GROUP of them carry their description
+    # and opens them there; cards are all of the group's workflows, the first CARDS_PER_GROUP of them
+    # the ones shown, which carry their description (Card#standing), each part in the order of
+    # Card#rank
     Group = Data.define(:kind, :own, :cards) do
       # :nodoc:
       def shown_cards
@@ -35,8 +36,8 @@ module DataCycleCore
     # An execution the start page began: status as Card#last_execution has it, but :waiting apart from
     # :running for one that waits on a Wait node or a form, maybe for days, which
     # javascripts/ai_cockpit/workflow_runs.js stops following; own, the group's (Group#own), whether
-    # the user opens it in n8n
-    Run = Data.define(:workflow_id, :execution_id, :status, :own)
+    # the user opens it in n8n; result_link, the link a successful run left (ResultLink), else nil
+    Run = Data.define(:workflow_id, :execution_id, :status, :own, :result_link)
 
     # stale: n8n did not answer, and the groups are the last ones read, as of fetched_at
     Result = Data.define(:groups, :fetched_at, :stale) do
@@ -50,9 +51,15 @@ module DataCycleCore
         groups.flat_map(&:cards).select(&:next_run_at).min_by(&:next_run_at)
       end
 
-      # @return [Array<Array(Group, Card)>] the cards whose last run failed, paused ones left out
-      def failures
-        groups.flat_map { |group| group.cards.select { |card| card.failed? && card.active != false }.map { |card| [group, card] } }
+      # @param now [ActiveSupport::TimeWithZone]
+      # @return [Array<Briefing::Sentence>] none for the groups last read while n8n does not answer
+      def briefing(now: Time.zone.now)
+        stale ? [] : Briefing.new(groups.flat_map(&:cards), now:).sentences
+      end
+
+      # @return [Boolean] whether the card is among those its group shows
+      def shown?(card)
+        groups.any? { |group| group.shown_cards.include?(card) }
       end
     end
 
@@ -125,7 +132,7 @@ module DataCycleCore
 
           DataCycleCore::N8nStarter.start(api, project_id, workflow_id)
         end
-        Run.new(workflow_id:, execution_id:, status: :running, own:)
+        Run.new(workflow_id:, execution_id:, status: :running, own:, result_link: nil)
       end
     end
 
@@ -139,7 +146,8 @@ module DataCycleCore
         raise NotRunnable unless execution['workflowId'] == workflow_id
 
         status = execution['status'] == 'waiting' ? :waiting : Card.status_of(execution['status'])
-        Run.new(workflow_id:, execution_id: execution['id'].to_s, status:, own:)
+        result_link = ResultLink.read(api, workflow_id, execution['id'], execution['startedAt']) if status == :success
+        Run.new(workflow_id:, execution_id: execution['id'].to_s, status:, own:, result_link:)
       rescue DataCycleCore::N8nPublicApi::NotFound
         raise NotRunnable
       end
@@ -171,12 +179,27 @@ module DataCycleCore
         running = api.running_executions(project_id).group_by { |execution| execution['workflowId'] }.transform_values(&:first)
         cards = api.workflows(project_id, DataCycleCore::Feature::AiCockpit.n8n_tag)
           .map { |workflow| Card.from_n8n(workflow, running[workflow['id']] || api.latest_execution(workflow['id']), now:) }
-          .sort_by { |card| [card.failed? ? 0 : 1, -card.activity_at] }
+          .sort_by { |card| [card.standing, -card.activity_at] }
+        shown = cards.first(CARDS_PER_GROUP).map { |card| shown_card(api, card) }
 
-        cards.each_with_index.map do |card, index|
-          index < CARDS_PER_GROUP ? card.with(description: api.workflow(card.id)['description'].presence) : card
-        end
+        by_rank(shown) + by_rank(cards.drop(CARDS_PER_GROUP))
       end
+    end
+
+    # A card the group shows, with what the list of workflows leaves out: the description, and the link
+    # its latest run left where that succeeded.
+    def shown_card(api, card)
+      execution = card.last_execution
+      if execution&.dig(:status) == :success
+        result_link = ResultLink.read(api, card.id, execution[:id], execution[:started_at])
+        execution = execution.merge(result_link:) if result_link
+      end
+      card.with(description: api.workflow(card.id)['description'].presence, last_execution: execution)
+    end
+
+    # @return [Array<Card>] failed, running, switched on, run by hand and paused, each by its latest activity
+    def by_rank(cards)
+      cards.sort_by { |card| [card.rank, -card.activity_at] }
     end
 
     # Publishes a workflow that has no published version: the version a pause took offline, or else

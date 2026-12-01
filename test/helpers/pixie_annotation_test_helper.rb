@@ -15,9 +15,9 @@ module DataCycleCore
     # is no wand
     STOCK_PIXIE_OPTED_IN = { 'attribute_keys' => ['image'], 'external_source' => 'OpenRouter Image' }.freeze
 
-    # Stands in for the ai_lector backend the descriptionPixie and the stockPixie ask
-    # (Feature['AiLector']): answers every request with +answer+ or raises +error+, and records the
-    # options it was created with and every request.
+    # Stands in for the ai_lector backend the descriptionPixie, the stockPixie and both image pixies
+    # ask (Feature['AiLector']): answers every request with +answer+ or raises +error+, and records
+    # the options it was created with and every request.
     class AiLectorDouble
       attr_reader :options, :requests
 
@@ -40,6 +40,10 @@ module DataCycleCore
         respond(request)
       end
 
+      def get_image_annotation(**request)
+        respond(request)
+      end
+
       private
 
       def respond(request)
@@ -50,24 +54,36 @@ module DataCycleCore
       end
     end
 
-    # Runs the block with +double+ as the backend every Feature['AiLector'].new answers.
+    # Runs the block with +double+ as the backend every Feature['AiLector'].new answers. Through
+    # Feature[] rather than the constant, so a host project's test stubs the gem's own class.
     def with_ai_lector(double, &)
-      DataCycleCore::Feature::AiLector.stub(:new, ->(**options) { double.new(**options) }, &)
+      DataCycleCore::Feature['AiLector'].stub(:new, ->(**options) { double.new(**options) }, &)
     end
 
-    # Answers every annotation request with +data+ and records the arguments it was called with, so
-    # a test can assert what the endpoint asked for -- and that a second endpoint asked identically,
-    # which is what keeps both on one Feature::Embedding cache entry.
+    # The system both image pixies' annotation is asked of and kept for (#52851), as a project names
+    # it in :ai_lector: :annotation_source:.
+    #
+    # @return [DataCycleCore::ExternalSystem]
+    def pixie_annotation_system
+      DataCycleCore::ExternalSystem.find_or_create_by!(name: 'Pixie-Annotation-System') { |system| system.identifier = 'pixie-annotation-system' }
+    end
+
+    # Runs the block with +system+ as the annotation system the ai_lector backend names.
+    def with_annotation_source(system = pixie_annotation_system, &)
+      DataCycleCore::Feature['AiLector'].stub(:annotation_source, system, &)
+    end
+
+    # Answers every annotation request with +data+ (or raises +error+) and records the arguments it
+    # was called with, so a test can assert what the endpoint asked for -- and that a second endpoint
+    # asked identically, which is what keeps both on one entry of ai_lector's annotation cache.
     #
     # @param data [Hash] the annotations to answer with
+    # @param error [Exception, nil] what the backend raises instead
     # @return [Array<Hash>] one entry of keyword arguments per call, in call order
-    def stub_annotation(data, &)
-      calls = []
-      DataCycleCore::Feature['Embedding'].stub(:annotate, lambda { |**kwargs|
-        calls << kwargs
-        { 'data' => data }
-      }, &)
-      calls
+    def stub_annotation(data, error: nil, &)
+      double = AiLectorDouble.new(answer: data, error:)
+      with_annotation_source { with_ai_lector(double, &) }
+      double.requests
     end
 
     # Runs the block with the feature reporting an enabled + allowed configuration and the given

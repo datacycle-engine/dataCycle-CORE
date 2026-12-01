@@ -16,6 +16,10 @@ module DataCycleCore
       DataCycleCore::Filter::Search.new.not_external_system(ids, type).pluck(:id).sort
     end
 
+    def search(filter, *)
+      DataCycleCore::Filter::Search.new.public_send(filter, *).pluck(:id).sort
+    end
+
     test 'find external_system by external_source_id in thing' do
       assert_equal(1, DataCycleCore::Filter::Search.new(locale: :de).external_system(@local_system.id).count)
       assert_equal(1, DataCycleCore::Filter::Search.new.external_system(@local_system.id, 'import').count)
@@ -58,6 +62,61 @@ module DataCycleCore
       @article.add_external_system_data(@local_system, { 'key_1' => 'value_1' }, 'success', 'export')
 
       assert_equal([@no_source.id], not_search(@local_system.id, 'all'))
+    end
+
+    # Template filters name a system by identifier, as its id differs per instance (#52991).
+    test 'external_source finds a system by its identifier, next to nil for manually created contents' do
+      assert_equal([@from_local.id], search(:external_source, ['local-system']))
+      assert_equal([@no_source.id, @from_local.id].sort, search(:external_source, ['nil', 'local-system']))
+      assert_equal([@from_local.id, @article.id].sort, search(:external_source, [@remote_system.id, 'local-system']))
+    end
+
+    test 'not_external_source finds a system by its identifier' do
+      assert_equal([@no_source.id, @article.id].sort, search(:not_external_source, ['local-system']))
+    end
+
+    test "not_external_source with 'nil' keeps the imported contents only" do
+      assert_equal([@from_local.id, @article.id].sort, search(:not_external_source, ['nil']))
+      assert_equal([@article.id], search(:not_external_source, ['nil', 'local-system']))
+    end
+
+    # The path a template's stored_filter takes: parameters_from_hash maps external_source to the
+    # external_system filter in 'import' mode, and apply runs it.
+    test 'a stored filter finds a system by its identifier' do
+      apply = ->(filter) { DataCycleCore::StoredFilter.new.parameters_from_hash([filter]).apply.pluck(:id).sort }
+
+      assert_equal([@no_source.id, @from_local.id].sort, apply.call({ 'external_source' => ['nil', 'local-system'] }))
+      assert_equal([@no_source.id, @article.id].sort, apply.call({ 'not_external_source' => ['local-system'] }))
+    end
+
+    test 'external_system finds a system by its identifier' do
+      @article.add_external_system_data(@local_system, { 'key_1' => 'value_1' }, 'success', 'export')
+
+      assert_equal([@from_local.id], search(:external_system, ['local-system']))
+      assert_equal([@article.id], search(:external_system, ['local-system'], 'export'))
+      assert_equal([@from_local.id, @article.id].sort, search(:external_system, ['local-system'], 'all'))
+    end
+
+    test 'not_external_system finds a system by its identifier' do
+      @article.add_external_system_data(@local_system, { 'key_1' => 'value_1' }, 'success', 'export')
+
+      assert_equal([@no_source.id, @article.id].sort, not_search(['local-system'], 'import'))
+      assert_equal([@no_source.id, @from_local.id].sort, not_search(['local-system'], 'export'))
+      assert_equal([@no_source.id], not_search(['local-system'], 'all'))
+    end
+
+    # An unknown identifier resolves to no id at all. The export and all modes must not read that empty
+    # list as "any system", or the existing export sync below would let the article through.
+    test 'an identifier no system carries selects nothing' do
+      @article.add_external_system_data(@local_system, { 'key_1' => 'value_1' }, 'success', 'export')
+
+      assert_equal([], search(:external_source, ['unknown-system']))
+      assert_equal([@no_source.id], search(:external_source, ['nil', 'unknown-system']))
+      assert_equal([], search(:external_system, ['unknown-system'], 'export'))
+      assert_equal([], search(:external_system, ['unknown-system'], 'all'))
+      assert_equal([@no_source.id, @from_local.id, @article.id].sort, search(:not_external_source, ['unknown-system']))
+      assert_equal([@no_source.id, @from_local.id, @article.id].sort, not_search(['unknown-system'], 'export'))
+      assert_equal([@no_source.id, @from_local.id, @article.id].sort, not_search(['unknown-system'], 'all'))
     end
   end
 end

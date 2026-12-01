@@ -58,8 +58,8 @@ module DataCycleCore
       end
 
       # The counterpart to the test above, from the writing side: Mcp::BadRequest is the ONE place
-      # this error originates (Mcp::AttributeFilter, Mcp::SortScope, Mcp::ContentWriter and
-      # Tools::Download use it). The test pins the contract between the two sides -- previously every
+      # this error originates (Mcp::AttributeFilter, Mcp::SortScope and Mcp::ContentWriter use
+      # it). The test pins the contract between the two sides -- previously every
       # caller built the hash itself, and a forgotten :type went unnoticed because the ErrorMapper
       # then silently falls back to detail for the title.
       test 'a bad_request! from the shared module lands in the mapped shape' do
@@ -87,6 +87,20 @@ module DataCycleCore
 
         assert_equal DataCycleCore::Mcp::BadRequest::DEFAULT_TYPE, default.data[:type]
         assert_equal 'invalid_format', explicit.data[:type]
+      end
+
+      # The outage arrives as a StatementInvalid like a malformed query does, and that class's own
+      # translation would tell the client its request was invalid.
+      test 'a database outage does not blame the request' do
+        disk_full = begin
+          ActiveRecord::Base.transaction(requires_new: true) do
+            ActiveRecord::Base.connection.execute("DO $$ BEGIN RAISE EXCEPTION 'no space left' USING ERRCODE = 'disk_full'; END $$")
+          end
+        rescue ActiveRecord::StatementInvalid => e
+          e
+        end
+
+        assert_equal I18n.t('exceptions.database_unavailable', locale: :en), mapped(disk_full)[:title]
       end
 
       test 'call wraps the mapping in the errors envelope' do

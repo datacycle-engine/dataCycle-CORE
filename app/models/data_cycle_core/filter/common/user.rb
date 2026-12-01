@@ -12,7 +12,7 @@ module DataCycleCore
         def user(ids = nil, type = nil)
           return self if type.blank?
 
-          send(type, ids)
+          apply_named_filter(type, ids)
         end
 
         def exists_user(_ids = nil, type = nil)
@@ -72,7 +72,7 @@ module DataCycleCore
         def not_user(ids = nil, type = nil)
           return self if type.blank?
 
-          send(:"not_#{type}", ids)
+          apply_named_filter("not_#{type}", ids)
         end
 
         def creator(ids = nil)

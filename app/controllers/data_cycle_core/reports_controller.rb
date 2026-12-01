@@ -18,9 +18,12 @@ module DataCycleCore
         authorize! :download_global_report, :report
       end
       params[:key] = permitted_params[:identifier]
-      params.merge!(permitted_params[:additional_params].to_h.symbolize_keys) if permitted_params[:additional_params].present?
+      params.merge!(report_options)
 
       report_class, report_params = DataCycleCore::Feature::ReportGenerator.by_identifier(permitted_params[:identifier], thing)
+      raise ActiveRecord::RecordNotFound if report_class.nil?
+      raise DataCycleCore::Error::Download::InvalidSerializationFormatError, "invalid serialization format: #{permitted_params[:type]}" unless DataCycleCore::Feature::ReportGenerator.downloadable_as?(permitted_params[:identifier], permitted_params[:type], thing)
+
       params.reverse_merge!(report_params.symbolize_keys) if report_params.present?
 
       begin
@@ -40,6 +43,12 @@ module DataCycleCore
 
     def permitted_parameter_keys
       [:type, :identifier, :thing_id, { additional_params: {} }]
+    end
+
+    # What a request adds to the report's params, e.g. by_month and by_year for downloads_popular.
+    # Never the content a report runs on: only the thing_id authorized above may set that.
+    def report_options
+      permitted_params[:additional_params].to_h.symbolize_keys.except(:thing_id)
     end
   end
 end

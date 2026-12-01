@@ -72,15 +72,23 @@ module DataCycleCore
       assert_select '.breadcrumb a[href=?]', oauth_applications_path
     end
 
+    test 'a super admin may not manage applications, even with a Pixelpoint login' do
+      sign_in(build_user_with_pixelpoint_login('super_admin'))
+
+      get oauth_applications_path
+
+      assert_redirected_to root_path
+    end
+
     private
 
     def create_application
       Doorkeeper::Application.create!(name: 'Application', redirect_uri: 'https://example.org/callback')
     end
 
-    # manage_oauth_apps asks for a super admin who signed in through pixelpoint_aad_v2
+    # manage_oauth_apps asks for a system admin who signed in through pixelpoint_aad_v2
     def oauth_admin
-      build_throwaway_user(role_id: DataCycleCore::Role.find_by(name: 'super_admin').id, providers: { 'pixelpoint_aad_v2' => 'test-oauth-admin' })
+      build_user_with_pixelpoint_login('system_admin')
     end
   end
 end

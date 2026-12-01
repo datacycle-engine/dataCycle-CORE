@@ -4,9 +4,9 @@ module DataCycleCore
   module Feature
     # Frontend feature that annotates images while they are being edited: classification suggestions
     # per eligible concept scheme (vision, via the content_classifier backend feature) and a focus
-    # point (via the embedding backend feature / PixieLens). Both backends live in plugin gems and
-    # are declared as :dependencies:, so the pixie is only available where they are -- see
-    # ClassificationPixie for the same composition.
+    # point (via the image annotation of the ai_lector backend feature, #52851). Both backends live
+    # in plugin gems and are declared as :dependencies:, so the pixie is only available where they
+    # are -- see ClassificationPixie for the same composition.
     #
     # The feature deliberately holds no write path of its own. Its classification suggestions are
     # rendered into the regular edit form (detail edit) or the upload mask and persisted by the

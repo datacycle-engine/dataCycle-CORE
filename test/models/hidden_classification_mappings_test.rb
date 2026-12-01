@@ -222,24 +222,10 @@ module DataCycleCore
 
   # Transitive generator (enabled e.g. in BayernCloud).
   class HiddenClassificationMappingsTransitiveTest < DataCycleCore::TestCases::ActiveSupportTestCase
+    include TransitiveClassificationPathTestHelper
     include HiddenClassificationMappingSharedTests
 
-    before(:all) do
-      @before_state = DataCycleCore.features[:transitive_classification_path][:enabled]
-      DataCycleCore.features[:transitive_classification_path][:enabled] = true
-      DataCycleCore::Feature::TransitiveClassificationPath.reload
-      DataCycleCore::Feature::TransitiveClassificationPath.update_triggers(false)
-      DataCycleCore::Feature::TransitiveClassificationPath.rebuild_transitive_tables!
-
-      build_hidden_mapping_scenario
-    end
-
-    after(:all) do
-      DataCycleCore.features[:transitive_classification_path][:enabled] = @before_state
-      DataCycleCore::Feature::TransitiveClassificationPath.reload
-      DataCycleCore::Feature::TransitiveClassificationPath.update_triggers(false)
-      DataCycleCore::Feature::TransitiveClassificationPath.rebuild_transitive_tables!
-    end
+    before(:all) { build_hidden_mapping_scenario }
 
     # #50677: only the flagged tree is hidden. A mapping that leads *out of* it into an unflagged tree
     # keeps delivering visibly — chaining through a flagged tree does not taint the rest of the path.

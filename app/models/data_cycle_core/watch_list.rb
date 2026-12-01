@@ -27,9 +27,9 @@ module DataCycleCore
     end
 
     alias thing_ids_nested thing_ids
-    # a watch list holds its things directly, so there is no locale or ordering to strip - the
-    # alias lets callers nest either collection type without asking which one they hold.
-    alias things_nested things
+    # a watch list holds its things directly, so there is no locale or ordering to strip - this lets
+    # callers nest either collection type without asking which one they hold.
+    def things_nested(**) = things
 
     def reload(options = nil)
       clear_thing_cache!
@@ -38,6 +38,33 @@ module DataCycleCore
 
     def self.watch_list_data_hashes
       DataCycleCore::WatchListDataHash.where(watch_list_id: pluck(:id))
+    end
+
+    # How a content's watch-list icon marks it: :my_selection when one of the lists holding it is the
+    # viewer's own "Meine Auswahl", :listed when only other lists hold it, nil when none does. Only lists
+    # the ability may access count, and they are counted in SQL: a content can sit in thousands of
+    # lists its viewer cannot see, one per call of APIv4 stored_filters#create. A role that may read
+    # every list sees other users' "Meine Auswahl" as plain lists.
+    #
+    # @param thing_ids [Array<String>] the contents to mark
+    # @param ability [DataCycleCore::Ability] the viewer's ability
+    # @return [Hash{String => Symbol, nil}] every one of thing_ids => its membership
+    def self.memberships_for(thing_ids, ability)
+      return {} if thing_ids.empty?
+
+      in_own_selection_sql = sanitize_sql_array(['bool_or(collections.my_selection AND collections.user_id = ?)', ability.user&.id])
+      in_own_selection = DataCycleCore::WatchListDataHash
+        .joins(:watch_list)
+        .where(thing_id: thing_ids, watch_list_id: accessible_by(ability).select(:id))
+        .group(:thing_id)
+        .pluck(:thing_id, Arel.sql(in_own_selection_sql))
+        .to_h
+
+      thing_ids.index_with do |id|
+        next unless in_own_selection.key?(id)
+
+        in_own_selection[id] ? :my_selection : :listed
+      end
     end
 
     def notify_subscribers(current_user, content_ids, type)

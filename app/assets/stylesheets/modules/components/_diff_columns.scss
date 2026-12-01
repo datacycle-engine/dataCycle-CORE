@@ -1,0 +1,21 @@
+// ---- Current text | new text, side by side (#47876, helpers/diff_columns.js) ----
+// The columns stack when their own box is narrower than two 18rem columns, not the screen: the
+// compliance review shows them in a column of the content check's modal.
+.ai-lector-diff-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: 1rem;
+}
+
+.ai-lector-diff-column-title {
+  margin-bottom: 0.4rem;
+  color: var(--darker-gray);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.ai-lector-diff-text {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--medium-gray);
+  border-radius: var(--global-radius);
+}

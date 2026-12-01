@@ -41,13 +41,27 @@ module DataCycleCore
         # would be resolved in their namespace and raise NameError.
         delegate :image_content?, to: 'DataCycleCore::Feature::Concerns::ImageContent'
 
+        # What a picture is identified by: the checksum of its upload, or the supplier's URL of an
+        # imported one - not a rendition URL, which changes with every save of the content. The
+        # annotation (ImageAnnotation.picture_digest) and the vector of datacycle-feature-embedding
+        # both record a digest of it, so a new upload or a new supplier URL renews both.
+        #
+        # @param content [DataCycleCore::Thing, nil]
+        # @return [String, nil] nil for an image with neither
+        def self.picture_source(content)
+          asset_key = content.try(:asset_property_names)&.first
+          asset = content.try(asset_key) if asset_key.present?
+
+          asset.try(:file).try(:checksum).presence || content.try(:content_url).presence
+        end
+
         # The URL the annotation service is asked to fetch, always derived here and never taken from
         # a request: a client-supplied URL would turn a suggestion endpoint into a fetch proxy.
         #
         # The service is sent a web version, at most 2048 px, rather than the original, which
         # OpenRouter refuses above 10 MB -- a photographer's original is often larger, a 22 MB JPEG
         # or a 40 MB TIFF (#52685). The imgproxy one comes first, as in the computed ALT label
-        # (:parameters: [virtual_web_url, content_url] in datacycle-feature-embedding), so a wand and
+        # (:parameters: [virtual_web_url, content_url] in datacycle-feature-ai_lector), so a wand and
         # a recompute send the same url. The asset's own web version (Image#web_url) stands in where
         # imgproxy is off, and in the upload mask: its content is not saved yet, so it has no stored
         # urls, and imgproxy fetches the file from things/<id>/asset/content.
@@ -69,15 +83,13 @@ module DataCycleCore
             .detect { |url| url.to_s.start_with?('http') }
         end
 
-        # The annotations of an embedding result. Not a Hash for any answer a pixie can read, so
-        # every consumer is spared the type guard.
+        # The annotations of an ai_lector answer (Feature['AiLector']#get_image_annotation). A Hash for
+        # any answer a pixie can read, so every consumer is spared the type guard.
         #
-        # @param result [Object] what Feature['Embedding'].annotate answered
+        # @param result [Object] what the backend answered
         # @return [Hash]
         def annotation_data(result)
-          data = result.to_h['data']
-
-          data.is_a?(::Hash) ? data : {}
+          result.is_a?(::Hash) ? result : {}
         end
       end
     end

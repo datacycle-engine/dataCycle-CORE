@@ -290,7 +290,7 @@ module DataCycleCore
 
           # Hosts configure advanced attributes by path, e.g. contact_info.email, so their API names contain
           # dots. They stay valid only because the name is a key of the attribute wrapper, which
-          # ApiService#validate_api_filters takes out before ApiService#reject_dotted_keys! runs.
+          # ApiService::FilterValidation#validate_api_filters takes out before #reject_dotted_keys! runs.
           test 'api/v4/things with filter for a dotted advanced attribute path' do
             organization = create_content('Organization', { name: 'Dotted', contact_info: { email: 'dotted@example.com' } })
             create_content('Organization', { name: 'Other', contact_info: { email: 'other@example.com' } })

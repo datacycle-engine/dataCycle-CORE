@@ -29,9 +29,16 @@ module DataCycleCore
     test 'sort_advanced_attribute orders by advanced attribute from searches table' do
       sql = search.sort_advanced_attribute('ASC', 'start_date').to_sql
 
-      assert_includes(sql, "LEFT OUTER JOIN searches ON searches.content_data_id = things.id AND searches.locale = 'de'")
-      assert_includes(sql, "searches.advanced_attributes -> 'start_date' asc NULLS LAST")
-      assert_includes(search.sort_advanced_attribute('DESC', 'start_date').to_sql, "searches.advanced_attributes -> 'start_date' desc NULLS LAST")
+      assert_includes(sql, "LEFT OUTER JOIN searches sort_search ON sort_search.content_data_id = things.id AND sort_search.locale = 'de'")
+      assert_includes(sql, "sort_search.advanced_attributes -> 'start_date' asc NULLS LAST")
+      assert_includes(search.sort_advanced_attribute('DESC', 'start_date').to_sql, "sort_search.advanced_attributes -> 'start_date' desc NULLS LAST")
+    end
+
+    # SECURITY: see Filter::Sortable::Translated#sort_advanced_attribute
+    test 'sort_advanced_attribute keeps a quote in the attribute path inside the literal' do
+      sorted = search.sort_advanced_attribute('ASC', "start_date' || 'x")
+
+      assert_includes(sorted.to_sql, "advanced_attributes -> 'start_date'' || ''x' asc NULLS LAST")
     end
 
     test 'sort_proximity_geographic returns self for missing coordinates' do

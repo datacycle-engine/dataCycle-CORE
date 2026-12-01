@@ -6,7 +6,7 @@ module DataCycleCore
   # sees instead of what a shared technical token sees. Part of DataCycleCore::Feature::AiCockpit:
   # while that is disabled, Doorkeeper offers no `mcp` scope and this strategy takes no token at all.
   #
-  # Only a token that passes .mcp_credential? counts, and only on the routes that name this strategy
+  # Only a token that passes .credential? counts, and only on the routes that name this strategy
   # (the MCP mounts and Open WebUI's tool server for n8n workflows, both in config/routes.rb). It is
   # registered with Warden but kept out of the default strategies, so the REST API and the backend
   # still refuse a login's token - its identity scopes promise no data access.
@@ -19,9 +19,9 @@ module DataCycleCore
     #
     # @param application [Doorkeeper::Application, nil] the client the token is issued to
     # @param scopes [Doorkeeper::OAuth::Scopes] those of the token, or of the grant about to issue it
-    # @return [Boolean] whether a token of application with scopes is an MCP credential
-    def self.mcp_credential?(application, scopes)
-      DataCycleCore::Feature::AiCockpit.enabled? && application.present? && application.scopes.exists?(SCOPE) && scopes.exists?(SCOPE)
+    # @return [Boolean] whether a token of application with scopes is a credential this strategy takes
+    def self.credential?(application, scopes)
+      DataCycleCore::Feature::AiCockpit.enabled? && application.present? && application.scopes.exists?(self::SCOPE) && scopes.exists?(self::SCOPE)
     end
 
     # The route constraint of the MCP mounts. Naming a strategy replaces Warden's defaults, so they
@@ -31,7 +31,7 @@ module DataCycleCore
     # @return [DataCycleCore::User] throws :warden when no strategy authenticates the request
     def self.authenticate_route!(request)
       warden = request.env['warden']
-      warden.authenticate!(:oauth_access_token, *warden.config.default_strategies(scope: :user), scope: :user)
+      warden.authenticate!(warden_name, *warden.config.default_strategies(scope: :user), scope: :user)
     end
 
     # The route constraint of Open WebUI's tool server for n8n workflows, which takes this token and
@@ -71,7 +71,7 @@ module DataCycleCore
     # loses openwebui_chat loses Open WebUI's tools with it.
     def authenticate!
       access_token = Doorkeeper::OAuth::Token.authenticate(request, :from_bearer_authorization)
-      return pass unless access_token&.accessible? && self.class.mcp_credential?(access_token.application, access_token.scopes)
+      return pass unless access_token&.accessible? && self.class.credential?(access_token.application, access_token.scopes)
 
       request.env['devise.skip_trackable'] = true
       user = DataCycleCore::User.find_by(id: access_token.resource_owner_id)

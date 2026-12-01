@@ -3,9 +3,12 @@ import isEqual from "lodash/isEqual";
 import collectionReject from "lodash/reject";
 import unionWith from "lodash/unionWith";
 import uniqWith from "lodash/uniqWith";
+import CalloutHelpers from "../helpers/callout_helpers";
 import DomElementHelpers from "../helpers/dom_element_helpers";
 import QuillHelpers from "./../helpers/quill_helpers";
+import { rejectedItems } from "./../helpers/rejected_embedded_items";
 import ConfirmationModal from "./confirmation_modal";
+import ValidationMessages, { attributeLocale } from "./validation_messages";
 
 class Validator {
 	static ignoredEventTypes = ["reset", "disable-unless-value"];
@@ -25,6 +28,7 @@ class Validator {
 		)?.value;
 		this.thingId = this.form.querySelector('input[name="uuid"]')?.value;
 		this.$submitButton = this.$editHeader.find(".submit-edit-form").first();
+		this.messages = new ValidationMessages(this.$form, this.$submitButton);
 		this.$saveButton = this.$editHeader.find(".save-content-button").first();
 		this.$languageMenu = this.$editHeader.find("#locales-menu").first();
 		this.$agbsCheck = this.$editHeader.find(".form-element.agbs").first();
@@ -67,7 +71,7 @@ class Validator {
 		this.$form.on(
 			"remove-submit-button-errors",
 			".validation-container",
-			(event) => this.removeSubmitButtonErrors($(event.currentTarget)),
+			(event) => this.messages.removeSubmitButtonErrors($(event.currentTarget)),
 		);
 		this.$submitButton.on("click", this.clickSubmitButton.bind(this));
 		this.$saveButton.on("click", this.clickSaveButton.bind(this));
@@ -211,7 +215,7 @@ class Validator {
 			const errorMessage = await I18n.translate("frontend.validate.agbs");
 			$(validationContainer)
 				.append(
-					await this.renderErrorMessage(
+					await this.messages.renderErrorMessage(
 						{ errors: { agbs: [errorMessage] } },
 						validationContainer,
 					),
@@ -221,7 +225,7 @@ class Validator {
 			error.errors.agbs = [errorMessage];
 			error.element = $(validationContainer)[0];
 		} else {
-			this.removeSubmitButtonErrors(validationContainer);
+			this.messages.removeSubmitButtonErrors(validationContainer);
 		}
 		return Promise.resolve(error);
 	}
@@ -267,118 +271,10 @@ class Validator {
 			DataCycle.enableElement(this.$form);
 		}
 	}
-	tooltipError(key, type = "error") {
-		return $(
-			`<span class="tooltip-${type}" data-attribute-key="${key}"></span>`,
-		);
-	}
-	singleError(key, type = "error") {
-		return $(
-			`<span class="single_${type}" data-attribute-key="${key}"><i class="fa fa-times close-${type}" aria-hidden="true"></i></span></span>`,
-		);
-	}
-	async renderErrorMessage(data, element, type = "error", itemClass = "alert") {
-		const $itemLabel = $(element).find("label");
-		const labelFor = $itemLabel.attr("for");
-		const labelText = $(element).data("label");
-		const completeKey = $(element).data("key");
-		const $activeTooltipHtml = $(
-			`<div>${this.$submitButton.attr("data-dc-tooltip")}</div>`,
-		);
-		const $tooltipError = this.tooltipError(completeKey, type);
-		const $singleError = this.singleError(completeKey, type);
-
-		for (let [key, message] of Object.entries(data[`${type}s`] || {})) {
-			if (
-				!(
-					completeKey?.match(new RegExp(key, "i")) ||
-					labelFor?.match(new RegExp(key, "i"))
-				)
-			)
-				continue;
-
-			if (Array.isArray(message)) message = message.join("<br>");
-
-			$tooltipError.append(
-				`<b>${
-					labelText || (await I18n.translate(`frontend.validate.${type}`))
-				}</b><br>${message}<br>`,
-			);
-			$singleError.append(
-				`<b>${
-					labelText || (await I18n.translate(`frontend.validate.${type}`))
-				}</b> ${message}<br>`,
-			);
-		}
-
-		if (!$singleError.text().length) return $();
-
-		if (this.$form.hasClass("edit-content-form")) {
-			this.$submitButton.addClass(itemClass);
-
-			$activeTooltipHtml
-				.find(`.tooltip-${type}[data-attribute-key="${completeKey}"]`)
-				.remove();
-			$activeTooltipHtml.append($tooltipError);
-			this.$submitButton.attr("data-dc-tooltip", $activeTooltipHtml.html());
-		}
-
-		return $singleError;
-	}
 	locale() {
 		return (
 			this.$form.find(':input[name="locale"]').val() ||
 			this.$form.find(':input[name="thing[locale]"]').val()
-		);
-	}
-	removeSubmitButtonErrors(item, type = "error", itemClass = "alert") {
-		const $activeTooltipHtml = $(
-			`<div>${this.$submitButton.attr("data-dc-tooltip")}</div>`,
-		);
-
-		if (item) {
-			const translationLocale = this.attributeLocale(item);
-			$activeTooltipHtml
-				.find(`[data-attribute-key="${$(item).data("key")}"]`)
-				.remove();
-			if (!$activeTooltipHtml.find(`.tooltip-${type}`).length)
-				this.$submitButton.removeClass(itemClass);
-
-			if (
-				translationLocale &&
-				!$activeTooltipHtml.find(
-					`.tooltip-${type}[data-attribute-key*="[translations][${translationLocale}]"]`,
-				).length
-			)
-				this.$form.trigger("dc:form:removeValidationError", {
-					locale: translationLocale,
-					type: type,
-				});
-		} else {
-			this.$form.trigger("dc:form:removeValidationError", { type: type });
-			this.$submitButton.removeClass(itemClass);
-			$activeTooltipHtml.find(`.tooltip-${type}`).remove();
-		}
-
-		this.$submitButton.attr("data-dc-tooltip", $activeTooltipHtml.html());
-	}
-	resetField(validationContainer) {
-		$(validationContainer).children(".single_error").remove();
-		$(validationContainer).removeClass("has-error");
-		$(validationContainer).children(".single_warning").remove();
-		$(validationContainer).removeClass("has-warning");
-
-		this.removeSubmitButtonErrors(validationContainer, "error", "alert");
-		this.removeSubmitButtonErrors(validationContainer, "warning", "warning");
-	}
-	attributeLocale(validationContainer) {
-		const key = $(validationContainer).data("key");
-
-		if (!key) return;
-
-		return (
-			key.includes("[translations]") &&
-			key.match(/\[translations\]\[([-a-zA-Z]+)\]/)[1]
 		);
 	}
 	formFieldChanged(fieldData, translationLocale, submitFormDataUpToDate) {
@@ -416,7 +312,7 @@ class Validator {
 		}
 	}
 	async validateItem(element, submitFormDataUpToDate = false) {
-		this.resetField(element);
+		this.messages.resetField(element);
 
 		if ($(element).hasClass("agbs")) return this.validateAgbs(element);
 
@@ -426,7 +322,7 @@ class Validator {
 		if (!formDataArray.length)
 			return Promise.resolve({ valid: true, element: element });
 
-		const tLocale = this.attributeLocale(element);
+		const tLocale = attributeLocale(element);
 
 		if (!this.formFieldChanged(formDataArray, tLocale, submitFormDataUpToDate))
 			return Promise.resolve({ valid: true, element: element });
@@ -463,7 +359,7 @@ class Validator {
 		data.element = element;
 
 		if (!data.valid && data.errors && Object.keys(data.errors).length)
-			await this.showMessage(data, element, locale);
+			await this.messages.showMessage(data, element, locale);
 
 		if (dSearch) this.cleanDuplicateSearch();
 
@@ -471,7 +367,13 @@ class Validator {
 			if (dSearch && data.duplicate_search)
 				await this.renderDuplicateSearchWarning(data);
 
-			await this.showMessage(data, element, locale, "warning", "warning");
+			await this.messages.showMessage(
+				data,
+				element,
+				locale,
+				"warning",
+				"warning",
+			);
 		}
 
 		return data;
@@ -549,21 +451,13 @@ class Validator {
 		);
 		DomElementHelpers.submitFormData("/", "POST", formData, "_blank");
 	}
-	async showMessage(data, element, locale, type = "error", bClass = "alert") {
-		this.$form.trigger("dc:form:validationError", {
-			locale: locale,
-			type: type,
-		});
-		$(element)
-			.append(await this.renderErrorMessage(data, element, type, bClass))
-			.addClass(`has-${type}`);
-	}
 	validateForm(event, data) {
 		if (event.detail?.dcFormSubmitted) return;
 		event.preventDefault();
 		event.stopImmediatePropagation();
 		this.updateSubmitFormData();
-		this.removeSubmitButtonErrors();
+		this.messages.removeSubmitButtonErrors();
+		this.messages.removeAllEmbeddedItemMessages();
 		this.disable();
 		this.requests = [];
 
@@ -576,7 +470,21 @@ class Validator {
 				this.requests.push(this.validateItem(elem, true));
 			});
 
+		for (const rejected of rejectedItems(event.target))
+			this.requests.push(this.validateRejectedItem(rejected));
+
 		this.resolveRequests($(event.target).is(this.$form), data);
+	}
+	// Answers for an item its slot no longer takes as the validate endpoint would, so a save stops
+	// here instead of in the update, whose redirect drops every unsaved change.
+	async validateRejectedItem(rejected) {
+		const { message, element } = await this.messages.showRejectedItem(rejected);
+
+		return {
+			valid: false,
+			element,
+			errors: { [rejected.slotName]: [message] },
+		};
 	}
 	async confirmWarnings(confirmations) {
 		const messages = [];
@@ -743,13 +651,15 @@ class Validator {
 			},
 			async (error) => {
 				this.queryCount--;
-
-				const buttonText = `<span id="button_server_error" class="tooltip-error"><strong>${await I18n.translate(
-					"frontend.validate.error",
-				)}</strong><br>${error.statusText}<br></span>`;
 				this.enable();
-				this.$submitButton.addClass("alert");
-				$(`#${this.$submitButton.data("toggle")}`).append(buttonText);
+
+				// a failed request says nothing about the input, and a red button alone would leave a
+				// user who clicked save without any message
+				const message = await I18n.translate("frontend.validate.server_error", {
+					status: error.message,
+				});
+				await this.messages.addSubmitButtonServerError(message);
+				if (submitForm) CalloutHelpers.show(message, "alert");
 			},
 		);
 	}

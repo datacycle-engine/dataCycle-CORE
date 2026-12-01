@@ -415,7 +415,11 @@ module DataCycleCore
       yearly = DataCycleCore::Schedule.add_missing_rrule_values!({ rule_type: 'IceCube::YearlyRule' }, data)
 
       assert_equal(1, yearly[:interval])
-      assert_equal([Time.zone.parse('2020-03-15 09:30').yday], yearly[:validations][:day_of_year])
+      assert_equal({ month_of_year: [3], day_of_month: [15] }, yearly[:validations].slice(:month_of_year, :day_of_month, :day_of_year))
+
+      yearly_by_day = DataCycleCore::Schedule.add_missing_rrule_validations!({ rule_type: 'IceCube::YearlyRule', validations: { day_of_year: ['100'] } }, data)
+
+      assert_equal({ month_of_year: [3], day_of_month: [15] }, yearly_by_day[:validations].slice(:month_of_year, :day_of_month, :day_of_year))
 
       weekly = DataCycleCore::Schedule.add_missing_rrule_validations!({ rule_type: 'IceCube::WeeklyRule', validations: { day: ['3', '1'] } }, data)
 
@@ -598,6 +602,33 @@ module DataCycleCore
       as_utc_instant = schedule.rrule.sub(/UNTIL=\d{8}T\d{6}Z/, "UNTIL=#{tuesday.utc.strftime('%Y%m%dT%H%M%S')}Z")
 
       assert_equal([monday, tuesday], db_occurrences(monday, as_utc_instant), as_utc_instant)
+    end
+
+    # A yearly series stored as the day of the year of its start (BYYEARDAY=358 for 24.12. of a
+    # common year) moved to 23.12. in every leap year, and a series starting after February of a
+    # leap year moved to the next day in every common year. A 29.02. recurs in leap years only, as
+    # RFC 5545 skips a date the year does not have.
+    test '[#28634] regression: a yearly series keeps the date it starts on across leap years' do
+      leap_year = ((Date.current.year + 1)..).find { |year| Date.leap?(year) }
+      range_end = DataCycleCore::Schedule.occurrences_range[:range_end]
+      writers = {
+        'editor' => ->(start) { DataCycleCore::Schedule.to_h_from_schedule_params({ '0' => { 'start_time' => { 'time' => start.strftime('%Y-%m-%d %H:%M') }, 'rrules' => [{ 'rule_type' => 'IceCube::YearlyRule' }] } }).first },
+        'schema.org import' => ->(start) { DataCycleCore::Schedule.to_h_from_schema_org({ 'startDate' => start.to_date.iso8601, 'startTime' => start.strftime('%H:%M'), 'repeatFrequency' => 'P1Y' }) }
+      }
+
+      [Time.zone.local(leap_year - 1, 12, 24, 10), Time.zone.local(leap_year, 3, 1, 10), Time.zone.local(leap_year, 2, 29, 10)].each do |dtstart|
+        expected = (dtstart.year..range_end.year)
+          .filter_map { |year| Time.zone.local(year, dtstart.month, dtstart.day, dtstart.hour) if Date.valid_date?(year, dtstart.month, dtstart.day) }
+          .select { |occurrence| occurrence.to_date <= range_end }
+
+        writers.each do |writer, to_h|
+          # find reads the rule back as stored, where reload would keep the schedule object built from the hash
+          schedule = DataCycleCore::Schedule.find(DataCycleCore::Schedule.new.from_h(to_h.call(dtstart)).tap(&:save!).id)
+
+          assert_equal(expected, schedule.schedule_object.occurrences(range_end.in_time_zone.end_of_day).map(&:start_time), "IceCube, #{writer}, from #{dtstart.to_date}")
+          assert_equal(expected, Array(schedule.occurrences_array).map { |o| o.begin.in_time_zone }, "occurrences column, #{writer}, from #{dtstart.to_date}")
+        end
+      end
     end
 
     # The last Sunday of October and of March, when a duration can run through the change itself.

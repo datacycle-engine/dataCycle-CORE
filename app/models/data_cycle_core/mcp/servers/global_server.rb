@@ -4,8 +4,8 @@ module DataCycleCore
   module Mcp
     module Servers
       # Registry and factory for the global MCP server: all base_query tools (SCOPED_TOOLS, scoped
-      # instance-wide here through Mcp::ApiScope) plus the tools that deliberately reach beyond any
-      # single result space -- endpoint discovery and schema.
+      # instance-wide here through Mcp::BackendScope) plus the tools that deliberately reach beyond
+      # any single result space -- endpoint discovery and schema.
       class GlobalServer < Base
         # This mount's key under the mcp feature's :mounts -- Base#write_enabled? reads
         # :write_enabled beneath it and decides whether WRITE_TOOLS ship along, and

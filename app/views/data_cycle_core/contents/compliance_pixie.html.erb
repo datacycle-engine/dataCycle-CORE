@@ -1,0 +1,32 @@
+<%= turbo_frame_tag "compliance_pixie_#{params[:id]}_frame" do %>
+  <% if @compliance_error.present? %>
+    <div class="callout alert compliance-pixie-error" data-error-code="<%= @compliance_error[:code] %>">
+      <%= @compliance_error[:message] %>
+    </div>
+  <% elsif @compliance_fields.blank? %>
+    <div class="callout compliance-pixie-empty">
+      <%= t('feature.compliance_pixie.no_fields', locale: active_ui_locale) %>
+    </div>
+  <% else %>
+    <ol class="compliance-pixie-fields"
+        data-check-url="<%= compliance_check_things_path %>"
+        data-thing-id="<%= @content.id %>"
+        data-locale="<%= @compliance_locale %>"
+        data-check="<%= @compliance_check_id %>">
+      <% @compliance_fields.each do |field| %>
+        <%= tag.li(
+              field.label,
+              class: 'compliance-pixie-field',
+              data: {
+                field: field.descriptor.to_json,
+                editor_kind: field.editor_kind,
+                editor_size: field.editor_size,
+                editable: field.editable,
+                source_system: field.source_system&.to_json,
+                saved_value_digest: field.saved_value_digest
+              }
+            ) %>
+      <% end %>
+    </ol>
+  <% end %>
+<% end %>

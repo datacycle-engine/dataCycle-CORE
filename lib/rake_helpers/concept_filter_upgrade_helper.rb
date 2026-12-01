@@ -4,9 +4,9 @@ require DataCycleCore::Engine.root.join('db', 'data_migrate', '20260908090000_re
 
 # [#41458] The YAML half of RenameClassificationFiltersToConceptFilters, which moves the same words in
 # collections.parameters. Both halves read its one map, because a vocabulary only half moved fails
-# silently: apply_single_filter! is a `return unless query.respond_to?(t)`, so a features.yml still
-# asking for classification_alias_ids renders a dashboard chip that filters nothing, and a role
-# denying classification_tree_ids through AdvancedFilterExceptType denies nothing.
+# quietly: a features.yml still asking for classification_alias_ids offers a dashboard filter that
+# StoredFilter.request_filter? drops from every request, and a role denying classification_tree_ids
+# through AdvancedFilterExceptType denies nothing.
 class ConceptFilterUpgradeHelper
   # The word the cut moved away from, in the snake_case a call site spells a name in.
   CLASSIFICATION_NAME = '[a-z_0-9]*classification[a-z_0-9]*'
@@ -42,10 +42,9 @@ class ConceptFilterUpgradeHelper
     end
 
     # Roles, stored filters and migrations written in ruby carry the same vocabulary, and rewriting
-    # hand-written application code is not this step's business - name the files instead. The two fail
-    # differently: a dropped filter name filters nothing and says nothing, because apply_single_filter!
-    # is a `return unless query.respond_to?(t)`, while a dropped model constant raises NameError the
-    # next time that code runs - late, but loudly.
+    # hand-written application code is not this step's business - name the files instead. Both fail
+    # late, but loudly: a dropped filter name raises UnknownFilterMethodError when its filter is
+    # applied, and a dropped model constant raises NameError the next time that code runs.
     #
     # Projects keep this vocabulary in rake tasks, views and jbuilder templates as well as in plain
     # ruby, and under config/ as well as the three dirs this scan used to name. Measured at their

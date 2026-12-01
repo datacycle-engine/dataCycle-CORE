@@ -123,19 +123,9 @@ module DataCycleCore
       assert_includes DataCycleCore::UserGroup.accessible_by(system_admin, :update), cockpit_group
     end
 
-    test 'every permission a user group grants through the feature is one an admin or super admin hands out only while holding it' do
+    # FeatureUserGroupPermissionsTest holds every such permission to user_group_edit_actions
+    test 'a user group grants the chat and workflow permissions through the feature' do
       assert_equal SUBJECTS.map(&:to_s).sort, DataCycleCore::Feature::AiCockpit.user_group_permissions.sort
-
-      ['admin', 'super_admin'].product(DataCycleCore::Feature::AiCockpit.user_group_permissions).each do |role, permission|
-        editor = user_with_role(role)
-        user_group = DataCycleCore::UserGroup.new(permissions: [permission])
-
-        assert_not DataCycleCore::Ability.new(editor).can?(:update, user_group), "#{role} without #{permission}"
-
-        DataCycleCore::UserGroup.create!(name: "#{permission} #{SecureRandom.hex(4)}", permissions: [permission], users: [editor])
-
-        assert DataCycleCore::Ability.new(editor.reload).can?(:update, user_group), "#{role} with #{permission}"
-      end
     end
 
     # SubjectByEnabledFeature is also what hides a permission from the permissions list while its

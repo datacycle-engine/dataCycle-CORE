@@ -4,7 +4,7 @@ module DataCycleCore
   module Mcp
     module Tools
       # Loads a single content by id from the mount's result space (context[:base_query]): inside an
-      # endpoint its contents, instance-wide the user's api visibility scope.
+      # endpoint its contents, instance-wide what the user sees in the backend.
       class GetContent < Base
         self.tool_name = 'get_content'
         input_schema do |locale|
@@ -19,7 +19,7 @@ module DataCycleCore
         # backend_url, which the APIv4 node does not carry.
         def call(arguments:, context:)
           content = context[:base_query].query.find(arguments[:id])
-          payload = DataCycleCore::Mcp::ContentPayload.new(content, user: context[:current_user], stored_filter: context[:stored_filter])
+          payload = DataCycleCore::Mcp::ContentPayload.new(content, collection: context[:collection])
 
           add_warning(payload.warning)
 

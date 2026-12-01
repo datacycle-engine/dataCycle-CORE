@@ -104,6 +104,19 @@ module DataCycleCore
             assert_equal '17:00', schedule['endTime']
             assert_equal 'Europe/Vienna', schedule['scheduleTimezone']
           end
+
+          test 'api/v4/things schedule attribute with yearly schedule' do
+            event = DataCycleCore::V4::DummyDataHelper.create_data('minimal_event')
+            event_schedule = DataCycleCore::Schedule.to_h_from_schema_org({ 'startDate' => '2027-12-24', 'startTime' => '10:00', 'repeatFrequency' => 'P1Y' })
+            event.set_data_hash(partial_update: true, prevent_history: true, data_hash: { event_schedule: [event_schedule] })
+
+            post api_v4_thing_path(id: event.id), params: { include: 'eventSchedule', fields: 'eventSchedule' }
+            schedule = response.parsed_body.dig('@graph', 0, 'eventSchedule', 0)
+
+            assert_equal 'P1Y', schedule['repeatFrequency']
+            assert_equal [12], schedule['byMonth']
+            assert_equal [24], schedule['byMonthDay']
+          end
         end
       end
     end

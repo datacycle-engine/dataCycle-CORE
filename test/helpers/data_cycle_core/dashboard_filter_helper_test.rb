@@ -14,33 +14,6 @@ module DataCycleCore
       assert_equal 2, advanced_attribute_filter_options('something_else').size
     end
 
-    test 'advanced_relation_filter_options adds equal/not_equal for thing filters' do
-      assert_includes advanced_relation_filter_options('i'), 'value="i"'
-      assert_not_includes advanced_relation_filter_options('i'), 'value="s"'
-      assert_includes advanced_relation_filter_options('s', true), 'value="s"'
-    end
-
-    test 'related_to_filter_options offers the related-to operators' do
-      html = related_to_filter_options('i')
-
-      assert_includes html, 'value="i"'
-      assert_includes html, 'value="b"'
-    end
-
-    test 'advanced_graph_filter_options is restricted by the filter type' do
-      html = advanced_graph_filter_options('i', 'items_linked_to')
-
-      assert_includes html, 'value="i"'
-      assert_includes html, 'value="s"'
-      assert_includes html, 'value="p"'
-    end
-
-    test 'graph_filter_icon picks the linked or inverse icon' do
-      assert_includes graph_filter_icon('name', 'linked_items_in'), 'type-linked'
-      assert_includes graph_filter_icon('name', 'linked_items_in'), 'key-name'
-      assert_includes graph_filter_icon('name', 'items_linked_to'), 'type-linked-inverse'
-    end
-
     test 'selected_filter_params maps the filter category to button config' do
       assert_equal({ buttons: false, container_classes: 'user-force-filter' }, selected_filter_params({ 'c' => 'uf' }, {}))
       assert_equal({ buttons: 'a', container_classes: 'advanced-tags' }, selected_filter_params({ 'c' => 'a' }, {}))
@@ -76,6 +49,26 @@ module DataCycleCore
 
     test 'in_schedule_filter_title renders a span for non schedule filters' do
       assert_includes in_schedule_filter_title('other', 'name', 'Title', 'identifier'), '<span'
+    end
+
+    test 'concept_filter_columns lists an unassignable concept only as the way to an assignable child' do
+      concept = ->(id, assignable, children = []) { struct_double(id:, assignable:, children:) }
+      grandchild = concept.call('a1a', true)
+      child = concept.call('a1', true, [grandchild])
+      leaf = concept.call('a2', true)
+      assignable_root = concept.call('a', true, [child, leaf])
+      way_child = concept.call('c1', true)
+      way_root = concept.call('c', false, [way_child])
+      dead_end = concept.call('b', false, [concept.call('b1', false)])
+
+      columns = concept_filter_columns([assignable_root, dead_end, way_root])
+
+      assert_equal({ nil => [assignable_root, way_root], 'a' => [child, leaf], 'c' => [way_child], 'a1' => [grandchild] }, columns)
+      assert_equal [nil, 'a', 'c', 'a1'], columns.keys, 'a column must follow the column holding its parent concept'
+    end
+
+    test 'concept_filter_columns is empty when no concept is listed' do
+      assert_empty concept_filter_columns([struct_double(id: 'b', assignable: false, children: [])])
     end
   end
 end

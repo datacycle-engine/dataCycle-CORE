@@ -17,17 +17,11 @@ module DataCycleCore
         }.freeze
 
         def geo_filter(value = nil, type = nil)
-          filter_type = type.to_sym
-          raise 'Unknown geo filter' unless respond_to?(filter_type)
-
-          send(filter_type, value)
+          apply_named_filter(type, value)
         end
 
         def not_geo_filter(value = nil, type = nil)
-          filter_type = :"not_#{type}"
-          raise 'Unknown geo filter' unless respond_to?(filter_type)
-
-          send(filter_type, value)
+          apply_named_filter("not_#{type}", value)
         end
 
         def within_box(sw_lon, sw_lat, ne_lon, ne_lat)

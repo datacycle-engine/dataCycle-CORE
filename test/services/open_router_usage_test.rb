@@ -39,12 +39,15 @@ module DataCycleCore
       assert_equal 62, DataCycleCore::OpenRouterUsage::Usage.new(spent, limit, period).percent
     end
 
-    test 'a key without a limit has nothing to show' do
+    test "a key without a limit spends the UTC month's credits, of which no percent can be told" do
       unlimited = service { |stub| stub.get('https://openrouter.ai/api/v1/key') { key_answer(limit: nil, limit_remaining: nil, limit_reset: nil) } }
       zero = service { |stub| stub.get('https://openrouter.ai/api/v1/key') { key_answer(limit: 0, limit_remaining: 0, limit_reset: nil) } }
+      untold = service { |stub| stub.get('https://openrouter.ai/api/v1/key') { [200, JSON_HEADERS, { data: { label: 'sk-or-v1-abc...xyz', limit: nil } }.to_json] } }
 
-      assert_nil unlimited.spending
-      assert_nil zero.spending
+      assert_equal [12.4, nil, 'monthly'], unlimited.spending
+      assert_equal [12.4, nil, 'monthly'], zero.spending
+      assert_nil untold.spending
+      assert_nil DataCycleCore::OpenRouterUsage::Usage.new(12.4, nil, 'monthly').percent
     end
 
     test 'an instance without a key asks nobody' do

@@ -135,7 +135,8 @@ module DataCycleCore
     # Drops +concept_id+ from every collection parameter that holds a list of concept ids. Called
     # from Concept and ConceptScheme on destroy: a stored filter must not keep filtering on a
     # concept that no longer exists. Raw SQL because `parameters` is a jsonb array of filter hashes
-    # and only the ones whose `v` is itself an array can lose an element.
+    # and only the ones whose `v` is itself an array can lose an element. The SQL functions that named
+    # the concept are rebuilt, as .replace_id_in_parameters does.
     def self.remove_concept_id_from_parameters(concept_id)
       connection.exec_query sanitize_sql([<<~SQL.squish, { concept_id: }])
         WITH subquery AS
@@ -158,6 +159,25 @@ module DataCycleCore
           parameters = subquery.new_parameters FROM subquery
         WHERE collections.id = subquery.id
       SQL
+
+      DataCycleCore::StoredFilter.sync_sql_representations_containing(concept_id)
+    end
+
+    # Replaces +from_id+ with +to_id+ wherever the parameters of a stored filter name it, at any depth,
+    # and rebuilds the SQL functions that named it (StoredFilter.sync_sql_representations_containing).
+    # The one way to swap an id in stored filters: a data correction calls only this and needs no
+    # rebuild of its own. A stored filter that another transaction holds locked keeps +from_id+.
+    #
+    # @param from_id [String] e.g. the id of the concept a merge destroys
+    # @param to_id [String] e.g. the id of the concept it merges into
+    def self.replace_id_in_parameters(from_id, to_id)
+      transaction do
+        DataCycleCore::StoredFilter
+          .where(id: DataCycleCore::StoredFilter.where('parameters::TEXT ILIKE ?', "%#{from_id}%").lock('FOR UPDATE SKIP LOCKED').order(:id).select(:id))
+          .update_all(['parameters = replace(parameters::text, ?, ?)::jsonb', from_id, to_id])
+
+        DataCycleCore::StoredFilter.sync_sql_representations_containing(from_id)
+      end
     end
 
     def self.things

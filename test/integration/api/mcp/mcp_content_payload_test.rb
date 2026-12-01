@@ -6,7 +6,8 @@ module DataCycleCore
   module Api
     module Mcp
       # get_content renders through the APIv4 (Mcp::ContentPayload): the node the REST API returns
-      # to the same user under the same endpoint, with line and area geometries summarized.
+      # under the same endpoint, with line and area geometries summarized, and with the linked
+      # contents the backend shows rather than those the REST API's linked filter lets through.
       class McpContentPayloadTest < DataCycleCore::TestCases::ActionDispatchIntegrationTest
         include DataCycleCore::McpTestHelper
 
@@ -79,17 +80,16 @@ module DataCycleCore
           assert_equal 'MCP English Only', call_tool('get_content', { 'id' => article.id })['name']
         end
 
-        test 'get_content runs the linked contents through the api_linked user filter, as the REST API does' do
-          assert_predicate call_tool('get_content', { 'id' => @tour.id })['image'], :present?
-
+        test 'get_content keeps the linked contents the api_linked user filter hides from the REST API' do
           DataCycleCore.user_filters = DataCycleCore::ApiV4Helper.poi_only_linked_user_filter
 
-          assert_nil call_tool('get_content', { 'id' => @tour.id })['image']
+          assert_nil rest_node(api_v4_thing_path(id: @tour.id))['image']
+          assert_predicate call_tool('get_content', { 'id' => @tour.id })['image'], :present?
         end
 
         # The case behind the ceiling: an imported description of 3 MB, almost all of it empty
         # paragraphs, in a content that renders fine through the REST API.
-        test 'a content above the response ceiling comes back as an error that names download as the way out' do
+        test 'a content above the response ceiling comes back as an error that names backend_url as the way out' do
           article = create_content('Artikel', { name: 'MCP Oversized', description: 'x' * DataCycleCore::Mcp::Tools::Publication::MAX_RESPONSE_BYTES }, @user)
 
           result = call_tool_raw('get_content', { 'id' => article.id })['result']

@@ -1,78 +1,66 @@
 @use "mixins" as *;
 
-// The run button of a workflow card (ai_cockpit/_workflow_run.html.erb). While the workflow starts
-// (ac-run--starting, set by javascripts/ai_cockpit/workflow_runs.js) and runs (ac-run--running) it
-// stays the same button, aria-disabled rather than disabled, so that it keeps the focus.
+// The run button of a workflow card (ai_cockpit/_workflow_run.html.erb) and its edit button.
+// While the workflow starts (ac-run--starting, set by javascripts/ai_cockpit/workflow_runs.js) and
+// runs (ac-run--running) the run button stays the same button, aria-disabled rather than disabled,
+// so that it keeps the focus; after a failure it offers to try again.
 .ac-run {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  padding-inline: 16px;
-  border: 0;
-  border-radius: var(--radius-button);
-  background: var(--color-ink);
-  font-size: var(--text-body);
-  font-weight: 600;
-  white-space: nowrap;
-  color: var(--color-surface);
-  cursor: pointer;
-  transition: background-color 150ms;
-
-  &:hover {
-    background: var(--color-ink-3);
-  }
-
-  @include sm {
-    min-height: 40px;
-    padding-inline: 14px;
-    border-radius: var(--radius-button-sm);
-    font-size: var(--text-small);
-  }
-}
-
-.ac-run__play {
-  width: 10px;
-  height: 10px;
-  margin-inline: 1.5px;
-  fill: var(--color-accent-from);
-  stroke: none;
+  @include round-button;
 }
 
 .ac-run__spinner {
   display: none;
-  stroke: var(--color-accent-from);
-  animation: ac-spin 1s linear infinite;
 }
 
-.ac-run--starting {
-  background: var(--color-busy);
-  cursor: progress;
+.ac-run--retry {
+  background: var(--color-error-bg);
+  color: var(--color-error);
+}
+
+.ac-run--starting,
+.ac-run--running {
+  background: var(--color-running-bg);
+  color: var(--color-running);
+  cursor: default;
 
   &:hover {
-    background: var(--color-busy);
+    background: var(--color-running-bg);
+    color: var(--color-running);
   }
 
-  .ac-run__play {
+  &:active {
+    scale: 1;
+  }
+
+  .ac-run__icon {
     display: none;
   }
 
   .ac-run__spinner {
     display: block;
+
+    @media (prefers-reduced-motion: no-preference) {
+      animation: ac-spin 1.6s linear infinite;
+    }
   }
 }
 
-.ac-run--running {
-  background: var(--color-line);
-  color: var(--color-muted);
+.ac-workflow__action {
+  @include round-button;
+}
+
+// n8n keeps a workflow that runs from being edited
+.ac-workflow__action--locked {
+  opacity: 0.45;
   cursor: not-allowed;
 
   &:hover {
-    background: var(--color-line);
+    background: var(--color-surface-muted);
+    color: var(--color-ink-3);
   }
 
-  .ac-run__play {
-    display: none;
+  &:active {
+    scale: 1;
   }
 }
 

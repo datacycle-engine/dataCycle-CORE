@@ -35,6 +35,20 @@ module DataCycleCore
       end
     end
 
+    # @param status [Symbol, nil] the last run's, nil before the first run
+    def briefing_card(id, status = nil, started_at = nil, active: true)
+      AiCockpitWorkflows::Card.new(
+        id:, name: "Workflow #{id}", description: nil, trigger: { kind: :schedule }, active:, runnable: true, scheduled_at: nil,
+        last_execution: status && { id: "e-#{id}", status:, started_at: }
+      )
+    end
+
+    # @return [Array<Array>] kind, card id and count of each sentence
+    def briefing(*cards, now: NOW, stale: false)
+      result = AiCockpitWorkflows::Result.new(groups: [AiCockpitWorkflows::Group.new(kind: :own, own: true, cards:)], fetched_at: now, stale:)
+      result.briefing(now:).map { |sentence| [sentence.kind, sentence.card&.id, sentence.count].compact }
+    end
+
     def own_account
       DataCycleCore::N8nAccount.create!(user: @tester, n8n_user_id: 'n8n-user-id', email: 'jane@example.com', password: 'Stored1Secret')
     end
@@ -93,7 +107,7 @@ module DataCycleCore
       assert_equal [:success, :error, :error, :running, :running, :running, :canceled, :unknown], statuses
     end
 
-    test 'a member sees the own workflows and the shared ones, failed ones first, then by their latest activity, and paused ones fail for nothing' do
+    test 'a member sees the own workflows and the shared ones, failed ones first, then by their latest activity, and a paused one counts among the failures' do
       own_account
       own = Fake.new(
         workflows: [
@@ -115,8 +129,45 @@ module DataCycleCore
       assert_not result.stale
       assert_equal([[:own, true, ['paused', 'failed', 'ran-yesterday']], [:shared, false, ['weather']]], result.groups.map { |group| [group.kind, group.own, group.cards.map(&:id)] })
       assert_equal 'Workflow paused, described', result.groups.first.cards.first.description
-      assert_equal(['failed'], result.failures.map { |_group, card| card.id })
+      assert_equal(['ran-yesterday', 2], result.briefing(now: NOW).map { |sentence| sentence.card&.id || sentence.count })
       assert_equal 'weather', result.next_run.id
+    end
+
+    # the prototype's ckSort: failed, running, switched on, run by hand, paused, each by its latest activity
+    test 'the cards come by their state: failed, running, switched on, run by hand, paused' do
+      own_account
+      orders = [['failed', 'running', 'active'], ['running', 'active', 'manual', 'paused']].map do |ids|
+        workflows = {
+          'failed' => Fake.workflow('failed', project_id: 'project-jane@example.com', nodes: []),
+          'running' => Fake.workflow('running', project_id: 'project-jane@example.com', nodes: []),
+          'active' => Fake.workflow('active', project_id: 'project-jane@example.com'),
+          'manual' => Fake.workflow('manual', project_id: 'project-jane@example.com', nodes: []),
+          'paused' => Fake.workflow('paused', project_id: 'project-jane@example.com', nodes: [Fake.schedule_trigger(disabled: true)])
+        }.slice(*ids.reverse)
+        own = Fake.new(
+          workflows: workflows.values,
+          executions: { 'failed' => Fake.execution('1', 'failed', 'error', NOW - 5.days), 'active' => Fake.execution('2', 'active', 'success', NOW - 1.hour) },
+          running: [Fake.execution('3', 'running', 'running', NOW - 1.minute)]
+        )
+
+        result = travel_to(NOW) { with_n8n({ 'jane@example.com' => own, 'owner@example.com' => Fake.new }, &:read) }
+        result.groups.first.cards.map(&:id)
+      end
+
+      assert_equal [['failed', 'running', 'active'], ['running', 'active', 'manual', 'paused']], orders
+    end
+
+    test 'a switch moves no card into or out of the four a group shows, as a paused one counts as switched on for them' do
+      own_account
+      # daily at 6:00 to 10:00, the latest next run first
+      workflows = (1..5).map { |hour| Fake.workflow("w#{hour}", project_id: 'project-jane@example.com', nodes: [Fake.schedule_trigger({ 'triggerAtHour' => hour + 5 }, disabled: hour == 4)]) }
+
+      group = travel_to(NOW) { with_n8n({ 'jane@example.com' => Fake.new(workflows:), 'owner@example.com' => Fake.new }, &:read) }.groups.first
+
+      # w4 is paused: still shown, after the switched-on ones it is shown with; w1 stays cut
+      assert_equal ['w5', 'w3', 'w2', 'w4'], group.shown_cards.map(&:id)
+      assert_equal 'w1', group.cards.last.id
+      assert_nil group.cards.last.description
     end
 
     test 'a running execution counts over the latest one that ended' do
@@ -140,6 +191,82 @@ module DataCycleCore
 
       assert_equal [4, 1], [cards.count(&:description), cards.count { |c| c.description.nil? }]
       assert_equal 4, AiCockpitWorkflows::Group.new(kind: :own, own: true, cards:).shown_cards.size
+    end
+
+    test 'a shown card whose latest run succeeded carries the result its workflow set in n8n, read once per execution' do
+      own_account
+      executions = {
+        'w1' => Fake.execution('41', 'w1', 'success', NOW - 1.hour),
+        'w2' => Fake.execution('42', 'w2', 'success', NOW - 2.hours),
+        'w3' => Fake.execution('43', 'w3', 'error', NOW - 3.hours),
+        'w4' => Fake.execution('44', 'w4', 'success', NOW - 4.hours),
+        'w5' => Fake.execution('45', 'w5', 'success', NOW - 5.hours)
+      }
+      custom_data = {
+        '41' => { 'resultUrl' => 'https://datacycle.example.com/things/1', 'resultLabel' => 'Entwurf öffnen' },
+        '42' => { 'resultUrl' => 'javascript:alert(1)' },
+        '43' => { 'resultUrl' => 'https://example.com/failed' },
+        '44' => { 'resultUrl' => 'https://example.com/result' },
+        '45' => { 'resultUrl' => 'https://example.com/not-shown' }
+      }
+      # run by hand, so that their runs alone order them: the failed one first, then the latest
+      own = Fake.new(workflows: (1..5).map { |i| Fake.workflow("w#{i}", project_id: 'project-jane@example.com', nodes: []) }, executions:, custom_data:)
+      apis = { 'jane@example.com' => own, 'owner@example.com' => Fake.new }
+
+      cards = with_n8n(apis, &:read).groups.first.cards.to_h { |card| [card.id, card.last_execution[:result_link]] }
+      with_n8n(apis, &:read)
+
+      assert_equal({ url: 'https://datacycle.example.com/things/1', label: 'Entwurf öffnen' }, cards['w1'])
+      assert_equal({ url: 'https://example.com/result' }, cards['w4'])
+      assert_equal [nil, nil, nil], cards.values_at('w2', 'w3', 'w5')
+      # neither the failed run nor the card beyond the four shown, and each other run once in two reads
+      assert_equal ['41', '42', '44'], own.custom_data_reads.sort
+    end
+
+    test 'a result link counts with an http or https address alone, and its label is optional' do
+      assert_equal({ url: 'https://example.com/a', label: 'Post öffnen' }, AiCockpitWorkflows::ResultLink.from({ 'resultUrl' => ' https://example.com/a ', 'resultLabel' => 'Post öffnen' }))
+      assert_equal({ url: 'http://example.com/b' }, AiCockpitWorkflows::ResultLink.from({ 'resultUrl' => 'http://example.com/b', 'resultLabel' => ' ' }))
+
+      [nil, '', 'javascript:alert(1)', 'ftp://example.com/c', '/things/1', 'https://', 'https://exa mple.com'].each do |url|
+        assert_nil AiCockpitWorkflows::ResultLink.from({ 'resultUrl' => url }), url.inspect
+      end
+    end
+
+    test 'a result link n8n fails to hand out leaves the card without it for a while, not the tile stale' do
+      own_account
+      own = Fake.new(
+        workflows: [Fake.workflow('w1', project_id: 'project-jane@example.com', nodes: [])],
+        executions: { 'w1' => Fake.execution('41', 'w1', 'success', NOW - 1.hour) },
+        custom_data: { '41' => -> { raise DataCycleCore::N8nService::Error, 'n8n is unreachable: execution expired' } }
+      )
+      apis = { 'jane@example.com' => own, 'owner@example.com' => Fake.new }
+
+      2.times do
+        result = with_n8n(apis, &:read)
+
+        assert_not result.stale
+        assert_nil result.groups.first.cards.first.last_execution[:result_link]
+      end
+      # tried again only once the pause is over
+      assert_equal ['41'], own.custom_data_reads
+
+      travel(AiCockpitWorkflows::ResultLink::RETRY_AFTER + 1.minute) { with_n8n(apis, &:read) }
+
+      assert_equal ['41', '41'], own.custom_data_reads
+    end
+
+    test "a workflow's result link is kept for its latest run alone, which an execution id n8n hands out anew does not reuse" do
+      own_account
+      workflow = Fake.workflow('w1', project_id: 'project-jane@example.com', nodes: [])
+      first = Fake.new(workflows: [workflow], executions: { 'w1' => Fake.execution('41', 'w1', 'success', NOW - 1.hour) }, custom_data: { '41' => { 'resultUrl' => 'https://example.com/old' } })
+      # the same id after n8n's database was reset, for a later run
+      reset = Fake.new(workflows: [workflow], executions: { 'w1' => Fake.execution('41', 'w1', 'success', NOW) }, custom_data: { '41' => { 'resultUrl' => 'https://example.com/new' } })
+
+      links = [first, reset].map do |api|
+        with_n8n({ 'jane@example.com' => api, 'owner@example.com' => Fake.new }, &:read).groups.first.cards.first.last_execution.dig(:result_link, :url)
+      end
+
+      assert_equal ['https://example.com/old', 'https://example.com/new'], links
     end
 
     test 'a member without an n8n account has no own workflows yet, and the shared ones are read nonetheless' do
@@ -294,6 +421,42 @@ module DataCycleCore
       with_n8n({ 'owner@example.com' => owner_api }, as_owner: true) { |workflows| workflows.switch('weather', active: false) }
 
       assert_equal [[:unpublish_workflow, 'weather']], owner_api.calls
+    end
+
+    # the briefing under the greeting, after the prototype's ckBrief: at most two sentences
+    test 'the briefing names the latest success of the last six days and the failure, or else what runs' do
+      week_ago = briefing_card('old', :success, NOW - 7.days)
+      yesterday = briefing_card('yesterday', :success, NOW - 1.day)
+      latest = briefing_card('latest', :success, NOW - 2.hours)
+      failed = briefing_card('failed', :error, NOW - 5.hours, active: false)
+      running = briefing_card('running', :running, NOW - 10.minutes)
+
+      assert_equal [[:success, 'latest'], [:failure, 'failed']], briefing(week_ago, yesterday, latest, failed, running)
+      assert_equal [[:success, 'yesterday']], briefing(week_ago, yesterday, running)
+      assert_equal [[:running, 'running']], briefing(week_ago, running, briefing_card('never'))
+      assert_empty briefing(week_ago, briefing_card('never'))
+    end
+
+    test 'the briefing counts more than one failure rather than naming them' do
+      failures = [briefing_card('a', :error, NOW - 1.hour), briefing_card('b', :error, NOW - 1.day)]
+
+      assert_equal [[:failures, 2]], briefing(*failures)
+      assert_equal [[:success, 'ok'], [:failures, 2]], briefing(briefing_card('ok', :success, NOW - 3.hours), *failures)
+    end
+
+    test 'on a Monday without failures the briefing sums up two runs or more of the weekend' do
+      monday = Time.find_zone('Europe/Vienna').local(2026, 11, 16, 9)
+      saturday = briefing_card('saturday', :success, monday - 2.days)
+      sunday = briefing_card('sunday', :success, monday - 1.day)
+
+      assert_equal [[:weekend, 2]], briefing(saturday, sunday, now: monday)
+      assert_equal [[:success, 'sunday']], briefing(saturday, sunday, now: monday + 1.day)
+      assert_equal [[:success, 'sunday']], briefing(sunday, now: monday)
+      assert_equal [[:success, 'sunday'], [:failure, 'failed']], briefing(saturday, sunday, briefing_card('failed', :error, monday - 2.hours), now: monday)
+    end
+
+    test 'the workflows last read while n8n does not answer brief nothing' do
+      assert_empty briefing(briefing_card('latest', :success, NOW - 2.hours), stale: true)
     end
   end
 end

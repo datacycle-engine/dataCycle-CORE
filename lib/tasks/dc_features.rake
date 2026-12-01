@@ -8,6 +8,7 @@ namespace :dc do
 
       missing_features = []
       missing_endpoints = []
+      invalid_settings = []
 
       DataCycleCore.features.each do |key, value|
         next if value['only_config']
@@ -19,11 +20,14 @@ namespace :dc do
         # nothing loads an endpoint before its first call, so a class that is gone fails only then
         endpoint = value['endpoint']
         missing_endpoints << "#{key} (#{endpoint})" if endpoint.is_a?(String) && endpoint.safe_constantize.nil?
+
+        invalid_settings.concat(feature.configuration_errors.map { |message| "#{key}: #{message}" }) if feature
       end
 
       puts(AmazingPrint::Colors.red("[✘] ... missing enabled features: #{missing_features.join(', ')}")) if missing_features.any?
       puts(AmazingPrint::Colors.red("[✘] ... missing endpoints: #{missing_endpoints.join(', ')}")) if missing_endpoints.any?
-      exit(-1) if missing_features.any? || missing_endpoints.any?
+      puts(AmazingPrint::Colors.red("[✘] ... invalid settings: #{invalid_settings.join(', ')}")) if invalid_settings.any?
+      exit(-1) if missing_features.any? || missing_endpoints.any? || invalid_settings.any?
 
       puts(AmazingPrint::Colors.green('[✔] ... looks good 🚀'))
     end

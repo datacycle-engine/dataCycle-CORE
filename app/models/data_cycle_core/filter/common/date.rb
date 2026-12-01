@@ -54,47 +54,6 @@ module DataCycleCore
           end
         end
 
-        # Filter things that have schedule occurrences overlapping the given date filter object.
-        #
-        # `attribute_key` supports the historical alias 'schedule' for backwards compatibility of APIv4 filter[attribute][schedule].
-        def in_schedule(value = nil, _mode = nil, attribute_key = nil)
-          return none if value.blank?
-
-          attribute_key = 'event_schedule' if attribute_key == 'schedule'
-          schedule_search(value, attribute_key)
-        end
-
-        # Builds an EXISTS subquery against the schedules table for the current thing.
-        #
-        # When `relation` is provided it restricts schedules to those relations (used for offers/offer_periods).
-        # By default it excludes relations listed in `schedule_filter_exceptions` to avoid matching auxiliary schedules that should not be exposed via filters.
-        def schedule_search(value, relation = [], include_all: false)
-          from_node, to_node = arel_date_from_filter_object(value)
-
-          return self if from_node.blank? && to_node.blank?
-
-          subquery = DataCycleCore::Schedule.where(schedule[:thing_id].eq(thing[:id]))
-
-          subquery = if relation.present?
-                       subquery.where(relation: relation)
-                     elsif include_all
-                       subquery
-                     else
-                       subquery.where.not(relation: DataCycleCore::Feature::AdvancedFilter.schedule_filter_exceptions)
-                     end
-
-          subquery = subquery.where(overlap(tstzrange(from_node, to_node), schedule[:occurrences]))
-
-          reflect(@query.where(subquery.select(1).arel.exists))
-        end
-
-        # `schedule_search` in offer-related schedules.
-        def offer_period(value = nil, _mode = nil)
-          return none if value.blank?
-
-          schedule_search(value, ['offer_period_schedules', 'offers'])
-        end
-
         # Filter things whose `:validity_range` intersects the provided date filter range.
         def validity_period(value = nil, _mode = nil)
           return self if DataCycleCore::Filter::Common::Date.validity_filters_disabled?
@@ -342,6 +301,8 @@ module DataCycleCore
         module_function :resolve_relative_bounds
         module_function :relative_to_absolute_date
         module_function :date_from_single_value
+        # its caller names the range function it sends, so no filter parameter may call it
+        private :arel_date_from_filter_object
       end
     end
   end

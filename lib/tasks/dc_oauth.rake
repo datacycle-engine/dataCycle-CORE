@@ -5,7 +5,7 @@ namespace :dc do
     namespace :clients do
       # datacycle-docker runs this on every web start, and a failure aborts the start. Development starts web
       # before db:migrate, so the upsert would write a column not added yet ("unknown attribute 'trusted'").
-      desc 'create or update the OAuth client applications dataCycle provisions for its own services'
+      desc 'create or update the OAuth client applications dataCycle provisions for its own services and the KI-Plattform'
       task upsert: :environment do
         begin
           ActiveRecord::Migration.check_all_pending!
@@ -23,6 +23,14 @@ namespace :dc do
           client.upsert!
           puts "#{client.name}: registered for #{client.redirect_uri}"
         end
+
+        ki_plattform = DataCycleCore::KiPlattformOauthClient
+        if ki_plattform.missing_environment.any?
+          puts "#{ki_plattform::NAME}: #{ki_plattform.missing_environment.join(', ')} not set, skipping"
+        else
+          ki_plattform.upsert!
+          puts "#{ki_plattform::NAME}: registered for #{ki_plattform::REDIRECT_URI}"
+        end
       end
 
       # datacycle-docker's pre-run script called this name until datacycle-docker!9, and an unknown task
@@ -30,20 +38,13 @@ namespace :dc do
       desc 'deprecated name of dc:oauth:clients:upsert'
       task upsert_grafana: :upsert
 
+      # Data migration 20260930085742 calls it, and upsert above covers it on every start since.
       desc 'create or update the KI-Plattform OAuth client application'
       task upsert_ki_plattform: :environment do
-        abort('Missing "KI_PLATTFORM_OAUTH_CLIENT_ID"!') if ENV['KI_PLATTFORM_OAUTH_CLIENT_ID'].blank?
-        abort('Missing "KI_PLATTFORM_OAUTH_CLIENT_SECRET"!') if ENV['KI_PLATTFORM_OAUTH_CLIENT_SECRET'].blank?
+        missing = DataCycleCore::KiPlattformOauthClient.missing_environment
+        abort("Missing #{missing.map { |key| "\"#{key}\"" }.join(', ')}!") if missing.any?
 
-        # redirect_uri and scopes mirror CustomerInstance in data-cycle-ki-plattform
-        Doorkeeper::Application.find_or_initialize_by(uid: ENV['KI_PLATTFORM_OAUTH_CLIENT_ID']).update!(
-          name: 'KI-Plattform',
-          redirect_uri: 'https://ai-platform.datacycle.cloud/sso/callback',
-          scopes: 'openid email profile roles groups',
-          secret: ENV['KI_PLATTFORM_OAUTH_CLIENT_SECRET'],
-          confidential: true,
-          trusted: true
-        )
+        DataCycleCore::KiPlattformOauthClient.upsert!
       end
     end
   end

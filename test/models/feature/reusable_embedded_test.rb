@@ -105,6 +105,18 @@ module DataCycleCore
         end
       end
 
+      test "saving a shared block leaves it with its external system, an own block takes the parent's" do
+        parent, _second, shared, own = create_shared_setup
+        system_id = DataCycleCore::ExternalSystem.first.id
+        DataCycleCore::Thing.where(id: [shared.id, own.id]).update_all(external_source_id: system_id)
+
+        parent.set_data_hash(data_hash: { 'embedded_creative_work' => embedded_hashes(parent).map { |h| h['id'] == shared.id ? h.merge('name' => 'shared renamed') : h } })
+
+        assert_equal 'shared renamed', shared.reload.name
+        assert_equal system_id, shared.external_source_id
+        assert_nil own.reload.external_source_id
+      end
+
       test 'a shared block counts distinct parents, not content_contents rows' do
         parent, second, shared, _own = create_shared_setup
 

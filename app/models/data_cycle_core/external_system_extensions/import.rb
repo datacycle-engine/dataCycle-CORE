@@ -142,10 +142,7 @@ module DataCycleCore
       end
 
       def download_single(name, options = {})
-        config = download_config[name]
-        raise "unknown downloader name: #{name}" if config.blank?
-
-        import_step(name, options, config)
+        import_step(name, options, downloader_config!(name))
       end
       alias single_download download_single
 
@@ -194,10 +191,7 @@ module DataCycleCore
       end
 
       def import_single(name, options = {})
-        config = import_config[name]
-        raise "unknown importer name: #{name}" if config.blank?
-
-        import_step(name, options, config)
+        import_step(name, options, importer_config!(name))
       end
       alias single_import import_single
 
@@ -246,13 +240,21 @@ module DataCycleCore
         step_config.key?('import_strategy') ? :import : :download
       end
 
-      def import_step(name, options = {}, config = {})
+      # Runs one configured step, download or import, and records the run in
+      # last_import_step_time_info.
+      #
+      # @param record_step_timestamps [Boolean] false for a run over selected records: recording it
+      #   would mark the whole step as synced up to that run, and the next incremental run would skip
+      #   everything that changed before it (#52960). A run capped by +max_count+ is a run over
+      #   selected records too and is never recorded, whatever this flag says.
+      def import_step(name, options = {}, config = {}, record_step_timestamps: true)
         raise "missing config for name: #{name}" if config.blank?
 
         last_start = Time.zone.now
         type = step_type(config)
         ensure_activated!(type)
         full_options = options_for_step(name, options, config, type)
+        record_step_timestamps &&= full_options[:max_count].blank?
         credential_key = credential_key_for_run(full_options)
         strategy = full_options.dig(type, :"#{type}_strategy")&.safe_constantize
         raise "Missing strategy for #{name}, options given: #{full_options}" if strategy.nil?
@@ -261,7 +263,7 @@ module DataCycleCore
         strategy_method = strategy.respond_to?(:import_data) ? :import_data : :download_content
         utility_object = utility_object_for_step(type, full_options)
 
-        update_step_timestamp_start(last_start, json_key, credential_key:)
+        update_step_timestamp_start(last_start, json_key, credential_key:) if record_step_timestamps
 
         success = strategy.send(strategy_method, utility_object:, options: full_options)
         success = true unless success.is_a?(FalseClass) # download strategies return true/false, import strategies dont return a normalized value
@@ -269,16 +271,32 @@ module DataCycleCore
         success = false
         raise
       ensure
-        update_step_timestamp_end(last_start, json_key, success, credential_key:)
+        update_step_timestamp_end(last_start, json_key, success, credential_key:) if record_step_timestamps
       end
 
+      # :nodoc:
       def import_one(name, external_key, options = {}, mode = 'full')
         raise 'no external key given' if external_key.blank?
 
-        import_single(name, options.deep_merge({ mode:, import: { source_filter: { external_id: external_key } } }))
+        import_step(name, options.deep_merge({ mode:, import: { source_filter: { external_id: external_key } } }), importer_config!(name), record_step_timestamps: false)
+      end
+
+      # Downloads the record +external_key+ of step +name+. Only an endpoint that reads
+      # +external_keys+ limits the download to that record; any other endpoint runs the step's full
+      # download.
+      def download_one(name, external_key)
+        import_step(name, { external_keys: Array.wrap(external_key), mode: 'full' }, downloader_config!(name), record_step_timestamps: false)
       end
 
       private
+
+      def importer_config!(name)
+        import_config[name].presence || raise("unknown importer name: #{name}")
+      end
+
+      def downloader_config!(name)
+        download_config[name].presence || raise("unknown downloader name: #{name}")
+      end
 
       # Checks one credential when scoped, otherwise every effective credential entry.
       # Missing history fails closed.

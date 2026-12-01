@@ -2,29 +2,6 @@
 
 module DataCycleCore
   module DashboardFilterHelper
-    RELATION_FILTER_ALLOWED_TYPES = {
-      'items_linked_to' => ['s', 'i', 'p'],
-      'linked_items_in' => ['s', 'u', 'i', 'e', 'p', 'b']
-    }.freeze
-
-    RELATION_FILTER_TYPES = {
-      'i' => 'contained_in',
-      'e' => 'not_contained_in',
-      'p' => 'exists',
-      'b' => 'not_exists',
-      's' => 'equal',
-      'u' => 'not_equal'
-    }.freeze
-
-    RELATED_TO_ALLOWED_TYPES = ['i', 'e', 'p', 'b'].freeze
-
-    RELATED_TO_FILTER_TYPES = {
-      'i' => 'related',
-      'e' => 'not_related',
-      'p' => 'related_exists',
-      'b' => 'related_not_exists'
-    }.freeze
-
     def union_ids_to_value(value)
       return [] if value.blank?
 
@@ -147,80 +124,6 @@ module DataCycleCore
       end
     end
 
-    def advanced_relation_filter_options(filter_method, thing_filter = false)
-      filter_options = [
-        [t('filter.relation_filter.contained_in', locale: active_ui_locale), 'i'],
-        [t('filter.relation_filter.not_contained_in', locale: active_ui_locale), 'e'],
-        [t('filter.relation_filter.exists', locale: active_ui_locale), 'p'],
-        [t('filter.relation_filter.not_exists', locale: active_ui_locale), 'b']
-      ]
-
-      if thing_filter
-        filter_options.prepend(
-          [t('filter.relation_filter.equal', locale: active_ui_locale), 's'],
-          [t('filter.relation_filter.not_equal', locale: active_ui_locale), 'u']
-        )
-      end
-
-      options_for_select(filter_options, filter_method)
-    end
-
-    def related_to_filter_options(filter_method)
-      filter_options = RELATED_TO_FILTER_TYPES.slice(*RELATED_TO_ALLOWED_TYPES).map do |k, v|
-        [I18n.t("filter.related_to_method.#{v}", locale: active_ui_locale), k]
-      end
-
-      options_for_select(filter_options, filter_method)
-    end
-
-    def advanced_graph_filter_options(filter_method, filter_type)
-      filter_options = RELATION_FILTER_TYPES.slice(*RELATION_FILTER_ALLOWED_TYPES[filter_type]).map do |k, v|
-        [I18n.t("filter.graph_filter.#{filter_type}.#{v}", locale: active_ui_locale), k]
-      end
-
-      options_for_select(filter_options, filter_method)
-    end
-
-    def advanced_graph_filter_advanced_type(identifier:, filter_name:, filter_advanced_type:)
-      allowed_relations = DataCycleCore::Feature::AdvancedFilter.graph_filter_relations
-      thing_template_labels = DataCycleCore::ThingTemplate.translated_property_labels(
-        attributes: allowed_relations,
-        locale: active_ui_locale,
-        count: filter_name == 'linked_items_in' ? 1 : 2,
-        specific: filter_name
-      )
-
-      inverted_labels = thing_template_labels.map do |k, v|
-        [safe_join([graph_filter_icon(v, filter_name).to_str, k]), v, { data: { dc_tooltip: k } }]
-      end
-
-      # disable until a use case arises
-      # used to filter without relation to a specific attribute
-      # inverted_labels.prepend(
-      #   [
-      #     "<i class=\"fa fa-asterisk graph-filter-attribute-placeholder\" aria-hidden=\"true\"></i> (#{t('filter.graph_filter.placeholder.attribute', locale: active_ui_locale)})",
-      #     nil,
-      #     { data: { dc_tooltip: t('filter.graph_filter.placeholder.attribute', locale: active_ui_locale) } }
-      #   ]
-      # )
-
-      select_tag(
-        "f[#{identifier}][q]",
-        options_for_select(inverted_labels, filter_advanced_type),
-        {
-          required: true,
-          multiple: true,
-          class: 'multi-select',
-          data: { allow_clear: true }
-        }
-      )
-    end
-
-    def graph_filter_icon(key, type)
-      icon_type = type == 'linked_items_in' ? 'type-linked' : 'type-linked-inverse'
-      tag.i(class: "dc-type-icon property-icon #{icon_type} key-#{key}", data: { dc_tooltip: key })
-    end
-
     # Options for the status selector of the export_status filter, shared by the filter partial and
     # its tag group so the two cannot label the same value differently. 'nil' is the sentinel for a
     # sync that never reported a result (see Filter::Common::External#export_status_subquery). The
@@ -245,6 +148,29 @@ module DataCycleCore
       systems = systems.or(DataCycleCore::ExternalSystem.where(id: selected_ids)) if selected_ids.present?
 
       systems.order(:name).map { |e| [e.name_with_types, e.id] }
+    end
+
+    # Splits a concept tree into the columns of the dashboard's concept filter dropdown, which shows
+    # the roots and, beside them, the children of each concept whose chevron was clicked. A concept that is
+    # not assignable is listed only as the way to an assignable child.
+    #
+    # @param roots [Array<DataCycleCore::Concept>] with their children preloaded down the tree
+    # @return [Hash{String, nil => Array<DataCycleCore::Concept>}] the listed children by parent id,
+    #   nil holding the roots; a column follows the column holding its parent concept
+    def concept_filter_columns(roots)
+      columns = {}
+      pending = [[nil, roots]]
+
+      until pending.empty?
+        parent_id, concepts = pending.shift
+        listed = concepts.select { |concept| concept.assignable || concept.children.any?(&:assignable) }
+        next if listed.empty?
+
+        columns[parent_id] = listed
+        pending.concat(listed.map { |concept| [concept.id, concept.children] })
+      end
+
+      columns
     end
 
     def selected_filter_params(filter, config)

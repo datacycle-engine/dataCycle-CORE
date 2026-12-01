@@ -30,14 +30,8 @@ module DataCycleCore
     def sanitized_rich_text(value, definition = nil)
       return if value.blank?
 
-      mode = DataCycleCore::MasterData::DataConverter.get_sanitization_mode(definition)&.to_sym
-      mode = DataCycleCore::MasterData::DataConverter::DEFAULT_SANITIZATION_MODE unless DataCycleCore::MasterData::DataConverter::SANITIZE_TAGS.key?(mode)
-
-      sanitize(
-        value,
-        tags: DataCycleCore::MasterData::DataConverter::SANITIZE_TAGS[mode],
-        attributes: DataCycleCore::MasterData::DataConverter::SANITIZED_ATTRIBUTES[mode]
-      )
+      converter = DataCycleCore::MasterData::DataConverter
+      sanitize(value, **converter.sanitization_allowlist(converter.get_sanitization_mode(definition)))
     end
 
     def ai_lector_allowed?(key:, definition:, options:, content:, scope: :update, **args)

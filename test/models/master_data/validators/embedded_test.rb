@@ -134,32 +134,52 @@ describe DataCycleCore::MasterData::Validators::Embedded do
       assert_operator two, :<=, one, "#{two - one} additional queries for one additional reference"
     end
 
+    # The error paths reported for the slot, e.g. ['validation.errors.no_template'].
+    def slot_error_paths(validator)
+      Array.wrap(validator.error[:error]['embedded_creative_work']).pluck(:path)
+    end
+
     it 'rejects a reference to content the slot does not allow' do
-      assert_raises(DataCycleCore::Error::TemplateNotAllowedError) do
-        subject.new([{ 'id' => bild1.id }], multi_template_hash, 'embedded_creative_work')
-      end
+      validator = subject.new([{ 'id' => bild1.id }], multi_template_hash, 'embedded_creative_work')
+
+      assert_equal(['validation.errors.no_template'], slot_error_paths(validator))
     end
 
     it 'rejects a reference to content that does not exist' do
-      assert_raises(DataCycleCore::Error::TemplateNotAllowedError) do
-        subject.new([{ 'id' => SecureRandom.uuid }], multi_template_hash, 'embedded_creative_work')
-      end
+      validator = subject.new([{ 'id' => SecureRandom.uuid }], multi_template_hash, 'embedded_creative_work')
+
+      assert_equal(['validation.errors.no_template'], slot_error_paths(validator))
     end
 
     it 'rejects a reference without an id' do
       [nil, ''].each do |blank_id|
-        assert_raises(DataCycleCore::Error::TemplateNotAllowedError, "blank id: #{blank_id.inspect}") do
-          subject.new([{ 'id' => blank_id }], multi_template_hash, 'embedded_creative_work')
-        end
+        validator = subject.new([{ 'id' => blank_id }], multi_template_hash, 'embedded_creative_work')
+
+        assert_equal(['validation.errors.no_template'], slot_error_paths(validator), "blank id: #{blank_id.inspect}")
       end
     end
 
     it 'rejects a reference whose id is not a single uuid' do
       [[multi_template_embedded.id], 42, { 'id' => multi_template_embedded.id }].each do |odd_id|
-        assert_raises(DataCycleCore::Error::TemplateNotAllowedError, "id: #{odd_id.inspect}") do
-          subject.new([{ 'id' => odd_id }], multi_template_hash, 'embedded_creative_work')
-        end
+        validator = subject.new([{ 'id' => odd_id }], multi_template_hash, 'embedded_creative_work')
+
+        assert_equal(['validation.errors.no_template'], slot_error_paths(validator), "id: #{odd_id.inspect}")
       end
+    end
+
+    # Content saved before its template left the slot's list arrives with every later save; the
+    # edit form shows this error, a raise would leave it a bare 500 (#53594).
+    it 'reports each template the slot does not allow once, naming it' do
+      items = [
+        { 'name' => 'Erster', 'template_name' => 'Embedded-Creative-Work-2' },
+        { 'name' => 'Zweiter', 'template_name' => 'Embedded-Creative-Work-2' },
+        { 'name' => 'Erlaubt', 'template_name' => 'Embedded-Multiple-Templates-1' }
+      ].map(&:with_indifferent_access)
+      validator = subject.new(items, multi_template_hash, 'embedded_creative_work')
+      errors = validator.error[:error]['embedded_creative_work']
+
+      assert_equal(['validation.errors.template_not_allowed'], errors.pluck(:path))
+      assert_equal('template_names.Embedded-Creative-Work-2', errors.first.dig(:substitutions, :template, :path))
     end
 
     # The reference check runs before the template is resolved, so it short-circuits
@@ -174,9 +194,9 @@ describe DataCycleCore::MasterData::Validators::Embedded do
     it 'still demands a template_name when the item carries a datahash' do
       item = [{ 'id' => multi_template_embedded.id, 'datahash' => { 'name' => 'Ohne Template' } }]
 
-      assert_raises(DataCycleCore::Error::TemplateNotAllowedError) do
-        subject.new(item, multi_template_hash, 'embedded_creative_work')
-      end
+      validator = subject.new(item, multi_template_hash, 'embedded_creative_work')
+
+      assert_equal(['validation.errors.no_template'], slot_error_paths(validator))
     end
 
     it 'produces no error if a wrong validations keyword is given' do

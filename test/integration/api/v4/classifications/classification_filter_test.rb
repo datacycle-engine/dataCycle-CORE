@@ -656,7 +656,7 @@ module DataCycleCore
 
             assert_api_count_result(0)
 
-            DataCycleCore::Concept.for_tree('Test').destroy_all
+            DataCycleCore::Concept.for_tree('Test').roots.destroy_all
             get classifications_api_v4_concept_scheme_path(params)
 
             assert_api_count_result(classifications)
@@ -748,6 +748,17 @@ module DataCycleCore
 
             assert_response :success
             assert_api_count_result(2)
+          end
+
+          # The concept endpoints apply neither list; accepting one returned every concept of the scheme.
+          test 'api/v4/concept_schemes/id/concepts rejects filter[union] and filter[intersection]' do
+            broader = { attribute: { 'skos:broader': { in: @tag_aliases.values_at('Tag 3') } } }
+
+            [:union, :intersection].each do |list_key|
+              post classifications_api_v4_concept_scheme_path(id: @tags.id, filter: { list_key => [broader] })
+
+              assert_response :bad_request, list_key
+            end
           end
 
           test 'api/v4/concept_schemes/id/concepts parameter filter[attribute][skos:broader][in] without children' do

@@ -9,7 +9,8 @@ class WatchList {
     this.selectionEnabled = false;
     this.itemAccessor = `li.${this.dataMode}-item`;
 
-    this.resultSet = this.watchList.querySelector(`#search-results .${this.dataMode}`);
+    // the section, not its list: the list can arrive after the page (search_results_loader.js)
+    this.resultSet = this.watchList.querySelector("#search-results");
     this.watchListFooter = this.watchList.querySelector(".watch-list-footer");
     this.selectButton = this.watchList.querySelector(".edit a.select-things");
     this.closeButton = this.watchList.querySelector(".buttons .close-selection");

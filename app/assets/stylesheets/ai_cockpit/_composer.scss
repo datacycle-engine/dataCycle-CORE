@@ -1,8 +1,9 @@
 @use "mixins" as *;
 
-// the 2 px gradient border: a white padding box over a gradient border box; beside a taller "Auf
-// einen Blick" (_glance.scss) the field takes the height the composer gains
+// the 2 px gradient border: a white padding box over a gradient border box, resting on a coral glow
+// that a halo joins while the field has the focus
 .ac-composer {
+  position: relative;
   display: flex;
   flex-direction: column;
   border: 2px solid transparent;
@@ -10,11 +11,11 @@
   background:
     linear-gradient(var(--color-surface), var(--color-surface)) padding-box,
     linear-gradient(90deg, var(--color-accent-from), var(--color-accent-to)) border-box;
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-composer);
+  transition: box-shadow 250ms ease;
 
   &:has(.ac-composer__input:focus-visible) {
-    outline: 2px solid var(--color-ink);
-    outline-offset: 2px;
+    box-shadow: var(--shadow-composer-focus);
   }
 
   @include sm {
@@ -42,24 +43,29 @@
   }
 }
 
+// the field grows with the question, up to 40 % of the viewport
 .ac-composer__input {
   display: block;
-  // auto rather than 1: a basis of 0 would ignore the height the resize grip sets
   flex: auto;
   width: 100%;
+  // on a phone seven lines, as the demo gives it since 17.11.2026: a share of the viewport grew as the
+  // browser folded its address bar away while scrolling, and the field jumped
+  min-height: calc(7lh + 26px);
+  max-height: 40vh;
   margin: 0;
   border: 0;
   border-radius: var(--radius-card);
   background: transparent;
   resize: none;
+  field-sizing: content;
 
   &:focus-visible {
     outline: none;
   }
 
   @include sm {
+    min-height: calc(3lh + 30px);
     border-radius: var(--radius-composer-inner);
-    resize: vertical;
   }
 }
 
@@ -85,167 +91,171 @@
   }
 }
 
+// suggestions, model and start at the right edge
 .ac-composer__actions {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 8px 10px;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 0 10px 10px;
 
   @include sm {
     flex-wrap: wrap;
-    gap: 8px;
     padding: 8px 12px 12px;
   }
 }
 
-.ac-model {
+// the buttons of the composer's menus (_popover.scss)
+.ac-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding-inline: 12px;
+  border-radius: var(--radius-button);
+  background: var(--color-surface-muted);
+  font-size: var(--text-small);
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--color-ink);
+  transition: background-color 150ms;
+
+  &:hover,
+  &[aria-expanded="true"] {
+    background: var(--color-fill-strong);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-accent-text);
+    outline-offset: 2px;
+  }
+
+  @include sm {
+    height: 46px;
+    padding-inline: 16px;
+  }
+}
+
+// on a phone the suggestions are the spark alone
+.ac-tool--suggestions {
+  @include mobile {
+    justify-content: center;
+    width: 44px;
+    padding: 0;
+  }
+}
+
+.ac-tool__key {
+  font-weight: 500;
+  color: var(--color-muted);
+}
+
+// On a phone the model's button shrinks first, its name ending in an ellipsis, with its route beside
+// it and no chevron, as the sheet shows what opens (_sheet.scss). Narrow phones close the bar up so
+// that "Mittelstrecke" stays whole, and below 340 px drop the route and the plane of "Starten".
+.ac-tool--model {
+  @include mobile {
+    justify-content: center;
+    gap: 9px;
+    min-width: 0;
+    max-width: 100%;
+
+    .ac-route {
+      width: 20px;
+    }
+  }
+
+  @media (max-width: 379.98px) {
+    gap: 6px;
+    padding-inline: 10px;
+
+    .ac-route {
+      width: 16px;
+    }
+  }
+
+  @media (max-width: 339.98px) {
+    .ac-route {
+      display: none;
+    }
+  }
+}
+
+.ac-tool__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ac-composer__actions > .ac-menu {
+  min-width: 0;
+}
+
+@media (max-width: 379.98px) {
+  .ac-composer__actions {
+    gap: 6px;
+  }
+}
+
+@media (max-width: 339.98px) {
+  .ac-tool--suggestions {
+    width: 40px;
+  }
+}
+
+// more models than the menu holds (_model_select.html.erb): a pill with a native select, "Modell" beside
+// the full labels from 640 px, the names alone in 130 px on a phone, as the demo's ModelSelect
+.ac-model-select {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 40px;
-  padding-inline: 12px;
+  height: 44px;
+  padding-inline: 10px;
   border-radius: var(--radius-chip);
   background: var(--color-surface-muted);
   font-size: var(--text-small);
   color: var(--color-muted);
 
   &:focus-within {
-    outline: 2px solid var(--color-ink);
+    outline: 2px solid var(--color-accent-text);
     outline-offset: 2px;
   }
-}
 
-.ac-model--compact {
-  height: 44px;
-  padding-inline: 10px;
-}
-
-.ac-model__select {
-  max-width: 130px;
-  border: 0;
-  background: transparent;
-  font-size: var(--text-small);
-  font-weight: 600;
-  color: var(--color-ink);
-  cursor: pointer;
-
-  &:focus {
-    outline: none;
-  }
-
-  @include sm {
-    max-width: none;
-  }
-}
-
-.ac-composer__start {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 44px;
-  margin-left: auto;
-  padding-inline: 16px;
-  border-radius: var(--radius-toast);
-  background: var(--color-ink);
-  font-size: var(--text-body);
-  font-weight: 700;
-  color: var(--color-surface);
-  transition: background-color 150ms;
-
-  svg {
-    color: var(--color-accent-from);
-  }
-
-  &:hover:enabled {
-    background: var(--color-ink-3);
-  }
-
-  &:disabled {
-    opacity: 0.6;
-    cursor: not-allowed;
-  }
-
-  @include sm {
-    gap: 10px;
-    height: 46px;
-    padding-inline: 20px;
-    font-size: var(--text-button-lg);
-  }
-}
-
-.ac-composer__sources {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 12px 12px;
-  border-top: 1px solid var(--color-line-soft);
-
-  @include sm {
-    gap: 8px;
-    padding: 12px 16px 14px;
-  }
-}
-
-.ac-composer__sources-label {
-  margin-right: 4px;
-  font-size: var(--text-meta);
-  font-weight: 600;
-  color: var(--color-muted);
-}
-
-.ac-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding-inline: 10px;
-  border: 1.5px solid var(--color-line);
-  border-radius: var(--radius-chip);
-  font-size: var(--text-meta);
-  font-weight: 600;
-  color: var(--color-muted);
-  transition: background-color 150ms;
-
-  &:hover {
-    background: var(--color-surface-muted);
-  }
-
-  &[aria-pressed="true"] {
-    border-color: var(--color-ink);
-    background: var(--color-surface);
+  select {
+    max-width: 130px;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    font-weight: 600;
     color: var(--color-ink);
-  }
+    cursor: pointer;
 
-  &:not([aria-pressed="true"]) .ac-chip__check {
-    display: none;
+    &:focus {
+      outline: none;
+    }
   }
 
   @include sm {
-    gap: 7px;
-    height: 36px;
+    height: 40px;
     padding-inline: 12px;
-    font-size: var(--text-small);
+
+    select {
+      max-width: none;
+    }
   }
 }
 
-.ac-chip__dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
+.ac-tool__spark {
+  flex: none;
+  color: var(--color-accent-text);
 }
 
-// the colors a data source's :dot_color in features.yml can name, with the ring a light one needs
-$dot-rings: (
-  brand-datacycle: var(--color-brand-datacycle-ring),
-  brand-feratel: transparent,
-  brand-onlim: transparent,
-  brand-n8n: transparent,
-);
+.ac-tool__chevron {
+  flex: none;
+  color: var(--color-muted);
+  transition: rotate 200ms ease;
 
-@each $color, $ring in $dot-rings {
-  .ac-chip__dot--#{$color} {
-    background: var(--color-#{$color});
-    box-shadow: 0 0 0 1px $ring;
+  [aria-expanded="true"] > & {
+    rotate: 180deg;
   }
 }

@@ -52,6 +52,7 @@ class EmbeddedObject {
 			selectExisting: this.selectExisting.bind(this),
 			unlinkItem: this.unlinkEmbedded.bind(this),
 			duplicateItem: this.duplicateEmbedded.bind(this),
+			insertDerived: this.insertDerived.bind(this),
 			scrollToLocationHash: this.scrollToLocationHash.bind(this),
 			clear: this.clear.bind(this),
 		};
@@ -71,7 +72,9 @@ class EmbeddedObject {
 		this.$element
 			.off("dc:import:data", this.eventHandlers.import)
 			.on("dc:import:data", this.eventHandlers.import)
-			.addClass("dc-import-data");
+			.addClass("dc-import-data")
+			.off("dc:embedded:insertDerived", this.eventHandlers.insertDerived)
+			.on("dc:embedded:insertDerived", this.eventHandlers.insertDerived);
 
 		this.element.removeEventListener("clear", this.eventHandlers.clear);
 		this.element.addEventListener("clear", this.eventHandlers.clear);
@@ -105,22 +108,27 @@ class EmbeddedObject {
 	}
 	// "existing" links the ids as they are, "split_view" copies them (see renderEmbeddedObjects).
 	// As before, the batch renders while the list is below max and the server validates the total.
+	// Unlike the listed items, this.ids also holds the ids of a render still in flight, so a second
+	// click during a slow copy renders nothing instead of the same blocks a second time.
 	async addItems(ids, type, locale = null, translate = false) {
-		const items = this.$element.children(".content-object-item");
-		const newItems = difference(
-			ids,
-			items.map((_index, elem) => $(elem).data("id")).get(),
-		);
+		const newIds = difference(ids, this.ids);
 
-		if (!this.write || newItems.length === 0) return;
+		if (!this.write || newIds.length === 0) return;
 
-		if (this.max === 0 || items.length < this.max)
-			return this.renderEmbeddedObjects(type, newItems, locale, translate);
+		if (!this.isFull())
+			return this.renderEmbeddedObjects(type, newIds, locale, translate);
 
 		return this.maxReachedModal(
 			type === "split_view"
 				? await I18n.translate("frontend.split_view.copy_linked_error")
 				: "",
+		);
+	}
+	// whether the list holds as many items as its max validation allows
+	isFull() {
+		return (
+			this.max !== 0 &&
+			this.$element.children(".content-object-item").length >= this.max
 		);
 	}
 	async maxReachedModal(prefix = "") {
@@ -197,25 +205,24 @@ class EmbeddedObject {
 		specificEmbeddedTemplate = "",
 	) {
 		const index = this.index;
-		const newIds = difference(ids, this.ids);
 		if (type === "new") this.index++;
-		else this.index += newIds.length;
+		else this.index += ids.length;
 
 		this.parent.classList.add("loading-embedded");
-		this.ids.push(...newIds);
+		this.ids.push(...ids);
 
 		const promise = this.requestEmbeddedHtml({
 			index: index,
 			attribute_locale: locale,
-			object_ids: newIds,
+			object_ids: ids,
 			duplicated_content: type === "split_view",
 			translate: translate,
 			embedded_template: specificEmbeddedTemplate,
 		});
 
 		promise
-			.then(this.insertNewElements.bind(this, newIds))
-			.catch(this.renderEmbeddedError.bind(this, newIds, translate))
+			.then(this.insertNewElements.bind(this, ids))
+			.catch(this.renderEmbeddedError.bind(this, ids, translate))
 			.finally(() => this.parent.classList.remove("loading-embedded"));
 
 		return promise;
@@ -349,8 +356,7 @@ class EmbeddedObject {
 			this.selectorForRemoveContentObject("> .content-object-item"),
 		);
 
-		if (this.max && contentObjectItems.length >= this.max)
-			this.addButtonWrapper.style.display = "none";
+		if (this.isFull()) this.addButtonWrapper.style.display = "none";
 		else if (this.write) this.addButtonWrapper.style.removeProperty("display");
 
 		if (this.min && contentObjectItems.length <= this.min)

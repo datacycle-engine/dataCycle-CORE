@@ -2,13 +2,23 @@
 <html lang="<%= I18n.locale %>">
   <head>
     <%# no application bundle: the page ships its own entrypoint (ai_cockpit/show.html.erb) %>
+    <%# the aiCockpit's app icon in its dark version, which the logo handout prefers, rather than dataCycle's favicon %>
+    <% content_for :favicons do %>
+      <%= favicon_link_tag dc_image_path('ai_cockpit/aicockpit-app-icon.svg'), rel: 'icon', type: 'image/svg+xml', nonce: true %>
+      <%= favicon_link_tag dc_image_path('ai_cockpit/aicockpit-app-icon-32.png'), rel: 'icon', type: 'image/png', sizes: '32x32', nonce: true %>
+      <%= favicon_link_tag dc_image_path('ai_cockpit/aicockpit-app-icon-180.png'), rel: 'apple-touch-icon', type: 'image/png', sizes: '180x180', nonce: true %>
+    <% end %>
     <%= render 'data_cycle_core/application/head_base' %>
 
-    <%# the mode the footer's switch stored (javascripts/ai_cockpit/theme_switch.js), before the page paints %>
+    <%# before the page paints: the mode the footer's switch stored (javascripts/ai_cockpit/theme_switch.js), the %>
+    <%# workflows as a list where the user chose one (javascripts/ai_cockpit/workflows_view.js), and whether the %>
+    <%# gauge may sweep, which holds its value back until it does (javascripts/ai_cockpit/gauge_sweep.js) %>
     <%= javascript_tag nonce: true do %>
+      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) document.documentElement.classList.add("ac-sweep");
       try {
         const theme = localStorage.getItem("<%= j DataCycleCore::AiCockpitHelper::THEME_STORAGE_KEY %>");
         if (theme === "light" || theme === "dark") document.documentElement.dataset.acTheme = theme;
+        if (localStorage.getItem("<%= j DataCycleCore::AiCockpitHelper::WORKFLOWS_VIEW_STORAGE_KEY %>") === "list") document.documentElement.dataset.acWorkflowsView = "list";
       } catch {}
     <% end %>
   </head>

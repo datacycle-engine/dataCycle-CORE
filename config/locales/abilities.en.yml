@@ -62,6 +62,7 @@ en:
       user_groups: User group overview
       object_browser: Objectbrowser
       user_api: User API
+      user_api_users: Users (User API)
       classification_tree: Classification overview
       publications: Publication calendar
       publication: Publication calendar
@@ -79,6 +80,7 @@ en:
       grafana_dashboards: Grafana dashboards
       openwebui_chat: Chat interface (Open WebUI)
       n8n_workflows: Workflows (n8n)
+      user_api_create_user: Create users (User API)
     actions:
       index: show (list)
       show: show
@@ -167,7 +169,8 @@ en:
       download_user_info_activity: "Download user information and API activity"
       copy_to_clipboard: Copy to clipboard
       api_translate_text: Translate text via API
-      ai_lector: use data.pixies
+      ai_lector: use dataPixies
+      compliance_pixie: use compliancePixie
       show_description: Show description
       update_description: Edit description
       authenticate_with: authenticate

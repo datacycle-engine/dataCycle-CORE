@@ -409,12 +409,14 @@ module DataCycleCore
 
       # Keyed on every feature's configuration, not only this one's: a filter that depends_on a
       # feature is offered only while that feature is on (#default, #boolean, #advanced_attributes),
-      # and switching one takes a restart, which Rails.cache outlives.
+      # and switching one takes a restart, which Rails.cache outlives. The concept_ids list follows the
+      # cache version of all concept schemes, their count and latest updated_at in microseconds: imports
+      # no longer touch every scheme, so a destroyed one has to move the key by the count (Redmine #53007).
       #
       # @return [String]
       def cache_key_base
         cache_key = "#{feature_path}_#{Digest::SHA2.hexdigest([configuration, DataCycleCore.features].to_json)}"
-        cache_key += "_#{DataCycleCore::ConceptScheme.maximum(:updated_at)&.iso8601}" if configuration['concept_ids']
+        cache_key += "_#{DataCycleCore::ConceptScheme.all.cache_version}" if configuration['concept_ids']
         cache_key += "_#{DataCycleCore::ContentContent::Link.any?}" if configuration['graph_filter']
         cache_key
       end

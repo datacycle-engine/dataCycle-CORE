@@ -1,17 +1,38 @@
-<%# the tile after the workflows the user switches, which adds one in n8n: blank, or from a template %>
-<%# where the start page links templates %>
+<%# "Neuer Workflow", which adds one in n8n: blank, or from a template where the start page links %>
+<%# templates, which a menu then offers. placement: :header, a link beside the tile's heading, or %>
+<%# :tile, the last tile of the own workflows, whose menu opens where it was clicked %>
+<%# (javascripts/ai_cockpit/menu_button.js). %>
 <% templates = ai_cockpit_link(:templates) %>
+<% classes = ['ac-workflow-new', "ac-workflow-new--#{placement}"] %>
+<% label = capture do %>
+  <% if placement == :tile %>
+    <span class="ac-workflow-new__icon"><%= ai_cockpit_icon(:plus_thin, size: 18, stroke_width: 2.4) %></span>
+    <span class="ac-workflow-new__text">
+      <b><%= t('data_cycle_core.ai_cockpit.workflows.new') %></b>
+      <% if templates %>
+        <small><%= t('data_cycle_core.ai_cockpit.workflows.new_hint') %></small>
+      <% end %>
+    </span>
+  <% else %>
+    <%= ai_cockpit_icon(:plus, size: 15, stroke_width: 2.4) %><%= t('data_cycle_core.ai_cockpit.workflows.new') %>
+  <% end %>
+<% end %>
 
 <% if templates %>
-  <div class="ac-workflow-new">
-    <%= ai_cockpit_icon(:plus, size: 18, stroke_width: 2.4) %>
-    <span><%= t('data_cycle_core.ai_cockpit.workflows.new') %>:</span>
-    <a href="<%= ai_cockpit_new_workflow_path %>" class="ac-link"><%= t('data_cycle_core.ai_cockpit.workflows.new_blank') %></a>
-    <a href="<%= templates %>" class="ac-link"><%= t('data_cycle_core.ai_cockpit.workflows.new_from_template') %></a>
+  <% menu_id = "ac-new-workflow-#{placement}" %>
+  <div class="ac-menu ac-workflow-new-menu--<%= placement %>" data-ai-cockpit-menu>
+    <%= tag.button label, type: 'button', class: classes, aria: { haspopup: 'menu', expanded: false, controls: menu_id } %>
+    <%= tag.div id: menu_id, class: 'ac-popover ac-popover--compact', role: 'menu', aria: { label: t('data_cycle_core.ai_cockpit.workflows.new') }, data: { at_pointer: (true if placement == :tile) }, hidden: true do %>
+      <%# the heading of the sheet a phone opens it as (_sheet.scss) %>
+      <p class="ac-popover__heading ac-mobile-only" aria-hidden="true"><b><%= t('data_cycle_core.ai_cockpit.workflows.new') %></b></p>
+      <a href="<%= ai_cockpit_new_workflow_path %>" class="ac-popover__item ac-popover__item--compact" role="menuitem" tabindex="-1">
+        <%= ai_cockpit_icon(:file_plus, size: 16, class: 'ac-popover__item-icon') %><%= t('data_cycle_core.ai_cockpit.workflows.new_blank') %>
+      </a>
+      <a href="<%= templates %>" class="ac-popover__item ac-popover__item--compact" role="menuitem" tabindex="-1">
+        <%= ai_cockpit_icon(:layout_template, size: 16, class: 'ac-popover__item-icon') %><%= t('data_cycle_core.ai_cockpit.workflows.new_from_template') %>
+      </a>
+    <% end %>
   </div>
 <% else %>
-  <a href="<%= ai_cockpit_new_workflow_path %>" class="ac-workflow-new ac-workflow-new--link">
-    <%= ai_cockpit_icon(:plus, size: 18, stroke_width: 2.4) %>
-    <%= t('data_cycle_core.ai_cockpit.workflows.new') %>
-  </a>
+  <%= link_to label, ai_cockpit_new_workflow_path, class: classes %>
 <% end %>

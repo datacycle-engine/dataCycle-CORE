@@ -1,0 +1,6 @@
+<%= tag.div(class: ['detail-type', key.attribute_name_from_key, DataCycleCore::HistoryHelper::INDICATOR_CLASSES['!']], data: { key: }) do %>
+  <span class="detail-label">
+    <span class="attribute-label-text"><%= translated_attribute_label(key, definition, content) %></span>
+  </span>
+  <span class="not-comparable-hint"><%= t('history.not_comparable', locale: active_ui_locale) %></span>
+<% end %>

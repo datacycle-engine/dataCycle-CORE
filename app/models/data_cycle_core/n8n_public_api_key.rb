@@ -9,6 +9,8 @@ module DataCycleCore
   # The key shows in the login's API settings in n8n under LABEL. Deleted there, dataCycle creates a
   # new one with the next request, and so it does for a key of other SCOPES than the current ones.
   class N8nPublicApiKey < ApplicationRecord
+    include Common::SecretKeyBaseEncryption
+
     LABEL = 'dataCycle aiCockpit'
 
     # what the start page reads, switches and runs (DataCycleCore::AiCockpitWorkflows), and what sets up
@@ -17,6 +19,9 @@ module DataCycleCore
       'workflow:list', 'workflow:read', 'workflow:create', 'workflow:update', 'workflow:activate', 'workflow:deactivate',
       'execution:list', 'execution:read', 'credential:create', 'credential:update'
     ].freeze
+
+    # Once secret_key_base changes, the row has to be deleted for dataCycle to create a new key.
+    encrypts_with_secret_key_base :api_key
 
     class << self
       # Runs the block as the n8n login, once more with a new key when n8n refuses the stored one. The
@@ -55,30 +60,12 @@ module DataCycleCore
       end
     end
 
-    # @return [String]
-    def api_key
-      encryptor.decrypt_and_verify(api_key_ciphertext)
-    end
-
-    # @param value [String] stored encrypted only
-    def api_key=(value)
-      self.api_key_ciphertext = encryptor.encrypt_and_sign(value)
-    end
-
     # Runs the block with this key as it is; .use renews a refused one.
     #
     # @yieldparam api [DataCycleCore::N8nPublicApi]
     # @yieldparam project_id [String]
     def run
       yield DataCycleCore::N8nPublicApi.new(api_key), project_id
-    end
-
-    private
-
-    # Derived from secret_key_base like the keys of DataCycleCore::N8nAccount: once that changes, a
-    # stored key no longer decrypts, and its row has to be deleted for dataCycle to create a new one.
-    def encryptor
-      ActiveSupport::MessageEncryptor.new(Rails.application.key_generator.generate_key('DataCycleCore::N8nPublicApiKey#api_key', ActiveSupport::MessageEncryptor.key_len))
     end
   end
 end

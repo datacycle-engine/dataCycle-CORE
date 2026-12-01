@@ -146,7 +146,7 @@ module DataCycleCore
         # filter[attribute] entries for the schedule and timestamp attributes in
         # ApiService::API_RELATIVE_DATE_ATTRIBUTES, which take relative bounds. Every other attribute
         # stays on ATTRIBUTE_FILTER, the advanced attributes of type date and dct:deleted included - see
-        # ApiService#validate_api_wrapped_filters for the routing.
+        # ApiService::FilterValidation#validate_api_wrapped_filters for the routing.
         DATE_ATTRIBUTE_FILTER = Dry::Schema.Params do
           optional(:in).hash(DATE_BOUNDS)
           optional(:notIn).hash(DATE_BOUNDS)
@@ -257,7 +257,7 @@ module DataCycleCore
         # apply to concepts — the content filters (classifications, geo, creator, …) are intentionally
         # excluded so the contract rejects them per action. +dct:modified+/+dct:created+ are validated
         # via the +attribute+ wrapper against +DATE_ATTRIBUTE_FILTER+ (see
-        # +ApiService#validate_api_wrapped_filters+).
+        # +ApiService::FilterValidation#validate_api_wrapped_filters+).
         CONCEPT_FILTER = Dry::Schema.Params do
           optional(:search).value { str? | hash(FULLTEXT_SEARCH_FILTER) }
           optional(:q).value { str? | hash(FULLTEXT_SEARCH_FILTER) }

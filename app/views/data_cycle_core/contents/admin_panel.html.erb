@@ -3,6 +3,8 @@
 <%# only renders the prepared payload — no record loading or data logic lives here. %>
 <%= turbo_frame_tag @admin_panel_frame do %>
   <% if @admin_panel_data_json.present? %>
-    <code class="formatted-json" data-json="<%= @admin_panel_data_json %>"></code>
+    <%# json-formatter renders the payload's urls as links: data-turbo="false" keeps Turbo from %>
+    <%# prefetching them into this frame, see admin_panel_test.rb (#52392). %>
+    <code class="formatted-json" data-turbo="false" data-json="<%= @admin_panel_data_json %>"></code>
   <% end %>
 <% end %>

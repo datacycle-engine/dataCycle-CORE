@@ -20,8 +20,8 @@ namespace :dc do
     # `revalidate` also re-geocodes what this feature geocoded before, so the current rules reach
     # existing coordinates too (#45442): coordinates the provider no longer confirms (postal code
     # check) or which came from an address without house number are removed. A pin an editor moved
-    # before the ownership rule still counts as auto-geocoded, so scope a re-validation to imported
-    # contents unless that is intended (see Feature::AutoGeocode.backfill).
+    # before the ownership rule applied still counts as auto-geocoded, so scope a re-validation to
+    # imported contents unless that is intended (see Feature::AutoGeocode.backfill).
     #
     #   dc:geocode:auto_geocode[endpoint_id_or_slug,dry_run,revalidate]
     desc 'enqueue auto-geocoding for contents without coordinates (revalidate: also for the auto-geocoded ones)'

@@ -2,26 +2,27 @@
 
 module DataCycleCore
   module Mcp
-    # The get_content payload: the content as Api::V4::ContentsController#show renders it for the
-    # same user under the same endpoint, with every geometry but a point summarized.
+    # The get_content payload: the content as Api::V4::ContentsController#show renders it under the
+    # same endpoint, with every geometry but a point summarized.
     #
-    # The APIv4 rather than Thing#to_h, so a tool shows what the REST API shows: no attribute the API
-    # leaves out (internal keys, disabled attributes), only the endpoint's concept trees, and the
-    # linked contents through the user's api_linked filter.
+    # The APIv4 rather than Thing#to_h, so a tool presents a content as the REST API does: no
+    # attribute the API leaves out (internal keys, disabled attributes), only the endpoint's concept
+    # trees. Which contents it shows follows the backend instead (Mcp::BackendScope), so the linked
+    # contents skip the REST API's linked filter (the endpoint's and the user's api_linked ones):
+    # the backend shows a content's linked contents without one.
     #
     # Summarized, because a tool result lands in a model's context in one piece: the WKT of a
     # ten-stage tour's line runs to 724 kB, a model reads coordinates at about one token per
     # character, and three such tours exceeded Gemini's context of 1,048,576 tokens.
-    # elevation_profile serves the line thinned (Mcp::SeriesPayload), download serves it in full.
+    # elevation_profile serves the line thinned (Mcp::SeriesPayload), the content's backend page in
+    # full.
     class ContentPayload
       # @param content [DataCycleCore::Thing] a content from the mount's result space
-      # @param user [DataCycleCore::User] the caller, whose api_linked user filters apply
-      # @param stored_filter [DataCycleCore::StoredFilter, nil] the endpoint of the mount, nil on the
+      # @param collection [DataCycleCore::Collection, nil] the endpoint of the mount, nil on the
       #   global mount
-      def initialize(content, user:, stored_filter: nil)
+      def initialize(content, collection: nil)
         @content = content
-        @user = user
-        @stored_filter = stored_filter
+        @collection = collection
       end
 
       # @return [Hash] the content's APIv4 node, without the document's @context
@@ -55,9 +56,8 @@ module DataCycleCore
         DataCycleCore::ApiRenderer::ThingRendererV4.new(
           content: @content,
           language: [(@content.first_available_locale || I18n.locale).to_s],
-          linked_stored_filter: DataCycleCore::StoredFilter.linked_filter_for_api(user: @user, collection: @stored_filter, content_id: @content.id),
           # The endpoint's trees, as FilterConcern#build_search_query hands them to the REST render.
-          classification_trees_parameters: Array.wrap(@stored_filter&.concept_scheme_ids)
+          classification_trees_parameters: Array.wrap(@collection&.concept_scheme_ids)
         ).render(:json)
       end
 

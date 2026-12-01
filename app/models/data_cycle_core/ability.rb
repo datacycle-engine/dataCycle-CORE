@@ -95,6 +95,7 @@ module DataCycleCore
 
     def can_edit_attribute?(options)
       return false if options.virtual_attribute?
+      return false if options.content_type_classification?
 
       if options.scope.to_s == 'edit'
         return false if options.computed_attribute? && !options.aggregated_attribute?

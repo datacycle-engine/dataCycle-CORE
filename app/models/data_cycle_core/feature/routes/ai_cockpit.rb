@@ -3,9 +3,10 @@
 module DataCycleCore
   module Feature
     module Routes
-      # The routes of DataCycleCore::N8nSessionsController and DataCycleCore::AiCockpitController.
-      # DataCycleCore::N8nMcpController takes Open WebUI's token alone, so config/routes.rb draws its
-      # route outside `authenticate`.
+      # The routes of DataCycleCore::N8nSessionsController and of the start page itself
+      # (DataCycleCore::AiCockpitController#show). Its tiles also take an OAuth token
+      # (AiCockpitAccessTokenStrategy), and DataCycleCore::N8nMcpController takes Open WebUI's token
+      # alone, so config/routes.rb draws both outside `authenticate`.
       module AiCockpit
         # @param router [ActionDispatch::Routing::Mapper] the engine's routes while they are drawn
         def self.extend(router)
@@ -17,11 +18,6 @@ module DataCycleCore
             get '/n8n_session/new', to: 'n8n_sessions#new', as: :new_n8n_session
 
             get '/ai_cockpit', to: 'ai_cockpit#show', as: :ai_cockpit
-            get '/ai_cockpit/chats', to: 'ai_cockpit#chats', as: :ai_cockpit_chats
-            get '/ai_cockpit/workflows', to: 'ai_cockpit#workflows', as: :ai_cockpit_workflows
-            patch '/ai_cockpit/workflows/:id/active', to: 'ai_cockpit#switch_workflow', as: :ai_cockpit_workflow_active
-            post '/ai_cockpit/workflows/:id/run', to: 'ai_cockpit#run_workflow', as: :ai_cockpit_workflow_run
-            get '/ai_cockpit/workflows/:id/executions/:execution_id', to: 'ai_cockpit#workflow_execution', as: :ai_cockpit_workflow_execution
           end
         end
       end

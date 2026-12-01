@@ -6,8 +6,8 @@ module DataCycleCore
       # The v4 content filter as OpenAPI 3.1 schemas.
       #
       # Source of truth: docs/api/contents/specification.md.erb (mirrored by
-      # ApiService::FilterApplication#apply_filters). The filter is recursive — `graph`, `linked`
-      # and `union` nest the full filter again — so `Filter` is a named,
+      # ApiService::FilterApplication#apply_filters). The filter is recursive — `graph`, `linked`,
+      # `union` and `intersection` nest the full filter again — so `Filter` is a named,
       # self-referencing component. GET requests pass it as bracket parameters
       # (deepObject), POST requests as the JSON body (`ContentQuery`).
       #
@@ -89,6 +89,11 @@ module DataCycleCore
               'union' => {
                 'type' => 'array',
                 'description' => t('filter.union'),
+                'items' => { '$ref' => FILTER_REF }
+              },
+              'intersection' => {
+                'type' => 'array',
+                'description' => t('filter.intersection'),
                 'items' => { '$ref' => FILTER_REF }
               },
               'linked' => nested_filter_map(t('filter.linked')).merge('deprecated' => true)

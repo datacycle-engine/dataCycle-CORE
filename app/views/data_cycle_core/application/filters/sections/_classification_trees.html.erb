@@ -6,7 +6,6 @@
                     tree_label: tree_label,
                     display_label: t("filter.#{tree_label.presence&.underscore_blanks}", default: tree_label, locale: active_ui_locale),
                     identifier: tree_data[:identifier],
-                    excluded_types: tree_label == 'Inhaltstypen' ? config[:excluded_types] : [],
                     value: tree_data[:value],
                     concepts: tree_data[:concepts] unless tree_data&.dig(:concepts).nil? %>
       <% end %>

@@ -69,6 +69,27 @@ module DataCycleCore
         assert_equal 'webhooks_failed.datacycle', instrumented
       end
 
+      test 'Base.execute_all reports a hook whose stored filter names no filter method and runs the next one' do
+        stale = Object.new
+        executed = []
+        instrumented = []
+
+        DataCycleCore::Webhook::Base.stub(:webhooks_for, ->(*) { [stale, Object.new] }) do
+          DataCycleCore::Webhook::Base.stub(:execute, lambda { |utility_object, _data|
+            raise DataCycleCore::Error::Filter::UnknownFilterMethodError, 'with_external_source_names' if utility_object.equal?(stale)
+
+            executed << utility_object
+          }) do
+            ActiveSupport::Notifications.stub(:instrument, ->(name, _payload = {}) { instrumented << name }) do
+              DataCycleCore::Webhook::Base.execute_all(Object.new, 'update')
+            end
+          end
+        end
+
+        assert_equal ['webhooks_failed.datacycle'], instrumented
+        assert_equal 1, executed.size
+      end
+
       test 'Base.webhooks_for maps matching external systems through utility_object_for' do
         external_system_name = DataCycleCore::ExternalSystem.first.name
 

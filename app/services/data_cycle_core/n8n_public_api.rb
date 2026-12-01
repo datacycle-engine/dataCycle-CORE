@@ -63,6 +63,15 @@ module DataCycleCore
       request(:get, "executions/#{ERB::Util.url_encode(id)}", {})
     end
 
+    # What the execution's workflow set with $execution.customData.set(key, value), e.g. a resultUrl
+    # (AiCockpitWorkflows::Card.result_from). n8n hands it out only along with the execution's data
+    # (includeData), so the answer carries the run's data as well.
+    #
+    # @return [Hash{String => String}] empty where the workflow set nothing
+    def execution_custom_data(id)
+      request(:get, "executions/#{ERB::Util.url_encode(id)}", includeData: true)['customData'] || {}
+    end
+
     # Creates a workflow in the login's personal project.
     #
     # @param attributes [Hash] name, description, nodes, connections and settings

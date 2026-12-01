@@ -17,7 +17,12 @@
         <% if user_signed_in? %>
           <li>
             <button type="button" class="button show-sidebar" data-toggle="settings-off-canvas" data-dc-tooltip="<%= current_user.email %>">
-              <span class="user-initials" aria-hidden="true"><%= current_user.initials %></span>
+              <span class="user-initials" aria-hidden="true">
+                <%= current_user.initials %>
+                <% if unread_release_notes? %>
+                  <span class="release-notes-unread-dot"></span>
+                <% end %>
+              </span>
               <span><%= current_user.full_name_or_email %></span>
               <i class="fa fa-bars icon-right" aria-hidden="true"></i>
             </button>

@@ -30,39 +30,16 @@
 }
 
 .ac-header__brand {
-  display: flex;
+  display: inline-flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
-
-  .ac-by {
-    gap: 4px;
-    font-size: 10px;
-    font-weight: 600;
-    color: var(--color-muted);
-
-    svg {
-      height: 9px;
-    }
-  }
-
-  @include md {
-    gap: 5px;
-
-    .ac-by {
-      gap: 5px;
-      font-size: 11px;
-
-      svg {
-        height: 10.5px;
-      }
-    }
-  }
+  color: var(--color-muted);
 }
 
 .ac-header__logo {
   width: auto;
-  height: 28px;
+  height: 30px;
+  overflow: visible;
   fill: var(--color-logo);
   stroke: url(#ac-logo-gradient);
 
@@ -71,14 +48,71 @@
   }
 }
 
-// "by pixelpoint & dataCycle" in the header and in the footer, sized by each
+// "by pixelpoint & dataCycle" as wide as the name above it, which is two thirds of the logo; a width
+// of 0 keeps the line from widening the brand it sits in, header's or footer's
 .ac-by {
-  display: flex;
-  align-items: center;
-  line-height: 1;
+  display: block;
+  width: 0;
+  min-width: 66.631%;
+  height: auto;
+  margin: -0.512% 0 0 0.731%;
+  fill: currentColor;
+}
 
-  svg {
-    width: auto;
+// The logo builds itself up as the page loads, as its handout shows: the spark turns up, the arrow
+// pushes out of it to the front, the name builds from the right (_logo_paths.html.erb numbers its
+// letters so), and the line below fades in last, some 1.9 s in all.
+@media (prefers-reduced-motion: no-preference) {
+  .ac-header__logo {
+    .ac-logo__spark,
+    .ac-logo__arrow {
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+
+    .ac-logo__spark {
+      animation: ac-logo-spark 600ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+    }
+
+    .ac-logo__arrow {
+      transform-origin: left center;
+      animation: ac-logo-arrow 500ms var(--ease-arrive) 350ms both;
+    }
+
+    .ac-logo__letter {
+      animation: ac-logo-letter 380ms var(--ease-arrive) both;
+    }
+
+    @for $letter from 0 through 8 {
+      .ac-logo__letter--#{$letter} {
+        animation-delay: 650ms + $letter * 70ms;
+      }
+    }
+  }
+
+  .ac-header__brand .ac-by {
+    animation: ac-appear 450ms ease 1350ms backwards;
+  }
+}
+
+@keyframes ac-logo-spark {
+  from {
+    opacity: 0;
+    transform: rotate(-120deg) scale(0.4);
+  }
+}
+
+@keyframes ac-logo-arrow {
+  from {
+    opacity: 0;
+    transform: translateX(-60%) scale(0.6);
+  }
+}
+
+@keyframes ac-logo-letter {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
   }
 }
 

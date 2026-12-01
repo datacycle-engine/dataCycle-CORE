@@ -460,10 +460,10 @@ module DataCycleCore
       assert_equal(total - 1, DataCycleCore::Filter::Search.new(locale: :de).with_external_source('false').count)
     end
 
-    test 'boolean returns self for an unknown filter method' do
+    test 'boolean refuses a method that is no filter' do
       search = DataCycleCore::Filter::Search.new(locale: :de)
 
-      assert_same(search, search.boolean('true', 'not_a_real_filter_method'))
+      assert_raises(DataCycleCore::Error::Filter::UnknownFilterMethodError) { search.boolean('true', 'not_a_real_filter_method') }
     end
 
     test 'related_through_attribute switches between exists and not-exists relation filters' do

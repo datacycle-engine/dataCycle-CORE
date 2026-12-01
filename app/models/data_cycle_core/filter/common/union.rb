@@ -95,6 +95,18 @@ module DataCycleCore
           exclude_thing_ids(filter_query_sql)
         end
 
+        def union_filter(filters = [])
+          filters = filters.map { |f| f.select(:id).except(*UNION_FILTER_EXCEPTS).to_sql }.compact_blank
+
+          return self if filters.blank?
+
+          reflect(
+            @query.where(thing[:id].in(Arel.sql(filters.join(' UNION '))))
+          )
+        end
+
+        private
+
         def watch_list_ids_query(ids)
           return if ids.blank?
 
@@ -116,7 +128,7 @@ module DataCycleCore
           return DataCycleCore::Thing.none.select(:id).to_sql if filters.blank?
 
           filters.uniq.map { |f|
-            f.cached(cached_result).things_nested
+            f.cached(cached_result).things_nested(locale: @locale)
               .except(*UNION_FILTER_EXCEPTS)
               .select(:id)
               .to_sql
@@ -140,24 +152,12 @@ module DataCycleCore
           queries.join(' UNION ')
         end
 
-        def union_filter(filters = [])
-          filters = filters.map { |f| f.select(:id).except(*UNION_FILTER_EXCEPTS).to_sql }.compact_blank
-
-          return self if filters.blank?
-
-          reflect(
-            @query.where(thing[:id].in(Arel.sql(filters.join(' UNION '))))
-          )
-        end
-
-        private
-
         # NOT EXISTS, not NOT IN: a NOT IN sublink plans as a hashed SubPlan pinned to the things
         # scan, so the planner cannot evaluate it after the selective filters and seq-scans the
         # whole table. NOT EXISTS becomes an anti-join it is free to reorder. The (id) alias
         # normalises the subquery's column, which is `thing_id` for watch lists and `id` for filters.
-        # Must stay private: it embeds raw SQL, and StoredFilter dispatches filter parameters via
-        # `query.respond_to?(t)` + `send`, which would otherwise reach it with attacker-set `v`.
+        # Must stay private: it embeds raw SQL, and a public method of a filter module is a filter a
+        # request may name with an attacker-set `v` (Filter::Search.filter_method?).
         def exclude_thing_ids(sql)
           excluded = Arel::Table.new(:excluded_ids)
           derived = Arel::Nodes::TableAlias.new(Arel::Nodes::Grouping.new(Arel.sql(sql)), Arel.sql('excluded_ids(id)'))

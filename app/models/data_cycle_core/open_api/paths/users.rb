@@ -190,7 +190,9 @@ module DataCycleCore
 
         # A user object as returned by the API. Concrete attributes depend on the
         # UserApi feature configuration, so extra properties are allowed; `token`
-        # and `exp` are present on the create/update/change_password responses.
+        # and `exp` are present on the update/change_password responses, and on the
+        # create response for a caller with :create_user on their own account
+        # (Api::V4::UsersController#create).
         def user_object
           {
             'type' => 'object',

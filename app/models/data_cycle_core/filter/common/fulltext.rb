@@ -66,7 +66,7 @@ module DataCycleCore
           end
         end
 
-        delegate :fulltext_fields_to_weights, to: :class
+        delegate :fulltext_fields_to_weights, to: :class, private: true
 
         # used to alias the fulltext search method based on feature flag without class reloading
         def self.alias_fulltext_search_method!

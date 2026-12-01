@@ -227,6 +227,78 @@ module DataCycleCore
       assert_empty enqueued, 'an address without house number yields no position'
     end
 
+    test 'an import from an excluded external source removes the coordinates auto-geocoded before it was listed' do
+      create_geocoded_concept
+      content = auto_geocoded_content('Import Excluded Source', external_key: 'import-excluded-source', external_source_id: DataCycleCore::ExternalSystem.find_by(identifier: 'remote-system').id)
+
+      enqueued = with_excluded_external_sources(['remote-system']) do
+        capture_perform_later { import_save(content, 'address' => ADDRESS, 'location' => nil) }
+      end
+
+      content.reload
+
+      assert_nil content.location, 'the source decides on the coordinates of its contents'
+      assert_not content.auto_geocoded?
+      assert_empty enqueued, 'the source geocodes its contents itself'
+    end
+
+    # --- with the feature off, nothing geocodes, but the ownership still follows the coordinates ---
+
+    test 'with the feature off, an import that delivers no coordinates removes the auto-geocoded ones with their ownership' do
+      create_geocoded_concept
+      content = auto_geocoded_content('Import Without Feature')
+
+      with_auto_geocode_disabled do
+        import_save(content, 'address' => ADDRESS, 'location' => nil)
+      end
+
+      content.reload
+
+      assert_nil content.location, 'only the enabled feature keeps what a re-import delivers without'
+      assert_not content.auto_geocoded?
+    end
+
+    test 'with the feature off, an editor who moves auto-geocoded coordinates takes them over' do
+      create_geocoded_concept
+      content = auto_geocoded_content('Editor Moves Without Feature')
+
+      with_auto_geocode_disabled { editor_save(content, 'location' => other_point) }
+
+      assert_not content.reload.auto_geocoded?
+    end
+
+    test 'with the feature off, a write that leaves the auto-geocoded coordinates alone keeps the ownership' do
+      create_geocoded_concept
+      content = auto_geocoded_content('Renamed Without Feature')
+
+      with_auto_geocode_disabled { editor_save(content, 'name' => 'Renamed Without Feature Again') }
+
+      assert_predicate content.reload, :auto_geocoded?
+    end
+
+    test 'a location the save computes itself ends the ownership as well, e.g. one an aggregate takes from its members' do
+      create_geocoded_concept
+      content = auto_geocoded_content('Computed Location')
+      computed = other_point
+      content.define_singleton_method(:check_update_computed) do |options|
+        super(options)
+        options.data_hash['location'] = computed
+      end
+
+      editor_save(content, 'name' => 'Computed Location Renamed')
+
+      assert_not content.reload.auto_geocoded?
+    end
+
+    test 'any write ends the ownership of a content without coordinates, with the feature off too' do
+      create_geocoded_concept
+      content = own_content(create_content(GEOCODE_TEMPLATE, { name: 'Owned Without Coordinates Renamed', address: ADDRESS }))
+
+      with_auto_geocode_disabled { editor_save(content, 'name' => 'Owned Without Coordinates Renamed Again') }
+
+      assert_not content.reload.auto_geocoded?
+    end
+
     private
 
     # writes data_hash the way the editor does: as a user, not as an external system

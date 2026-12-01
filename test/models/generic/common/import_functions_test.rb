@@ -508,8 +508,9 @@ module DataCycleCore
     # that a raise, and `assert_projected_batch_is_readonly` is called once per step to hold them to it.
 
     # Both projection tests differ only in the step, the collection suffix, the import name, the seeded
-    # keys and (for delete_data) the `deleted_at` the delete filter needs, so they share a body.
-    def assert_hands_processor_projected_documents(step, name:, keys:, seed_extra: {})
+    # keys and (for delete_data) the `deleted_at` the delete filter needs and the projection keeps, so
+    # they share a body.
+    def assert_hands_processor_projected_documents(step, name:, keys:, seed_extra: {}, projected: ['id'])
       object = utility_object("ift_#{name}_projection")
       keys.each_with_index { |key, i| seed_item(object, key, { 'de' => { 'id' => key, 'name' => "n#{i}" }.merge(seed_extra) }) }
       processed = []
@@ -537,7 +538,7 @@ module DataCycleCore
       projected_attribute_keys = raw_data.map { |item| item.attributes.keys }
 
       assert_equal keys, projected_external_keys.sort
-      assert_equal [['id']] * keys.size, projected_dump_keys
+      assert_equal [projected] * keys.size, projected_dump_keys
       assert_equal [['_id', 'dump']] * keys.size, projected_attribute_keys
     end
 
@@ -617,10 +618,31 @@ module DataCycleCore
       assert_hands_processor_projected_documents(:import_bulk, name: 'bulk', keys: ['bulk-1', 'bulk-2'])
     end
 
-    test 'delete_data hands the processor documents projected to the external key path' do
+    test 'delete_data hands the processor documents projected to the external key path and the delete marker' do
       assert_hands_processor_projected_documents(
-        :delete_data, name: 'delete', keys: ['del-1', 'del-2'], seed_extra: { 'deleted_at' => Time.zone.now }
+        :delete_data, name: 'delete', keys: ['del-1', 'del-2'], seed_extra: { 'deleted_at' => Time.zone.now }, projected: ['id', 'deleted_at']
       )
+    end
+
+    # DeleteContentsSafe tells by these markers whether the source still delivers a key in another locale
+    test 'delete_data projects the raw items to the external key and the delete markers of every locale' do
+      object = utility_object('ift_delete_markers', locales: [:en], mode: :full)
+      seed_item(object, 'dm-translated', { 'de' => { 'id' => 'dm-translated', 'name' => 'eins' }, 'en' => { 'id' => 'dm-translated', 'name' => 'one', 'deleted_at' => Time.zone.now } })
+      seed_item(object, 'dm-document', { 'deleted_at' => Time.zone.now, 'en' => { 'id' => 'dm-document', 'name' => 'two' } })
+      processed = []
+
+      SUBJECT.delete_data(
+        utility_object: object,
+        iterator: filter_object_iterator,
+        data_processor: collecting_processor(processed),
+        options: { import: { name: 'ift_delete_markers', external_key_path: 'id' } }
+      )
+
+      dumps = processed.sole[:raw_data].to_h { |data| [data.dump.dig('en', 'id'), data.dump] }
+
+      assert_equal({}, dumps['dm-translated']['de'])
+      assert_equal(['deleted_at', 'id'], dumps['dm-translated']['en'].keys.sort)
+      assert_equal(['deleted_at', 'en'], dumps['dm-document'].keys.sort)
     end
 
     test 'import_bulk logs a failed phase and re-raises when the processor reads a field the projection dropped' do

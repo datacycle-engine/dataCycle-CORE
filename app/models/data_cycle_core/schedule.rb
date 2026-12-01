@@ -626,9 +626,8 @@ module DataCycleCore
               end
             end
           when 'IceCube::YearlyRule'
-            from_yday = start_time&.to_date&.yday
-
-            s['rrules'][0]['validations']['day_of_year'] = [from_yday]
+            s['rrules'][0]['validations']['month_of_year'] = [start_time.month]
+            s['rrules'][0]['validations']['day_of_month'] = [start_time.day]
             s.dig('rrules', 0, 'validations')&.delete('day')
           else
             s.dig('rrules', 0, 'validations')&.delete('day_of_week')
@@ -834,6 +833,16 @@ module DataCycleCore
         rrule
       end
 
+      # Normalizes the validations of +rrule+ for its rule type and fills in those the start time
+      # implies.
+      #
+      # A yearly rule falls on the month and day of its start rather than on its day of the year,
+      # which slips by one in a leap year: BYYEARDAY=358 is 24.12. in 2027 but 23.12. in 2028.
+      # Every day of the year is dropped, even one that differs from the start's.
+      #
+      # @param rrule [Hash] an IceCube rule hash, changed in place
+      # @param data [Hash] the schedule hash, read for its +start_time+
+      # @return [Hash] +rrule+
       def add_missing_rrule_validations!(rrule, data)
         rrule[:validations] = {} unless rrule.key?(:validations)
         start_time = data.dig(:start_time, :time)
@@ -868,14 +877,15 @@ module DataCycleCore
           else
             rrule[:validations][:day_of_month]&.map!(&:to_i)&.sort!
           end
-        else
+        elsif rrule[:rule_type] != 'IceCube::YearlyRule'
           rrule[:validations]&.delete(:day_of_month)
         end
 
+        rrule[:validations]&.delete(:day_of_year)
+
         if rrule[:rule_type] == 'IceCube::YearlyRule'
-          rrule[:validations][:day_of_year] = rrule[:validations][:day_of_year].presence&.map(&:to_i)&.sort || [start_time.yday]
-        else
-          rrule[:validations]&.delete(:day_of_year)
+          rrule[:validations][:month_of_year] = rrule[:validations][:month_of_year].presence&.map(&:to_i)&.sort || [start_time.month]
+          rrule[:validations][:day_of_month] = rrule[:validations][:day_of_month].presence&.map(&:to_i)&.sort || [start_time.day]
         end
 
         rrule[:validations].delete(:minute_of_hour) if rrule[:validations][:minute_of_hour].presence&.all?(&:zero?)

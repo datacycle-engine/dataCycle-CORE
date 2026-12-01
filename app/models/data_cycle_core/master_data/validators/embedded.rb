@@ -79,7 +79,10 @@ module DataCycleCore
               if template_name.is_a?(Array)
                 specific_template_name = item.dig(:datahash, :template_name).presence || item[:template_name].presence
 
-                raise DataCycleCore::Error::TemplateNotAllowedError.new(specific_template_name, template_name) unless template_name.include?(specific_template_name)
+                unless template_name.include?(specific_template_name)
+                  add_template_not_allowed_error(specific_template_name, template)
+                  next
+                end
 
                 template_name = specific_template_name
               end
@@ -102,6 +105,29 @@ module DataCycleCore
               name: 'things'
             }
           }
+        end
+
+        # Reports an item whose template the multi-template slot does not accept, once per
+        # template. Content saved before a project dropped its template from the slot's list
+        # (e.g. a ContentBlockInfobox in an article's content_block) arrives here on every save,
+        # and the edit form shows this error to name the block to remove, where a raise would
+        # answer its validation request with a bare 500.
+        #
+        # @param template_name [String, nil] The item's template, nil when it names none
+        # @param template [Hash] Validation template of the slot
+        # @return [void]
+        def add_template_not_allowed_error(template_name, template)
+          error = if template_name.blank?
+                    { path: 'validation.errors.no_template', substitutions: { name: template['label'] } }
+                  else
+                    {
+                      path: 'validation.errors.template_not_allowed',
+                      substitutions: { template: { path: "template_names.#{template_name}", substitutions: { default: template_name } } }
+                    }
+                  end
+
+          errors = (@error[:error][@template_key] ||= [])
+          errors << error unless errors.include?(error)
         end
 
         # Whether the item carries nothing but an id.

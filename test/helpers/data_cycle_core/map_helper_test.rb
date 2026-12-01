@@ -7,8 +7,12 @@ module DataCycleCore
     include DataCycleCore::MapHelper
     include DataCycleCore::UiLocaleHelper
 
-    def point
-      RGeo::Geographic.spherical_factory(srid: 4326).point(11.0, 46.0)
+    def point(longitude = 11.0, latitude = 46.0)
+      RGeo::Geographic.spherical_factory(srid: 4326).point(longitude, latitude)
+    end
+
+    def feature_coordinates(map_values, key)
+      map_values.dig(key, :features)&.map { |feature| feature[:geometry]['coordinates'] }
     end
 
     test 'value_to_geojson is nil for a blank value' do
@@ -39,6 +43,19 @@ module DataCycleCore
     test 'additional_map_values returns the accumulator when paths or contents are blank' do
       assert_equal({}, additional_map_values([], {}))
       assert_equal({}, additional_map_values(nil, { 'geo' => 'location' }))
+    end
+
+    # Redmine #53184: a version loads its embedded contents as Thing::History, which keeps its
+    # geometries in geometry_histories - preloading :geometries there raised, and
+    # ContentDiffActions#history showed every such error as its definition_mismatch alert.
+    test 'additional_map_values maps the embedded contents of a version with the geometries of that version' do
+      paths = { 'embedded_creative_work' => { 'geo' => 'location', 'title' => 'name' } }
+      content = DataCycleCore::TestPreparations.create_content(template_name: 'Embedded-Entity-With-Start-End-Default-Values', data_hash: { name: 'MapHelper version', embedded_creative_work: [{ name: 'Waypoint', location: point }] })
+      waypoint_id = content.embedded_creative_work.first.id
+      content.set_data_hash(data_hash: { name: 'MapHelper version changed', embedded_creative_work: [{ id: waypoint_id, name: 'Waypoint', location: point(12.0, 47.0) }] }, partial_update: true)
+
+      assert_equal [[11.0, 46.0, 0.0]], feature_coordinates(additional_map_values(content.histories.first, paths), 'embedded_creative_work')
+      assert_equal [[12.0, 47.0, 0.0]], feature_coordinates(additional_map_values(content.reload, paths), 'embedded_creative_work')
     end
 
     test 'additional_map_values_filter is empty for blank or unknown filters' do

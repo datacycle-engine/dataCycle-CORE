@@ -268,8 +268,9 @@ module DataCycleCore
         end
 
         redirect_to thing_path(@content, watch_list_params)
-      rescue StandardError, SystemStackError
-        redirect_back_or_to(root_path, alert: I18n.t('controllers.error.definition_mismatch', locale: helpers.active_ui_locale))
+      rescue StandardError, SystemStackError => e
+        Rails.error.report(e, handled: true)
+        redirect_back_or_to(root_path, alert: I18n.t('controllers.error.restore_version_failed', locale: helpers.active_ui_locale))
       end
     end
 

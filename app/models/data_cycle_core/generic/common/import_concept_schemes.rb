@@ -5,7 +5,9 @@ module DataCycleCore
     module Common
       module ImportConceptSchemes
         module ClassMethods
-          ALLOWED_CONCEPT_SCHEME_KEYS = [:external_key, :name, :external_system_id, :updated_at, :created_at, :visibility].freeze
+          # These keys are written on insert; on a conflict Extensions::ImportConcepts#import_concept_schemes
+          # writes only the keys in its update_only, so a key added here must join that list to reach existing schemes.
+          ALLOWED_CONCEPT_SCHEME_KEYS = [:external_key, :name, :external_system_id, :visibility].freeze
 
           def import_data(utility_object:, options:)
             DataCycleCore::Generic::Common::ImportFunctions.import_concept_schemes(
@@ -53,8 +55,6 @@ module DataCycleCore
                 external_system_id: utility_object.external_source&.id,
                 name:,
                 external_system_identifier:,
-                created_at: Time.zone.now,
-                updated_at: Time.zone.now,
                 visibility: default_visibility(options)
               }.compact
             end
@@ -83,34 +83,68 @@ module DataCycleCore
                 external_systems += new_systems
               end
 
-              data_array.filter { |da| da[:external_system_identifier].present? }.each do |da|
-                es_id = external_systems.find { |es| es['identifier'] == da[:external_system_identifier] || es['name'] == da[:external_system_identifier] }&.dig('id')
-                da[:external_system_id] = es_id if es_id.present?
+              data_array.filter { |row| row[:external_system_identifier].present? }.each do |row|
+                es_id = external_systems.find { |es| es['identifier'] == row[:external_system_identifier] || es['name'] == row[:external_system_identifier] }&.dig('id')
+                row[:external_system_id] = es_id if es_id.present?
               end
             end
 
-            concept_schemes_by_name = DataCycleCore::ConceptScheme.all.index_by(&:name)
+            concept_schemes_by_name = DataCycleCore::ConceptScheme.all.group_by(&:name)
 
-            data_array.filter_map do |da|
-              existing = concept_schemes_by_name[da[:name]]
+            data_array.filter_map do |row|
+              existing = claim_concept_scheme(concept_schemes_by_name[row[:name]], row)
 
-              # Check if the concept_scheme already exists
-              if existing.present? && existing.external_system_id != da[:external_system_id]
-                # prefix name if import_duplicates is true, ignore it otherwise
+              # the name belongs to another source only: prefix it if import_duplicates is true, ignore it otherwise
+              if existing.nil? && concept_schemes_by_name.key?(row[:name])
                 next if options.dig(:import, :import_duplicates).blank?
 
-                da[:name] = "#{utility_object.external_source.name} - #{da[:name]}"
-              elsif existing.present? && existing.external_system_id == da[:external_system_id]
-                da[:external_key] = existing.external_key
+                row[:name] = "#{utility_object.external_source.name} - #{row[:name]}"
+                existing = claim_concept_scheme(concept_schemes_by_name[row[:name]], row)
+                raise "ConceptScheme (#{row[:name]}) already exists from another source!" if existing.nil? && concept_schemes_by_name.key?(row[:name])
               end
 
-              existing = concept_schemes_by_name[da[:name]]
-              raise "ConceptScheme (#{da[:name]}) already exists from another source!" if existing.present? &&
-                                                                                          existing.external_system_id != da[:external_system_id]
+              # a scheme of another name holds the import key: the upsert would rename it, so the row
+              # is left out and the keyless scheme of the name stays as it is
+              next if existing.present? && existing.name != row[:name]
 
-              da[:visibility] = existing.visibility if existing.present?
-              da.slice(*ALLOWED_CONCEPT_SCHEME_KEYS)
+              row[:external_key] = existing.external_key.presence || row[:external_key] if existing.present?
+
+              row.slice(*ALLOWED_CONCEPT_SCHEME_KEYS)
             end
+          end
+
+          # The scheme of +row+'s system that the upsert hits. The upsert matches on
+          # (external_system_id, external_key) and copied a keyless scheme on every run (Redmine #52971),
+          # so a keyless winner takes +row+'s key first. When another scheme of the system already holds
+          # that key, the upsert hits that one, and it is returned.
+          #
+          # @param concept_schemes [Array<DataCycleCore::ConceptScheme>, nil] the schemes named like +row+
+          # @param row [Hash] a row of #process_content with its external_system_id resolved
+          # @return [DataCycleCore::ConceptScheme, nil] nil when no scheme of +row+'s system has the name,
+          #   or when the winner was destroyed since it was loaded and no scheme holds +row+'s key
+          def claim_concept_scheme(concept_schemes, row)
+            candidates = concept_schemes.to_a.select { |cs| cs.external_system_id == row[:external_system_id] }
+            return if candidates.empty?
+
+            holding_concepts = candidates.many? ? DataCycleCore::ConceptScheme.with_concepts.where(id: candidates.map(&:id)).ids : []
+            concept_scheme = candidates.min_by do |cs|
+              [
+                cs.external_key.present? && cs.external_key == row[:external_key] ? 0 : 1,
+                cs.external_key.present? ? 0 : 1,
+                holding_concepts.include?(cs.id) ? 0 : 1,
+                cs.created_at
+              ]
+            end
+
+            return concept_scheme if concept_scheme.external_key.present? || row[:external_key].blank?
+
+            find_key_holder = -> { DataCycleCore::ConceptScheme.find_by(external_system_id: concept_scheme.external_system_id, external_key: row[:external_key]) }
+            key_holder = find_key_holder.call
+            return key_holder if key_holder.present?
+            # updates no row when the scheme was destroyed since it was loaded
+            return concept_scheme if concept_scheme.update_columns(external_key: row[:external_key])
+
+            find_key_holder.call
           end
         end
 

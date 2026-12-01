@@ -54,7 +54,7 @@ module DataCycleCore
 
         # Whether the user may have the model write this attribute: the right the aiLector's own
         # dropdown asks for (AttributeEditorHelper#ai_lector_allowed?), which projects grant as
-        # "data.pixies verwenden", so far to admins alone.
+        # "dataPixies verwenden", so far to admins alone.
         #
         # @param content [DataCycleCore::Thing, nil]
         # @param key [String] attribute key

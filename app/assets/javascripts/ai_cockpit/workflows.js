@@ -10,7 +10,7 @@ const RELOAD_INTERVAL = 30_000;
 const UNDO_DURATION = 10_000;
 
 /**
- * The switch asks for JSON, so that an expired session or a permission taken away answers 401
+ * The switch asks for JSON, so that an expired session answers 401 and a permission taken away 403
  * rather than redirecting to a page, which fetch would follow to a 200.
  *
  * @param {Response} response
@@ -30,10 +30,26 @@ export async function answerOf(response) {
  * @param {boolean} state.loaded the frame holds an answer and does not load one
  * @param {boolean} state.switching
  * @param {boolean} state.starting a run button waits for its answer (workflow_runs.js)
+ * @param {boolean} state.menuOpen a menu of the tile is open, which the morph would close
  * @returns {boolean}
  */
-export function mayReload({ visible, loaded, switching, starting }) {
-	return visible && loaded && !switching && !starting;
+export function mayReload({ visible, loaded, switching, starting, menuOpen }) {
+	return visible && loaded && !switching && !starting && !menuOpen;
+}
+
+/**
+ * The order the cards keep while the page lives, as the prototype's ckSort keeps it: the first one
+ * read stays as long as no card is new, so that a switch moves no card away under the pointer, and a
+ * new card brings the order the server read along.
+ *
+ * @param {string[]|undefined} kept the order kept so far
+ * @param {string[]} ids the cards' ids in the order the server read them
+ * @returns {string[]} the order to show
+ */
+export function keepOrder(kept, ids) {
+	if (!kept || ids.some((id) => !kept.includes(id))) return ids;
+
+	return kept.filter((id) => ids.includes(id));
 }
 
 /**
@@ -53,12 +69,40 @@ export default function initWorkflows(frame, { toasts, texts, runs }) {
 				loaded: frame.complete && !frame.hasAttribute("busy"),
 				switching: switching.size > 0,
 				starting: runs.starting(),
+				menuOpen: !!frame.querySelector(
+					'[aria-haspopup="menu"][aria-expanded="true"]',
+				),
 			})
 		)
 			frame.reload();
 	};
 	setInterval(reload, RELOAD_INTERVAL);
 	document.addEventListener("visibilitychange", reload);
+
+	// Each group's cards in the order they keep (keepOrder), ahead of its "Neuer Workflow", put so in
+	// the answer before Turbo renders it: the morph then finds them in place and moves none, which
+	// would take the focus from a switch or a run button and restart a card's animations.
+	const orders = new Map();
+	frame.addEventListener("turbo:before-frame-render", (event) => {
+		const { newFrame } = event.detail;
+		for (const grid of newFrame.querySelectorAll(
+			"[data-ai-cockpit-workflow-grid]",
+		)) {
+			const cards = [...grid.querySelectorAll(":scope > article.ac-workflow")];
+			const key = grid
+				.closest("section[aria-labelledby]")
+				?.getAttribute("aria-labelledby");
+			const order = keepOrder(
+				orders.get(key),
+				cards.map((card) => card.id),
+			);
+			orders.set(key, order);
+
+			const byId = new Map(cards.map((card) => [card.id, card]));
+			const end = grid.querySelector(":scope > :not(article)");
+			for (const id of order) grid.insertBefore(byId.get(id), end);
+		}
+	});
 
 	frame.addEventListener("click", (event) => {
 		const button = event.target.closest("[data-ai-cockpit-switch]");

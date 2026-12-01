@@ -130,6 +130,7 @@ module DataCycleCore
       app.config.exceptions_app = routes
       app.middleware.insert 0, DataCycleCore::RejectEncodedPathTraversalMiddleware
       app.middleware.insert 0, DataCycleCore::Utf8CleanerMiddleware
+      app.middleware.insert_before Rack::MethodOverride, DataCycleCore::RejectMalformedMultipartMiddleware
     end
 
     config.to_prepare do

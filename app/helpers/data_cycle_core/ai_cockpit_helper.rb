@@ -7,58 +7,13 @@ module DataCycleCore
   module AiCockpitHelper
     # where the footer's switch keeps the user's choice of light or dark in the browser's localStorage
     THEME_STORAGE_KEY = 'dc-ai-cockpit-theme'
-
-    # The Lucide icons (https://lucide.dev, ISC license) the start page draws, plus the workflow
-    # graph of the prototype, as the elements of a 24 × 24 SVG.
-    AI_COCKPIT_ICONS = {
-      arrow_right: [[:path, { d: 'M5 12h14' }], [:path, { d: 'm12 5 7 7-7 7' }]],
-      arrow_up_right: [[:path, { d: 'M7 7h10v10' }], [:path, { d: 'M7 17 17 7' }]],
-      calendar: [[:path, { d: 'M8 2v3' }], [:path, { d: 'M16 2v3' }], [:rect, { x: 3, y: 3, width: 18, height: 18, rx: 2 }], [:path, { d: 'M3 9h18' }]],
-      check: [[:path, { d: 'M20 6 9 17l-5-5' }]],
-      chevron_right: [[:path, { d: 'm9 18 6-6-6-6' }]],
-      cloud_off: [[:path, { d: 'M10.94 5.274A7 7 0 0 1 15.71 10h1.79a4.5 4.5 0 0 1 4.222 6.057' }], [:path, { d: 'M18.796 18.81A4.5 4.5 0 0 1 17.5 19H9A7 7 0 0 1 5.79 5.78' }], [:path, { d: 'm2 2 20 20' }]],
-      gauge: [[:path, { d: 'm12 14 4-4' }], [:path, { d: 'M3.34 19a10 10 0 1 1 17.32 0' }]],
-      house: [[:path, { d: 'M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8' }], [:path, { d: 'M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z' }]],
-      laptop: [[:path, { d: 'M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z' }], [:path, { d: 'M20.054 15.987H3.946' }]],
-      loader_circle: [[:path, { d: 'M21 12a9 9 0 1 1-6.219-8.56' }]],
-      moon: [[:path, { d: 'M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z' }]],
-      message_square: [[:path, { d: 'M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z' }]],
-      message_square_text: [[:path, { d: 'M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z' }], [:path, { d: 'M7 11h10' }], [:path, { d: 'M7 15h6' }], [:path, { d: 'M7 7h8' }]],
-      pause: [[:rect, { x: 14, y: 3, width: 5, height: 18, rx: 1 }], [:rect, { x: 5, y: 3, width: 5, height: 18, rx: 1 }]],
-      play: [[:path, { d: 'M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z' }]],
-      plus: [[:path, { d: 'M5 12h14' }], [:path, { d: 'M12 5v14' }]],
-      refresh_cw: [[:path, { d: 'M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8' }], [:path, { d: 'M21 3v5h-5' }], [:path, { d: 'M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16' }], [:path, { d: 'M8 16H3v5' }]],
-      sparkle: [[:path, { d: 'M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z' }]],
-      sun: [[:circle, { cx: 12, cy: 12, r: 4 }], [:path, { d: 'M12 2v2' }], [:path, { d: 'M12 20v2' }], [:path, { d: 'm4.93 4.93 1.41 1.41' }], [:path, { d: 'm17.66 17.66 1.41 1.41' }], [:path, { d: 'M2 12h2' }], [:path, { d: 'M20 12h2' }], [:path, { d: 'm6.34 17.66-1.41 1.41' }], [:path, { d: 'm19.07 4.93-1.41 1.41' }]],
-      triangle_alert: [[:path, { d: 'm21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3' }], [:path, { d: 'M12 9v4' }], [:path, { d: 'M12 17h.01' }]],
-      workflow: [[:circle, { cx: 5, cy: 6, r: 2 }], [:circle, { cx: 19, cy: 6, r: 2 }], [:circle, { cx: 12, cy: 18, r: 2 }], [:path, { d: 'M7 6h10M6 8l5 8M18 8l-5 8' }]],
-      x: [[:path, { d: 'M18 6 6 18' }], [:path, { d: 'm6 6 12 12' }]],
-      zap: [[:path, { d: 'M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z' }]]
-    }.freeze
-
-    # @param name [Symbol] a key of AI_COCKPIT_ICONS
-    # @param size [Integer] width and height in px
-    # @param stroke_width [Numeric]
-    # @param ** further attributes of the <svg>, e.g. class:
-    # @return [ActiveSupport::SafeBuffer] an <svg> hidden from assistive technology, which the text
-    #   beside it names
-    def ai_cockpit_icon(name, size: 16, stroke_width: 2, **)
-      elements = AI_COCKPIT_ICONS.fetch(name).map { |element, attributes| tag.public_send(element, **attributes) }
-
-      tag.svg(
-        safe_join(elements),
-        width: size,
-        height: size,
-        viewBox: '0 0 24 24',
-        fill: 'none',
-        stroke: 'currentColor',
-        'stroke-width': stroke_width,
-        'stroke-linecap': 'round',
-        'stroke-linejoin': 'round',
-        aria: { hidden: true },
-        **
-      )
-    end
+    # where the workflows tile keeps the user's choice of tiles or a list (javascripts/ai_cockpit/workflows_view.js)
+    WORKFLOWS_VIEW_STORAGE_KEY = 'dc-ai-cockpit-workflows-view'
+    # the composer's model menu holds the four routes of the demo; more models come in native selects
+    # (ai_cockpit/_model_select.html.erb), as the demo's ModelSelect does
+    MODEL_MENU_SIZE = 4
+    # the ticks of the gauge, the demo's Skala (#ai_cockpit_gauge_ticks)
+    GAUGE_TICKS = 32
 
     # openwebui_chat also gates the sign in to Open WebUI (DataCycleCore::OauthClient), so the page
     # links Open WebUI only for whoever may sign in there.
@@ -86,6 +41,13 @@ module DataCycleCore
       new_n8n_session_path(return_to: "#{DataCycleCore::Feature::AiCockpit.n8n_path}#{path}")
     end
 
+    # @param path [String] as for #ai_cockpit_n8n_path
+    # @return [String] the same as an absolute URL, which the JSON of the tiles hands a client that
+    #   shows them on a site of its own (AiCockpitAccessTokenStrategy)
+    def ai_cockpit_n8n_url(path)
+      "#{request.base_url}#{ai_cockpit_n8n_path(path)}"
+    end
+
     # @return [String] the n8n editor with an empty workflow, behind the sign in to n8n
     def ai_cockpit_new_workflow_path
       ai_cockpit_n8n_path('workflow/new')
@@ -98,6 +60,15 @@ module DataCycleCore
     # @return [Array]
     def ai_cockpit_config_list(key)
       Array.wrap(DataCycleCore::Feature::AiCockpit.start_page[key])
+    end
+
+    # The model the composer starts on: the one the configuration marks as :default:, or else the
+    # first, so that its menu always names the model a chat begins with.
+    #
+    # @param models [Array<Hash>] the start page's :models
+    # @return [Hash, nil] nil without models
+    def ai_cockpit_default_model(models)
+      models.find { |model| model[:default] } || models.first
     end
 
     # A label or prompt of the start page's configuration: one text for every locale, or one per locale,
@@ -118,20 +89,27 @@ module DataCycleCore
       DataCycleCore::Feature::AiCockpit.start_page.dig(:links, key).presence
     end
 
-    # @return [String, nil] the prompt the chats tile offers while the user has no chats, nil where a
-    #   project leaves it empty
+    # @return [String, nil] the prompt the chats tile offers while the user has no chats: the
+    #   configuration's :example_prompt:, or else the first of its questions to try, nil without either
     def ai_cockpit_example_prompt
-      ai_cockpit_config_text(DataCycleCore::Feature::AiCockpit.start_page[:example_prompt])
+      ai_cockpit_config_text(DataCycleCore::Feature::AiCockpit.start_page[:example_prompt]).presence || ai_cockpit_example_prompts.first
     end
 
-    # The header and the mobile tab bar link the same places beside the start page.
+    # @return [Array<String>] the questions to try (:example_prompts:) in the user's locale, which a
+    #   first visit finds below the composer
+    def ai_cockpit_example_prompts
+      ai_cockpit_config_list(:example_prompts).map { |prompt| ai_cockpit_config_text(prompt) }.compact_blank
+    end
+
+    # The places beside the start page the header links, which the mobile tab bar links as well but
+    # for the workflows, which it leads to on the page.
     #
-    # @return [Array<Hash>] label, url, hint for assistive technology and icon of each
+    # @return [Array<Hash>] key, label, url, hint for assistive technology and icon of each
     def ai_cockpit_nav_items
       [
-        ({ label: t('data_cycle_core.ai_cockpit.nav.chats'), url: ai_cockpit_openwebui_url, hint: t('data_cycle_core.ai_cockpit.nav.opens_open_webui'), icon: :message_square } if ai_cockpit_openwebui_url),
-        ({ label: t('data_cycle_core.ai_cockpit.nav.workflows'), url: new_n8n_session_path, hint: t('data_cycle_core.ai_cockpit.nav.opens_n8n'), icon: :workflow } if ai_cockpit_workflows?),
-        ({ label: t('data_cycle_core.ai_cockpit.nav.usage'), url: ai_cockpit_link(:portal), hint: t('data_cycle_core.ai_cockpit.nav.opens_portal'), icon: :gauge } if ai_cockpit_link(:portal))
+        ({ key: :chats, label: t('data_cycle_core.ai_cockpit.nav.chats'), url: ai_cockpit_openwebui_url, hint: t('data_cycle_core.ai_cockpit.nav.opens_open_webui'), icon: :chats } if ai_cockpit_openwebui_url),
+        ({ key: :workflows, label: t('data_cycle_core.ai_cockpit.nav.workflows'), url: new_n8n_session_path, hint: t('data_cycle_core.ai_cockpit.nav.opens_n8n'), icon: :flow_arrow } if ai_cockpit_workflows?),
+        ({ key: :usage, label: t('data_cycle_core.ai_cockpit.nav.usage'), url: ai_cockpit_link(:portal), hint: t('data_cycle_core.ai_cockpit.nav.opens_portal'), icon: :chart_bar } if ai_cockpit_link(:portal))
       ].compact
     end
 
@@ -172,34 +150,80 @@ module DataCycleCore
       t('data_cycle_core.ai_cockpit.time.day_month_year', day: time.day, month:, year: time.year)
     end
 
-    # Names the usage after the period its limit resets after. OpenRouter counts the periods of a limit
-    # in UTC, so the month is UTC's as well.
+    # Names the period the gauge's value is of, after the one the limit resets after, or the month a key
+    # without a limit spent its dollars in. OpenRouter counts both periods in UTC, so the month is UTC's
+    # as well. A phone shortens a month longer than four letters, as the demo does: "im Nov.", but "im Mai".
     #
     # @param usage [DataCycleCore::OpenRouterUsage::Usage]
-    # @return [Hash{Symbol => String}] headline, budget and gauge, e.g. "Token im Oktober", "vom
-    #   Monatsbudget" and "62 Prozent des Monatsbudgets verbraucht"
+    # @return [Hash{Symbol => String}] what the gauge's value is of, below it, at full length and on a phone,
+    #   and the gauge's text for assistive technology, e.g. "im Oktober", "im Okt." and "62 Prozent des
+    #   Monatsbudgets verbraucht", or "12,40 $ verbraucht" without a limit
     def ai_cockpit_usage_labels(usage)
+      month = l(Time.current.utc.to_date, format: '%B')
       period = usage.period.presence_in(['monthly', 'weekly', 'daily']) || 'total'
-      scope = "data_cycle_core.ai_cockpit.glance.usage.#{period}"
+      scope = "data_cycle_core.ai_cockpit.glance.usage.#{usage.limit ? period : 'unlimited'}"
 
       {
-        headline: t("#{scope}.headline", month: l(Time.current.utc.to_date, format: '%B')),
-        budget: t("#{scope}.budget"),
-        gauge: t("#{scope}.gauge", percent: usage.percent)
+        what: t("#{scope}.what", month:),
+        what_short: t("#{scope}.what", month: month.length > 4 ? "#{month.first(3)}." : month),
+        gauge: t("#{scope}.gauge", percent: usage.percent, amount: ai_cockpit_dollars(usage.spent), month:)
       }
     end
 
-    # The gauge is a 240° arc around (100, 96) with radius 76, open at the bottom, in a viewBox of
-    # 200 × 144; its track starts at 150°, bottom left.
-    #
-    # @param percent [Numeric] e.g. 62
-    # @return [String, nil] the path of the filled arc, nil at 0 %
-    def ai_cockpit_gauge_fill_path(percent)
-      share = percent.to_f.clamp(0, 100) / 100
-      return if share.zero?
+    # @param amount [Numeric] US dollars, as OpenRouter's credits count
+    # @return [String] e.g. "12,40 $", in the number format of the locale, which core's English shares
+    def ai_cockpit_dollars(amount)
+      number_to_currency(amount, unit: '$')
+    end
 
-      angle = (150 + (240 * share)) * Math::PI / 180
-      format('M34.2 134 A76 76 0 %<large>d 1 %<x>.1f %<y>.1f', large: 240 * share > 180 ? 1 : 0, x: 100 + (76 * Math.cos(angle)), y: 96 + (76 * Math.sin(angle)))
+    # The ticks of the gauge, the demo's Skala of 16.11.2026: GAUGE_TICKS lines on a half circle around
+    # (100, 100) in a viewBox of 200 × 144, from 76 to 94 out, the left end first. Those up to the value
+    # are lit, the last of them current, where the pointer stands; javascripts/ai_cockpit/gauge_sweep.js
+    # lights them the same way as it sweeps.
+    #
+    # @param percent [Numeric, nil] e.g. 62, or nil for a key without a limit, which lights none
+    # @return [Array<Hash>] x1, y1, x2 and y2 as the SVG takes them, and whether the tick is on and current
+    def ai_cockpit_gauge_ticks(percent)
+      lit = ai_cockpit_gauge_lit(percent)
+
+      Array.new(GAUGE_TICKS) do |index|
+        (x1, y1), (x2, y2) = [76, 94].map { |radius| ai_cockpit_gauge_point((index + 0.5) / GAUGE_TICKS, radius) }
+        { x1:, y1:, x2:, y2:, on: index < lit, current: index == lit - 1 }
+      end
+    end
+
+    # The zones inside the ticks, as the demo's Skala presets them: green up to 60 %, yellow up to 85 %,
+    # red beyond, apart by the round ends of their lines.
+    #
+    # @return [Hash{Symbol => String}] the path of each zone, by the budget's state it stands for
+    def ai_cockpit_gauge_zones
+      { ok: [0.012, 0.582], warn: [0.618, 0.832], bad: [0.868, 0.988] }.transform_values do |from, to|
+        "M#{ai_cockpit_gauge_point(from, 69).join(' ')} A69 69 0 0 1 #{ai_cockpit_gauge_point(to, 69).join(' ')}"
+      end
+    end
+
+    # @param percent [Numeric, nil]
+    # @return [String, nil] the transform that turns the pointer, drawn at the top, onto the current tick
+    #   (#ai_cockpit_gauge_ticks), nil while no tick is lit
+    def ai_cockpit_gauge_pointer(percent)
+      lit = ai_cockpit_gauge_lit(percent)
+      format('rotate(%.2f 100 100)', (((lit - 0.5) / GAUGE_TICKS) - 0.5) * 180) if lit.positive?
+    end
+
+    private
+
+    # @return [Integer] how many ticks the percent lights, all of them beyond the limit
+    def ai_cockpit_gauge_lit(percent)
+      return 0 if percent.nil?
+
+      (percent.to_f.clamp(0, 100) / 100 * GAUGE_TICKS).round
+    end
+
+    # @param share [Float] where on the half circle, 0 at the left end, 1 at the right one
+    # @return [Array(String, String)] x and y of that point at the radius, as the SVG takes them
+    def ai_cockpit_gauge_point(share, radius)
+      angle = (180 + (180 * share)) * Math::PI / 180
+      [100 + (radius * Math.cos(angle)), 100 + (radius * Math.sin(angle))].map { |coordinate| format('%.2f', coordinate) }
     end
   end
 end

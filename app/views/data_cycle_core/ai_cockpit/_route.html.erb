@@ -1,0 +1,12 @@
+<%# A model's route (features.yml, ai_cockpit.start_page.models): a line as long as the haul, short, medium %>
+<%# or long, or the EU's emblem for europe (_popover.scss). Without a route the element stays, empty, so %>
+<%# that the menu's labels line up and the model button takes the route of the model chosen next. %>
+<%= tag.i class: ['ac-route', local_assigns[:class]], data: { route: route.presence }, aria: { hidden: true } do %>
+  <svg class="ac-route__emblem" viewBox="0 0 16 16" width="16" height="16">
+    <circle class="ac-route__emblem-ground" cx="8" cy="8" r="8" />
+    <% 12.times do |star| %>
+      <% angle = (star * 30 - 90) * Math::PI / 180 %>
+      <circle class="ac-route__emblem-star" cx="<%= format('%.2f', 8 + (5.6 * Math.cos(angle))) %>" cy="<%= format('%.2f', 8 + (5.6 * Math.sin(angle))) %>" r="1.05" />
+    <% end %>
+  </svg>
+<% end %>

@@ -73,8 +73,8 @@ module DataCycleCore
 
       assert_equal [['project-jane@example.com', 'own1'], ["project-#{OWNER}", 'shared1']], @starts
       assert_equal [
-        AiCockpitWorkflows::Run.new(workflow_id: 'own1', execution_id: '42', status: :running, own: true),
-        AiCockpitWorkflows::Run.new(workflow_id: 'shared1', execution_id: '42', status: :running, own: false)
+        AiCockpitWorkflows::Run.new(workflow_id: 'own1', execution_id: '42', status: :running, own: true, result_link: nil),
+        AiCockpitWorkflows::Run.new(workflow_id: 'shared1', execution_id: '42', status: :running, own: false, result_link: nil)
       ], runs
     end
 
@@ -155,11 +155,15 @@ module DataCycleCore
           'own1' => Fake.execution('42', 'own1', 'crashed', Time.current),
           'own2' => Fake.execution('43', 'own2', 'success', Time.current),
           'own3' => Fake.execution('45', 'own3', 'waiting', Time.current)
-        }
+        },
+        custom_data: { '42' => { 'resultUrl' => 'https://example.com/failed' }, '43' => { 'resultUrl' => 'https://example.com/drafts/43' } }
       )
 
       with_n8n({ 'jane@example.com' => api, OWNER => Fake.new }) do |workflows|
-        assert_equal AiCockpitWorkflows::Run.new(workflow_id: 'own1', execution_id: '42', status: :error, own: true), workflows.execution('own1', '42')
+        assert_equal AiCockpitWorkflows::Run.new(workflow_id: 'own1', execution_id: '42', status: :error, own: true, result_link: nil), workflows.execution('own1', '42')
+        # a successful run brings the result link its workflow set (AiCockpitWorkflows::ResultLink)
+        assert_equal({ url: 'https://example.com/drafts/43' }, workflows.execution('own2', '43').result_link)
+        assert_equal ['43'], api.custom_data_reads
         # which the card shows as running
         assert_equal :waiting, workflows.execution('own3', '45').status
         assert_raises(AiCockpitWorkflows::NotRunnable) { workflows.execution('own1', '43') }

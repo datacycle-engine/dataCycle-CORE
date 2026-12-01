@@ -1,32 +1,5 @@
 @use "mixins" as *;
 
-// From 1024 px a grid: greeting, composer and hint on the left, "Auf einen Blick" on the right at the
-// height of the composer (_glance.scss), the prompts below both. The prompts stay before "Auf einen
-// Blick" in the markup, and so in the focus order.
-.ac-intro {
-  display: flex;
-  flex-direction: column;
-
-  @include lg {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 320px;
-    column-gap: 32px;
-
-    > * {
-      grid-column: 1;
-    }
-
-    > .ac-suggestions {
-      grid-column: 1 / -1;
-    }
-
-    // one column without "Auf einen Blick" (DataCycleCore::OpenRouterUsage)
-    &:not(:has(.ac-intro__glance)) {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  }
-}
-
 .ac-greeting__title {
   font-size: var(--text-display-m);
   font-weight: 700;
@@ -40,9 +13,9 @@
 }
 
 .ac-greeting__lead {
-  margin: 4px 0 16px;
+  margin: 4px 0 14px;
   font-size: var(--text-lead-m);
-  line-height: 24px;
+  line-height: 22px;
   color: var(--color-muted);
 
   @include sm {
@@ -65,47 +38,46 @@
   }
 }
 
-// on a phone one scrolling row, which fades out at the right edge instead of showing a scrollbar;
-// the padding keeps the focus ring inside the scrolling box
-.ac-suggestions {
-  display: flex;
-  gap: 8px;
-  margin: 10px -16px -4px -4px;
-  padding: 4px 16px 4px 4px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  mask-image: linear-gradient(90deg, black calc(100% - 24px), transparent);
+// The briefing in place of the lead (ai_cockpit/_briefing.html.erb): from 640 px a line per sentence,
+// each workflow underlined, a failed one behind a warning sign
+.ac-briefing {
+  max-width: 46rem;
+  text-wrap: pretty;
+}
 
+.ac-briefing__sentence {
   @include sm {
-    flex-wrap: wrap;
-    margin: 16px 0 0;
-    padding: 0;
-    overflow: visible;
-    mask-image: none;
+    display: block;
   }
 }
 
-.ac-suggestion {
-  flex: none;
-  height: 40px;
-  padding-inline: 14px;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-chip);
-  background: var(--color-surface);
-  font-size: var(--text-small);
-  font-weight: 500;
-  white-space: nowrap;
-  color: var(--color-ink-2);
-  transition:
-    background-color 150ms,
-    border-color 150ms;
+.ac-briefing__name {
+  padding-block: 1px;
+  border-radius: 4px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  color: var(--color-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--color-line-strong);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 4px;
+  transition: text-decoration-color 100ms;
 
   &:hover {
-    border-color: var(--color-ink-3);
-    background: var(--color-surface-muted);
+    text-decoration-color: var(--color-accent-text);
   }
 
-  @include sm {
-    padding-inline: 16px;
+  &:focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
   }
+}
+
+.ac-briefing__warning {
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  margin: 0 0.3em 0 0.05em;
+  vertical-align: -0.04em;
+  color: var(--color-error);
 }

@@ -77,6 +77,18 @@ module DataCycleCore
       end
     end
 
+    test 'AutoGeocodeThingJob asks no provider for a content of an excluded external source, e.g. one queued before the listing' do
+      content = imported_content('Restaurant Excluded Source', 'remote-system')
+
+      with_excluded_external_sources(['remote-system']) do
+        stub_geocode_address(-> { flunk 'the provider was asked for a content its excluded external source geocodes' }) do
+          DataCycleCore::AutoGeocodeThingJob.perform_now(content.id)
+        end
+      end
+
+      assert_nil content.reload.location
+    end
+
     # UniqueApplicationJob#abort_if_queued keys off concurrency_key, so without limits_concurrency
     # the per-content deduplication this feature relies on silently does nothing
     test 'AutoGeocodeThingJob limits concurrency per content id' do
@@ -151,6 +163,31 @@ module DataCycleCore
       end
 
       assert_empty enqueued
+    end
+
+    test 'integration: an import from an excluded external source enqueues nothing' do
+      ensure_hook_prepended
+
+      external_system = DataCycleCore::ExternalSystem.find_by(identifier: 'remote-system')
+      content = DataCycleCore::Thing.new(
+        thing_template: DataCycleCore::ThingTemplate.find_by(template_name: GEOCODE_TEMPLATE),
+        external_source_id: external_system.id,
+        external_key: 'imported-from-an-excluded-source'
+      )
+      content.save!
+
+      enqueued = with_excluded_external_sources(['remote-system']) do
+        capture_perform_later do
+          content.set_data_hash(
+            data_hash: { 'name' => 'Imported POI from an excluded source', 'address' => ADDRESS },
+            new_content: true,
+            prevent_history: true,
+            update_search_all: true
+          )
+        end
+      end
+
+      assert_empty enqueued, 'the source geocodes it, and the coordinates arrive with its next sync'
     end
 
     private

@@ -7,7 +7,7 @@ module DataCycleCore
     # (DataCycleCore::ErrorHandler).
     #
     # A shared module, because otherwise every caller builds the hash itself (Mcp::AttributeFilter,
-    # Mcp::SortScope, Mcp::ContentWriter, Tools::Download): four copies of the same three-part
+    # Mcp::SortScope, Mcp::ContentWriter): three copies of the same three-part
     # shape, each of which can drift from the contract on its own. And the drift is not visible but
     # silent -- without :type the ErrorMapper falls back to `detail` for the `title`, so the
     # response carries the same text twice instead of a translated heading.

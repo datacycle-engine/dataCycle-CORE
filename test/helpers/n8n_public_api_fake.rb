@@ -5,16 +5,20 @@ module DataCycleCore
   # shaped the way n8n 2.45.4 lists them (workflows.public.controller.js), and the changes asked of it
   # recorded in #calls.
   class N8nPublicApiFake
-    attr_reader :calls
+    attr_reader :calls, :custom_data_reads
 
     # @param workflows [Array<Hash>] see .workflow
     # @param executions [Hash{String => Hash}] the latest execution per workflow id
     # @param running [Array<Hash>] the executions running in the project
-    def initialize(workflows: [], executions: {}, running: [])
+    # @param custom_data [Hash{String => Hash, Proc}] what a workflow set with $execution.customData, per
+    #   execution id, or a Proc that raises as n8n fails at the read
+    def initialize(workflows: [], executions: {}, running: [], custom_data: {})
       @workflows = workflows
       @executions = executions
       @running = running
+      @custom_data = custom_data
       @calls = []
+      @custom_data_reads = []
     end
 
     # @param id [String]
@@ -79,6 +83,12 @@ module DataCycleCore
 
     def execution(id)
       (@running + @executions.values).find { |execution| execution['id'] == id } || raise(DataCycleCore::N8nPublicApi::NotFound, "no execution #{id}")
+    end
+
+    def execution_custom_data(id)
+      @custom_data_reads << id
+      data = @custom_data.fetch(id, {})
+      data.respond_to?(:call) ? data.call : data
     end
 
     def update_workflow(id, attributes)

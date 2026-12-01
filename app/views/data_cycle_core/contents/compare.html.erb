@@ -37,19 +37,7 @@
             <div class="row align-center">
               <div class="type properties">
                 <% ordered_validation_properties(validation: @diff_source.schema, scope: :show, exclude_types: ['timeseries']).each do |key, prop| %>
-                  <%= render_attribute_viewer key: key,
-                                              definition: prop,
-                                              value: @diff_source.try(key.to_sym),
-                                              parameters: {
-                                                options: object_viewer_history_options(**{
-                                                  object: @diff_source,
-                                                  key: key,
-                                                  options: { compare: true, force_render: true }.stringify_keys,
-                                                  item_diff: @diff_schema
-                                                }),
-                                                diff_target: @content
-                                              },
-                                              content: @diff_source %>
+                  <%= render_diff_attribute_viewer key:, definition: prop, content: @diff_source, diff_target: @content, diff_schema: @diff_schema %>
                 <% end %>
               </div>
             </div>

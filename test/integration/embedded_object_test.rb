@@ -126,6 +126,28 @@ module DataCycleCore
       assert_includes @response.body, timeline_item.name
     end
 
+    test 'render new opening time in an overlay: the time block does not take the overlay classes' do
+      place = DataCycleCore::TestPreparations.create_content(template_name: 'Örtlichkeit', data_hash: { name: 'Örtlichkeit mit Öffnungszeit' })
+
+      post render_embedded_object_thing_path(place), xhr: true, as: :json, params: {
+        content_id: place.id,
+        content_type: place.class.table_name,
+        definition: place.schema.dig('properties', 'opening_hours_specification'),
+        key: 'thing[datahash][opening_hours_specification_override]',
+        locale: 'de',
+        index: 0,
+        options: { class: 'dc-overlay dc-overlay-override' }
+      }, headers: {
+        referer: edit_thing_path(place)
+      }
+
+      assert_response :success
+      time_block = Nokogiri::HTML5.fragment(response.parsed_body['html']).at_css('.form-element[data-key$="[time]"]')
+
+      assert_not_nil time_block
+      assert_empty time_block['class'].split & ['dc-overlay', 'dc-overlay-override']
+    end
+
     test 'render existing embedded object readonly with linked collections' do
       user = User.find_by(email: 'tester@datacycle.at')
       stored_filter = DataCycleCore::StoredFilter.create!(name: 'readonly embedded filter', user:, language: ['de'])

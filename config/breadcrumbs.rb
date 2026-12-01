@@ -144,6 +144,17 @@ crumb :guides do
   end
 end
 
+# Release Notes
+crumb :release_notes do
+  link t('data_cycle_core.release_notes.root', locale: active_ui_locale), release_notes_path, authorized: true
+end
+
+crumb :release_notes_module do |notes|
+  link notes.title, release_notes_module_path(notes.slug), authorized: true
+
+  parent :release_notes
+end
+
 # Static
 crumb :static do
   path_segments = (params['path'] || '').split('/')

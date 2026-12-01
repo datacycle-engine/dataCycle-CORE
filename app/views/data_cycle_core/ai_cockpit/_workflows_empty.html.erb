@@ -17,3 +17,12 @@
     <a href="<%= marketplace %>" class="ac-marketplace-link ac-empty__marketplace"><%= t('data_cycle_core.ai_cockpit.workflows.marketplace') %></a>
   <% end %>
 </div>
+
+<%# a first visit's line, which takes the card's place below 640 px (_welcome.scss) %>
+<div class="ac-workflows-empty-compact">
+  <span class="ac-workflows-empty-compact__icon"><%= ai_cockpit_icon(:workflow, size: 20) %></span>
+  <span class="ac-workflows-empty-compact__text">
+    <span class="ac-workflows-empty-compact__title"><%= t('data_cycle_core.ai_cockpit.workflows.empty_title') %></span>
+    <a href="<%= templates || ai_cockpit_new_workflow_path %>" class="ac-link"><%= t(templates ? 'data_cycle_core.ai_cockpit.workflows.empty_compact_template' : 'data_cycle_core.ai_cockpit.workflows.empty_compact_n8n') %></a>
+  </span>
+</div>

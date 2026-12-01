@@ -33,6 +33,18 @@ module DataCycleCore
       assert_includes response.location, 'test_rgb.jpeg'
     end
 
+    # Image proxies fetch dc:originalUrl without a session, with its cachebuster in a query param
+    # the action ignores (#52392).
+    test 'asset redirects a client without a session from an original variant url to the source' do
+      original_url = DataCycleCore::Feature::ImageProxy.process_image(content: @bild, variant: 'original')
+      sign_out(@current_user)
+
+      get Addressable::URI.parse(original_url).request_uri
+
+      assert_response :redirect
+      assert_includes response.location, 'test_rgb.jpeg'
+    end
+
     test 'asset responds with not_found for content without image' do
       get "/things/#{@artikel.id}/asset/thumb"
 

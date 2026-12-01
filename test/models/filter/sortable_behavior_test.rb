@@ -103,6 +103,34 @@ module DataCycleCore
       assert_equal([content.id], sorted_ids(search_all_locales(content).sort_advanced_attribute_numeric('desc', 'alternative_headline')))
     end
 
+    # Pins the ON clause of locale_join, see there. The dashboard grid loads its page through
+    # content_includes, sorted by name on request.
+    test 'sorting without a requested locale keeps content_includes a separate preload' do
+      content = create_content('Artikel', { name: 'Preload Sortable DE', alternative_headline: 'Preload DE' })
+
+      [
+        search_all_locales(content).sort_name('desc'),
+        search_all_locales(content).sort_advanced_attribute('desc', 'alternative_headline')
+      ].each do |search|
+        page = search.content_includes.query.page(1).without_count
+
+        assert_not page.eager_loading?
+        assert_equal([content.id], page.map(&:id))
+      end
+    end
+
+    # Pins the alias of locale_join, see there.
+    test 'sorting without a requested locale survives an eager load of the table it sorts by' do
+      content = create_content('Artikel', { name: 'Eager Load Sortable DE', alternative_headline: 'Eager Load DE' })
+
+      {
+        translations: search_all_locales(content).sort_name('desc'),
+        searches: search_all_locales(content).sort_advanced_attribute('desc', 'alternative_headline')
+      }.each do |association, search|
+        assert_equal([content.id], search.query.eager_load(association).map(&:id), "eager_load(:#{association})")
+      end
+    end
+
     test 'sort_proximity_in_time orders events by proximity to now by default' do
       result = search_for(@event_b, @event_c, @event_a).sort_proximity_in_time
 

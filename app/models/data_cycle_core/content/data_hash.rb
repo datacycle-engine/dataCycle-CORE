@@ -8,6 +8,9 @@ module DataCycleCore
       define_model_callbacks :saved_data_hash, only: [:before, :after]
       define_model_callbacks :created_data_hash, only: :after
 
+      # whatever the feature's state, and ahead of the feature modules (see AutoGeocodeOwnership)
+      prepend DataCycleCore::Feature::DataHash::AutoGeocodeOwnership
+
       DataCycleCore.features.each_key do |key|
         feature = DataCycleCore::Feature[key]
         prepend feature.data_hash_module if feature&.enabled? && feature.data_hash_module
@@ -134,7 +137,7 @@ module DataCycleCore
 
         unless options.force_update
           differ = diff_obj(options.data_hash, partial_schema)
-          return no_changes(options.ui_locale) if differ.diff_hash.blank? && differ.errors[:error].blank?
+          return no_changes(options.ui_locale) if differ.errors[:error].blank? && no_content_change?(differ.diff_hash)
 
           self.datahash_changes = differ.diff_hash.deep_dup
           partial_schema['properties']&.slice!(*differ.diff_hash.keys)
@@ -437,6 +440,20 @@ module DataCycleCore
         true
       end
 
+      # A diff that only points dc_mongo_collection/dc_mongo_key at another document is no change:
+      # Outdooractive delivers one author as 'Max Muster', ' Max Muster' and as a publisher, and
+      # saving each would invalidate every content linking it on every run (#53017). The source
+      # moves along with a real change, and a blank one (Content::ExternalData#clear_mongo_source) is filled.
+      # A reset import does not move it either; after a renamed source_type, clear_mongo_source first.
+      # @param diff_hash [Hash] DiffData#diff_hash of the save
+      # @return [Boolean]
+      def no_content_change?(diff_hash)
+        return true if diff_hash.blank?
+
+        diff_hash.keys.difference(mongo_source_property_names).empty? &&
+          mongo_source_property_names.all? { |name| try(name).present? }
+      end
+
       def attribute_blank?(data_hash, key, _defininition = nil)
         # BUG: if used on content in new language, translated_locales will include the new language after this method call
         return true if key.blank?
@@ -637,14 +654,15 @@ module DataCycleCore
         data = input_data || []
 
         assert_embedded_references!(field_name, data)
-        link_only_ids = link_only_embedded_ids(field_name, data)
+        held_elsewhere_ids = item_ids_held_by_other_contents(data)
+        link_only_ids = link_only_embedded_ids(field_name, held_elsewhere_ids)
 
         data.each_index do |index|
           item = data[index]
           item_id = embedded_item_id(item)
 
           if item_id.present?
-            changed_item = upsert_content(name, item, options, translatable_property?(field_name)) if embedded_item_payload?(item) && link_only_ids.exclude?(item_id)
+            changed_item = upsert_content(name, item, options, translatable_property?(field_name), keep_external_source: held_elsewhere_ids.include?(item_id)) if embedded_item_payload?(item) && link_only_ids.exclude?(item_id)
 
             if available_update_item_keys[index] != item_id
               upsert_relation = DataCycleCore::ContentContent.find_or_create_by!({
@@ -714,7 +732,14 @@ module DataCycleCore
         (@changed_shared_embedded_ids ||= []) << item.id
       end
 
-      def upsert_content(name, item, options, single_locale = false)
+      # Writes one item of #set_embedded into its embedded block, which it creates when the item's id
+      # names none.
+      #
+      # @param keep_external_source [Boolean] true for a block another content holds as well, which
+      #   keeps its external system rather than taking this content's
+      #   (Content::ExternalData#carry_external_source_to_embedded_contents says why)
+      # @return [DataCycleCore::Thing] the block
+      def upsert_content(name, item, options, single_locale = false, keep_external_source: false)
         item_id = embedded_item_id(item)
         template_name = name
         if template_name.is_a?(Array)
@@ -732,7 +757,7 @@ module DataCycleCore
                       else
                         DataCycleCore::Thing.new(template_name:)
                       end
-        upsert_item.external_source_id = external_source_id
+        upsert_item.external_source_id = external_source_id unless keep_external_source
         created = upsert_item.new_record?
         upsert_item.created_at = options.save_time if created
         upsert_item.save

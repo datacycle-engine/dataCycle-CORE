@@ -34,15 +34,15 @@ module DataCycleCore
       # The contents this concept stands for directly: its own, plus the ones its mappings' targets
       # classify - a `related` link makes this concept classify the target's contents too. Narrower
       # than #linked_contents, which also covers what a descendant classifies.
+      #
+      # One list of concept ids rather than `concept_id = ? OR concept_id IN (...)`: the OR keeps
+      # index_concept_contents_on_concept_id out of the plan, which then probes concept_contents once
+      # per thing - 0.8 s for every concept classifying nothing, twice per concept a destroy takes
+      # along (Redmine #52535).
       def assigned_things
-        mapped_ids = DataCycleCore::ConceptLink.related.where(parent_id: id).select(:child_id)
+        concept_ids = [id, *DataCycleCore::ConceptLink.related.where(parent_id: id).pluck(:child_id)]
 
-        DataCycleCore::Thing.where(
-          id: DataCycleCore::ConceptContent
-            .where(concept_id: id)
-            .or(DataCycleCore::ConceptContent.where(concept_id: mapped_ids))
-            .select(:content_data_id)
-        )
+        DataCycleCore::Thing.where(id: DataCycleCore::ConceptContent.where(concept_id: concept_ids).select(:content_data_id))
       end
 
       # Bulk sibling of the mapped_concepts_added/mapped_concepts_removed association callbacks for a

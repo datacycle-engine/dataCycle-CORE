@@ -62,7 +62,7 @@ module DataCycleCore
           assert PIXIE.offered?(poi, 'description', user_who(can_edit: true, can_have_written: true))
           assert_not PIXIE.offered?(poi, 'text', user_who(can_edit: true, can_have_written: true))
           assert_not PIXIE.offered?(poi, 'description', user_who(can_edit: false, can_have_written: true))
-          # the aiLector's right, which projects grant to few roles (data.pixies verwenden)
+          # the aiLector's right, which projects grant to few roles (dataPixies verwenden)
           assert_not PIXIE.offered?(poi, 'description', user_who(can_edit: true, can_have_written: false))
           assert_not PIXIE.offered?(poi, 'description', nil)
         end
@@ -289,7 +289,6 @@ module DataCycleCore
         poi = DataCycleCore::TestPreparations.create_content(template_name: 'POI', data_hash: { name: 'Hochsteinalm mit Anreise', additional_information: [{ name: 'Anreise', description: 'Mit dem Rad über den Uferweg.' }] })
         directions = poi.additional_information.first
 
-        # by id: Thing#== is DuplicateCandidate#<=>, which holds a block and its POI equal
         assert_equal poi.id, directions.embedding_owner.id
         assert_equal poi.id, poi.embedding_owner.id
 

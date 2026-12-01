@@ -1,4 +1,8 @@
-<% identifier = SecureRandom.hex(10) %>
+<%
+  identifier = SecureRandom.hex(10)
+  # a new block exists only for a block's attribute (#47876); elsewhere the text replaces its own
+  new_block = v[:new_block].presence if content.try(:embedded?)
+%>
 
 <li class="ai-lector-row <%= category %>">
   <button
@@ -12,6 +16,7 @@
     data-identifier="<%= identifier %>"
     data-prompt-type="improvement"
     data-locale="<%= I18n.locale %>"
+    <% if new_block %>data-new-block="<%= new_block.to_json %>"<% end %>
   >
     <i class="fa <%= icon %> ai-lector-button-icon" aria-hidden="true"></i>
     <span class="ai-lector-button-label"><%= t("feature.ai_lector.improvements.#{k}", default: k, locale: active_ui_locale) %></span>
@@ -26,7 +31,7 @@
 
   <%= turbo_frame_tag("#{identifier}-diff-overlay", loading: 'lazy',
     src: remote_render_path(
-      options: { overlay_id: "#{identifier}-diff-overlay", identifier:, allow_feedback_loop: v[:allow_feedback_loop] }.to_json,
+      options: { overlay_id: "#{identifier}-diff-overlay", identifier:, allow_feedback_loop: v[:allow_feedback_loop], as_new_block: new_block.present? }.to_json,
       partial: 'data_cycle_core/contents/editors/features/ai_lector_diff_frame'
     ),
     class: 'ai-lector-diff-overlay reveal', data: { reveal: true }) %>

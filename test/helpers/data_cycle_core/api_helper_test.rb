@@ -12,6 +12,11 @@ module DataCycleCore
       def first_available_locale = locale
     end
 
+    # equal to any other, so only ids tell items apart
+    ItemDouble = Struct.new(:id) do
+      def ==(_other) = true
+    end
+
     # Thing.new insists on a template; the cache key only reads id/updated_at/cache_valid_since, so
     # instantiate builds the row those three come from without touching the database.
     def thing_double(id)
@@ -108,6 +113,23 @@ module DataCycleCore
       assert_equal 'x', api_value_format('x', {})
       assert_equal '<x>', api_value_format('x', { 'format' => { 'prepend' => '<', 'append' => '>' } })
       assert_equal '', api_value_format('', { 'format' => { 'prepend' => '<' } })
+    end
+
+    test 'merge_keeping_order keeps the order of a third locale that lists items two others added' do
+      intro, image_de, image_en, text = ['intro', 'image de', 'image en', 'text'].map { |id| ItemDouble.new(id) }
+
+      merged = merge_keeping_order([[intro, image_de, text], [intro, image_en, text], [intro, image_en, image_de, text]])
+
+      assert_equal ['intro', 'image en', 'image de', 'text'], merged.map(&:id)
+    end
+
+    test 'merge_keeping_order takes the earlier locale first and keeps separate copies apart' do
+      intro, image_de, image_en, text = ['intro', 'image de', 'image en', 'text'].map { |id| ItemDouble.new(id) }
+      de_a, de_b, en_a, en_b = ['de a', 'de b', 'en a', 'en b'].map { |id| ItemDouble.new(id) }
+
+      assert_equal ['intro', 'image de', 'image en', 'text'], merge_keeping_order([[intro, image_de, text], [intro, image_en, text]]).map(&:id)
+      assert_equal ['de a', 'de b', 'en a', 'en b'], merge_keeping_order([[de_a, de_b], [en_a, en_b]]).map(&:id)
+      assert_equal ['de a', 'de b'], merge_keeping_order([[de_a, de_b], [de_b, de_a]]).map(&:id)
     end
 
     test 'merge_overlay merges overlay values and skips blanks' do

@@ -188,6 +188,17 @@ module DataCycleCore
               template_name.to_s.underscore.parameterize(separator: '_', locale: I18n.default_locale).camelize
             end
 
+            # The association that holds this class's geometries: a Thing keeps them in geometries,
+            # a Thing::History in geometry_histories.
+            #
+            # @return [Symbol, nil] :geometries, :geometry_histories, or nil on a class with neither.
+            def geometry_association_name
+              return :geometries if reflect_on_association(:geometries).present?
+              return :geometry_histories if reflect_on_association(:geometry_histories).present?
+
+              nil
+            end
+
             private
 
             # The subclass for +template+, not yet registered as a constant.
@@ -239,13 +250,6 @@ module DataCycleCore
               DataCycleCore::ThingTemplate.table_exists?
             rescue ActiveRecord::NoDatabaseError, ActiveRecord::ConnectionNotEstablished, ActiveRecord::StatementInvalid
               false
-            end
-
-            def geometry_association_name
-              return :geometries if reflect_on_association(:geometries).present?
-              return :geometry_histories if reflect_on_association(:geometry_histories).present?
-
-              nil
             end
           end
         end

@@ -144,10 +144,11 @@ module DataCycleCore
       # so cycles cannot loop forever.
       #
       # @param types [Array<String>] the filter parameter types to follow
+      # @param from [Array<Hash>] the filter parameters to start from
       # @return [Set<String>] the referenced collection ids
-      def referenced_ids_nested(types:)
+      def referenced_ids_nested(types:, from: parameters)
         visited = Set.new
-        frontier = self.class.referenced_stored_filter_ids(parameters, types:)
+        frontier = self.class.referenced_stored_filter_ids(from, types:)
 
         until frontier.empty?
           visited.merge(frontier)

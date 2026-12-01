@@ -54,4 +54,11 @@ class DashboardContentLink {
 	}
 }
 
+// pushState records the tile a user opens in history.state.thingId, so the browser's back button
+// returns to the results with that tile scrolled into view.
+export function scrollToVisitedThing() {
+	const thing = document.getElementById(history.state?.thingId);
+	if (thing) requestAnimationFrame(() => thing.scrollIntoView());
+}
+
 export default DashboardContentLink;

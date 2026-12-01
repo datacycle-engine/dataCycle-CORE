@@ -17,7 +17,7 @@ module DataCycleCore
     class ConceptSchemeMetrics
       # @param scheme_ids [Array<String>] the ConceptScheme ids being described
       # @param base_query [DataCycleCore::Filter::Search, nil] result space of the mount for
-      #   thing_count (endpoint or instance-wide, see Mcp::ApiScope). nil = no result space, in
+      #   thing_count (endpoint or instance-wide, see Mcp::BackendScope). nil = no result space, in
       #   which case thing_count is absent from the response.
       def initialize(scheme_ids:, base_query: nil)
         @scheme_ids = Array.wrap(scheme_ids).compact.uniq

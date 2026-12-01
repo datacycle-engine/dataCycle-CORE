@@ -1,3 +1,4 @@
+import { scrollToVisitedThing } from "../components/dashboard_content_link";
 import { parseDataAttribute } from "../helpers/dom_element_helpers";
 import {
 	checkForConditionRecursive,
@@ -37,9 +38,7 @@ export default class MasonryGrid {
 	}
 	scrollToThingAndResize(_) {
 		this.resizeAllMasonryItems();
-
-		const thing = document.getElementById(history.state?.thingId);
-		if (thing) requestAnimationFrame(() => thing.scrollIntoView());
+		scrollToVisitedThing();
 	}
 	removeLoadingAnimation() {
 		if (this.grid.querySelector(":scope > .grid-loading"))

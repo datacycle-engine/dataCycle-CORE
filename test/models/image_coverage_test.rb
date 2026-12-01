@@ -38,12 +38,18 @@ module DataCycleCore
     end
 
     test 'version helpers instrument and return nil when variant generation fails' do
-      @image.stub(:file, failing_file) do
-        assert_nil @image.thumb_preview
-        assert_nil @image.web
-        assert_nil @image.default
-        assert_nil @image.dynamic({ 'width' => 50 })
+      failures = []
+
+      ActiveSupport::Notifications.subscribed(->(*, payload) { failures << payload[:version] }, 'asset_version_generation_failed.datacycle') do
+        @image.stub(:file, failing_file) do
+          assert_nil @image.thumb_preview
+          assert_nil @image.web
+          assert_nil @image.default
+          assert_nil @image.dynamic({ 'width' => 50 })
+        end
       end
+
+      assert_equal ['thumb_preview', 'web', 'default', 'dynamic'], failures
     end
 
     test 'version helpers skip a file ActiveStorage cannot vary, without reporting a failure' do
@@ -59,6 +65,30 @@ module DataCycleCore
       end
 
       assert_empty failures
+    end
+
+    test 'version helpers build no version of a bmp, which libvips cannot open, without reporting a failure' do
+      failures = []
+
+      ActiveSupport::Notifications.subscribed(->(*, payload) { failures << payload[:version] }, 'asset_version_generation_failed.datacycle') do
+        bmp = upload_image('test_rgb.bmp')
+
+        assert_nil bmp.thumb_preview
+        assert_nil bmp.web
+        assert_nil bmp.default
+        assert_nil bmp.dynamic({ 'width' => 50 })
+      end
+
+      assert_empty failures
+    end
+
+    test 'version helpers serve the version of a bmp built while libvips still opened it' do
+      bmp = upload_image('test_rgb.bmp')
+      built = bmp.file.variant(format: 'jpeg')
+      bmp.file.blob.variant_records.create!(variation_digest: built.variation.digest)
+        .image.attach(io: File.open(image_path('test_rgb.jpeg')), filename: 'test_rgb.jpeg')
+
+      assert_equal built.key, bmp.default&.key
     end
 
     test 'format_for_transformation falls back to the default mime type' do

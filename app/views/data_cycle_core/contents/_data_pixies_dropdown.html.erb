@@ -1,0 +1,74 @@
+<%#
+  The header wand: a click dropdown with one entry per dataPixie available for this content --
+  classifying (the classificationPixie modal, unchanged) and each configured compliancePixie
+  check. Click, not hover: hover never fires on touch devices.
+%>
+<% classify = DataCycleCore::Feature['ClassificationPixie']&.allowed?(content) && can?(:update, content) %>
+<% compliance_checks = compliance_pixie_content_checks(content) %>
+
+<% if classify || compliance_checks.present? %>
+  <% dropdown_id = "data_pixies_#{content.id}" %>
+  <div class="data-pixies-dropdown-container">
+    <%= button_tag(
+      tag.i(class: 'fa fa-magic'),
+      type: :button,
+      class: 'button-prime small data-pixies-button',
+      data: {
+        toggle: dropdown_id,
+        dc_tooltip: t('feature.data_pixies.title', locale: active_ui_locale)
+      }
+    ) %>
+
+    <%# the edit view's wand dropdown (_ai_lector), centred below the wand %>
+    <div
+      id="<%= dropdown_id %>"
+      class="dropdown-pane ai-lector-dropdown data-pixies-dropdown"
+      data-dropdown="true"
+      data-hover="false"
+      data-close-on-click="true"
+      data-position="bottom"
+      data-alignment="center"
+    >
+      <ul class="no-bullet">
+        <% if classify %>
+          <%= render 'data_cycle_core/contents/editors/features/ai_lector_section_header',
+                css_class: 'classification', icon: 'fa-tags',
+                title: t('feature.classification_pixie.section_title', locale: active_ui_locale) %>
+
+          <li class="ai-lector-row classification">
+            <%= button_tag type: :button, class: 'ai-lector-button data-pixies-entry', data: { toggle: "classification_pixie_#{content.id}" } do %>
+              <i class="fa fa-tags ai-lector-button-icon" aria-hidden="true"></i>
+              <span class="ai-lector-button-label"><%= t('actions.classify_thing', locale: active_ui_locale) %></span>
+            <% end %>
+          </li>
+        <% end %>
+
+        <% if compliance_checks.present? %>
+          <%= render 'data_cycle_core/contents/editors/features/ai_lector_section_header',
+                css_class: 'compliance', icon: 'fa-balance-scale',
+                title: t('feature.compliance_pixie.section_title', locale: active_ui_locale) %>
+        <% end %>
+
+        <% compliance_checks.each do |check_id, check| %>
+          <li class="ai-lector-row compliance">
+            <%= button_tag type: :button,
+                  class: 'ai-lector-button data-pixies-entry compliance-pixie-content-button',
+                  data: {
+                    check: check_id,
+                    check_title: check['title'],
+                    locale: I18n.locale,
+                    frame_url: compliance_pixie_thing_path(content, check: check_id),
+                    check_url: compliance_check_things_path,
+                    apply_url: compliance_apply_thing_path(content)
+                  } do %>
+              <i class="fa <%= check['icon'] %> ai-lector-button-icon" aria-hidden="true"></i>
+              <span class="ai-lector-button-label"><%= check['title'] %></span>
+            <% end %>
+          </li>
+        <% end %>
+      </ul>
+    </div>
+  </div>
+
+  <%= render 'data_cycle_core/contents/classification_pixie_form', content_id: content.id if classify %>
+<% end %>

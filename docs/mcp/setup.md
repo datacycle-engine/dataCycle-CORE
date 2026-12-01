@@ -4,8 +4,13 @@ Die Engine bringt zwei MCP-Server mit, beide ausgeschaltet:
 
 | Mount | URL | Bereich |
 |---|---|---|
-| global | `POST /api/mcp` | alle Inhalte, die der Nutzer über die API sehen darf, dazu Endpoint-Suche, Klassifizierungsbäume und Schema |
-| endpoint | `POST /api/v4/endpoints/<id>/mcp` | ein veröffentlichter Endpoint (`StoredFilter` mit `api: true`) samt seiner Facetten |
+| global | `POST /api/mcp` | alle Inhalte, die der Nutzer im Backend sieht, dazu Endpoint-Suche, Klassifizierungsbäume und Schema |
+| endpoint | `POST /api/v4/endpoints/<id>/mcp` | eine gespeicherte Suche oder Merkliste, die der Nutzer im Backend öffnen darf, samt ihrer Facetten |
+
+Beide Server folgen dem Backend, nicht der API: Sie zeigen die Inhalte, die der Nutzer im Dashboard
+oder in der Merkliste sieht, also unter seinen erzwungenen Benutzerfiltern, und damit auch
+abgelaufene Inhalte. Nur die Darstellung eines Inhalts kommt aus der APIv4, ohne deren Filter für
+verknüpfte Inhalte.
 
 Instanzspezifisches (Test-Endpoints, Prüfabfragen mit Sollwerten, Beschreibungen der eigenen Bäume)
 gehört ins Repo der Instanz, nicht hierher.
@@ -105,8 +110,9 @@ sie gemessen wurden. Die Zählungen von `search_contents` sind immer aktuell.
 
 ## Fallstricke
 
-- **401 bei jedem Tool**: der Token fehlt oder ist ungültig, oder der Endpoint hat `api: false`; alle
-  Fälle antworten absichtlich gleich. Erst den Token gegen `/api/mcp` prüfen, dann die Endpoint-ID.
+- **401 bei jedem Tool**: der Token fehlt oder ist ungültig, oder der Nutzer darf die gespeicherte
+  Suche oder Merkliste im Backend nicht öffnen; alle Fälle antworten absichtlich gleich. Erst den
+  Token gegen `/api/mcp` prüfen, dann die Endpoint-ID.
 - **Tools fehlen**: Mount oder `:write_enabled:` ist aus, oder der Client cacht die Tool-Liste. Nach
   einer Änderung `web` und den Client neu starten.
 - **Attributnamen beim Schreiben** kommen aus `list_writable_attributes`, nicht aus `get_schema`: ein

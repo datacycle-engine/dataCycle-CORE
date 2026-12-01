@@ -77,7 +77,7 @@ module DataCycleCore
       test 'an entry hangs off the endpoint it was measured against' do
         endpoint = DataCycleCore::StoredFilter.create!(name: 'mcp query log test', user_id: @user.id, api: true)
 
-        record(tool: DataCycleCore::Mcp::Tools::SearchContents, arguments: {}, stored_filter: endpoint)
+        record(tool: DataCycleCore::Mcp::Tools::SearchContents, arguments: {}, collection: endpoint)
 
         assert_equal endpoint.id, logged.activitiable_id
       end
@@ -90,9 +90,9 @@ module DataCycleCore
 
       private
 
-      def record(tool:, arguments:, result: nil, error: nil, stored_filter: nil)
+      def record(tool:, arguments:, result: nil, error: nil, collection: nil)
         DataCycleCore::Mcp::QueryLog.record(
-          context: { current_user: @user, stored_filter: },
+          context: { current_user: @user, collection: },
           tool:,
           arguments:,
           result:,

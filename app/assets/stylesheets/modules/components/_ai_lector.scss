@@ -1,5 +1,5 @@
 // ============================================================
-// data.pixies (AiLector)
+// dataPixies (AiLector)
 // Tokens live in _settings.scss (:root custom-props). Each Pixie
 // section sets a scoped --pixie-accent so both share one system.
 // ============================================================
@@ -18,10 +18,28 @@
     --pixie-accent: var(--orange);
   }
 
-  // the text pixies' wand, which keeps its colour as a row
+  // the text pixies (description, image description): the purple is the proofingPixie's
   .text-pixie {
-    --pixie-accent: var(--pixie-brand);
+    --pixie-accent: var(--light-blue);
   }
+
+  .compliance {
+    --pixie-accent: var(--compliance-accent);
+  }
+
+  // the detail view's wand only (_data_pixies_dropdown)
+  .classification {
+    --pixie-accent: var(--primary-color);
+  }
+}
+
+// The detail view's wand and its dropdown (_data_pixies_dropdown): the shared .dropdown-pane
+// (_base.scss) sits at calc(100% + 17px) of its offset parent and points its arrow at the middle
+// of the trigger, so that parent has to be the wand's own box, as for .watch-list-dropdown. Flex
+// rather than inline-block keeps a line box from adding height under the round button.
+.data-pixies-dropdown-container {
+  position: relative;
+  display: inline-flex;
 }
 
 // Everything but the press: _pixie_generate_button.scss carries the look this button shares with
@@ -53,7 +71,7 @@
     }
   }
 
-  // ---- Section header ("Proofing Pixie" / "Targeting Pixie") ----
+  // ---- Section header ("proofingPixie" / "targetingPixie") ----
   .ai-lector-section-header {
     display: flex;
     align-items: flex-start;
@@ -100,7 +118,9 @@
       gap: 0.6rem;
       width: 100%;
       margin: 0;
-      padding: 0.5rem 0.9rem;
+      // indented to the section title (header padding + icon + gap), so a row reads as part of
+      // the pixie above it
+      padding: 0.5rem 0.9rem 0.5rem 2.5rem;
       text-align: left;
       font-weight: 500;
       line-height: 1.3;

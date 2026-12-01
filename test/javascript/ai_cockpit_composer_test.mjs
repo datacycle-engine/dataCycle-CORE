@@ -3,7 +3,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chatUrl } from "../../app/assets/javascripts/ai_cockpit/chat_url.js";
-import { fillPrompt } from "../../app/assets/javascripts/ai_cockpit/composer.js";
+import {
+	fillPrompt,
+	focusesField,
+	syncModel,
+} from "../../app/assets/javascripts/ai_cockpit/composer.js";
 
 const chat = {
 	base: "https://ai.example.com",
@@ -63,4 +67,21 @@ test("fillPrompt keeps the previous prompt once the user has edited the field", 
 	const second = fillPrompt(`${first.value} ins Englische`, "Event-Daten prüfen", first.pick);
 
 	assert.equal(second.value, "Pressetext übersetzen ins Englische\n\nEvent-Daten prüfen");
+});
+
+test("focusesField takes a click on the composer's box to the field, but not one on its controls", () => {
+	const at = (control) => ({ closest: (selector) => (control && selector.split(", ").includes(control) ? {} : null) });
+
+	assert.equal(focusesField(at(null)), true);
+	for (const control of ["button", "a", "textarea", "label", '[role="menuitemradio"]', ".ac-popover"])
+		assert.equal(focusesField(at(control)), false, control);
+});
+
+test("syncModel puts the model chosen in one select into the hidden field and the other select", () => {
+	const field = { value: "datacycle-medium" };
+	const selects = [{ value: "datacycle-medium" }, { value: "datacycle-medium" }];
+
+	syncModel("datacycle-free", field, selects);
+
+	assert.deepEqual([field.value, ...selects.map((select) => select.value)], ["datacycle-free", "datacycle-free", "datacycle-free"]);
 });

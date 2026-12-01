@@ -176,6 +176,7 @@ de:
       roles: "Rolle ansehen"
       groups: "Gruppen ansehen"
       mcp: "Inhalte, die das Konto sehen darf, über MCP abfragen"
+      ai_cockpit: "Chats und Workflows im KI-Cockpit ansehen, Workflows ausführen und schalten, Benutzer anlegen"
       address: "Anschrift ansehen"
       phone: "Telefonnummer ansehen"
 

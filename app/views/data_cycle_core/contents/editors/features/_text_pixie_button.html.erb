@@ -3,13 +3,14 @@
   the descriptionPixie (#47878), named by +pixie+. The locale is the editor's own: the form renders
   the other translations of an attribute without reloading, so a wand in one of those asks for its
   own language rather than for the page's. As a +row+ of the aiLector's dropdown it is labelled
-  like the dropdown's other rows.
+  like the dropdown's other rows and shows the pixie's own icon (PixieHelper#text_pixie_icon).
 %>
 <% text = t("feature.#{pixie}.generate_for", data: translated_attribute_label(local_assigns[:key], local_assigns[:definition], content), locale: active_ui_locale) %>
 <%= render 'data_cycle_core/contents/editors/features/pixie_generate_button',
       content: content,
       pixie: pixie,
       css_class: ['text-pixie-button', "#{pixie.dasherize}-button", ('ai-lector-button' if local_assigns[:row])].compact.join(' '),
+      icon: (text_pixie_icon(pixie) if local_assigns[:row]),
       icon_class: ('ai-lector-button-icon' if local_assigns[:row]),
       label: (tag.span(text, class: 'ai-lector-button-label') if local_assigns[:row]),
       tooltip: text,

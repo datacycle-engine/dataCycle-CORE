@@ -3,12 +3,17 @@
 module DataCycleCore
   module Webhook
     class Base
+      # Runs on the content's save path, after its commit, where a raising hook would skip the remaining
+      # systems and the rest of the save's aftermath, and fail an importer's whole step. The two errors
+      # rescued below are reported instead, among them a stored filter behind an export endpoint that
+      # names no filter method (Error::Filter::UnknownFilterMethodError): the content is not exported to
+      # that system.
       def self.execute_all(data, action, external_system_id: nil)
         return if data.try(:prevent_webhooks) == true
 
         webhooks_for(action, data, external_system_id:).each do |utility_object|
           execute(utility_object, data)
-        rescue SystemStackError => e
+        rescue SystemStackError, DataCycleCore::Error::Filter::UnknownFilterMethodError => e
           ActiveSupport::Notifications.instrument 'webhooks_failed.datacycle', {
             exception: e,
             action:,

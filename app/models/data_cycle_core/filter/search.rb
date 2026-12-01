@@ -7,7 +7,11 @@ module DataCycleCore
     # Provides chainable filter methods that can be combined to build complex queries.
     class Search < QueryBuilder
       include Common::Advanced
+      include Common::AdvancedNumeric
       include Common::Classification
+      # Before Common::Date: in_schedule lived there, and a host prepend on Common::Date
+      # (data-cycle-burgenland's) has to keep winning over Common::Schedule#in_schedule.
+      include Common::Schedule
       include Common::Date
       include Common::External
       include Common::Id
@@ -24,6 +28,7 @@ module DataCycleCore
       include Common::Embedding
       include Sortable
       include DataCycleCore::Common::TsQueryHelpers
+      include FilterMethods
 
       def initialize(locale: ['de'], query: nil, include_embedded: false, cached_result: false)
         @cached_result = cached_result
@@ -39,6 +44,10 @@ module DataCycleCore
             :external_source,
             :external_systems,
             :parent,
+            # ThingHelper#event_period_dates resolves the tile's overlay schedule through
+            # Content#load_schedule, which answers from a loaded association - three queries per
+            # event tile otherwise
+            :schedules,
             concepts: [:concept_path, :concept_scheme],
             # what Content::ContentRelations#display_concepts reads, and it checks these two
             # associations before deciding whether it may answer from the loaded relation
@@ -272,11 +281,7 @@ module DataCycleCore
       end
 
       def boolean(value, filter_method)
-        if respond_to?(filter_method)
-          send(filter_method, value)
-        else
-          self
-        end
+        apply_named_filter(filter_method, value)
       end
 
       def with_geom(value)

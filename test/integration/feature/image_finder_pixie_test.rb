@@ -64,7 +64,7 @@ module DataCycleCore
         value = { 'thing' => @source.id, 'external_system' => @space.id, 'max_distance' => count == 1 ? 0.09 : 0.2 }
         get root_path, params: { f: { 'similar' => { 'c' => 'a', 'n' => 'similar_to', 't' => 'similar_to', 'v' => value } }, language: ['all'], mode: 'grid' }
 
-        assert_select '#search-results li.grid-item', count
+        assert_select deferred_results, 'li.grid-item', count
       end
     end
 
@@ -144,7 +144,7 @@ module DataCycleCore
       get href
 
       assert_response :success
-      assert_equal [@similar.id, @also_similar.id], css_select('#search-results li.grid-item').pluck('id')
+      assert_equal [@similar.id, @also_similar.id], deferred_results.css('li.grid-item').pluck('id')
     end
 
     # The tiles load as the dashboard's grid loads its own (FilterConcern#set_grid_variables): what a

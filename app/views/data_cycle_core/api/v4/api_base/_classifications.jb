@@ -21,7 +21,7 @@ concepts&.each do |item|
   classifications << if flat_graph?
                        graph_node_reference(item)
                      else
-                       Rails.cache.fetch(api_v4_cache_key(item, new_options[:languages], new_options[:include], new_options[:fields], @api_subversion, nil, new_options[:classification_trees]), expires_in: 1.year + Random.rand(7.days)) do
+                       Rails.cache.fetch(api_v4_cache_key(item, new_options[:languages], new_options[:include], new_options[:fields], @api_subversion, nil), expires_in: 1.year + Random.rand(7.days)) do
                          I18n.with_locale(item.first_available_locale(new_options[:languages])) do
                            render 'classification', content: item, options: new_options.dup, key: key
                          end

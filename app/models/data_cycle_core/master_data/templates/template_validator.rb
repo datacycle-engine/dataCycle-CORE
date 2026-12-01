@@ -4,6 +4,8 @@ module DataCycleCore
   module MasterData
     module Templates
       class TemplateValidator
+        include DuplicateCandidateValidation
+
         TRANSLATED_COLUMS = ['content', 'slug'].freeze
 
         attr_reader :errors
@@ -38,6 +40,8 @@ module DataCycleCore
             validate_schema_types!(template[:data], prefix)
             validate_locale_inheritance!(template[:data], prefix)
             validate_compute_deferral_order!(template.dig(:data, :properties), prefix)
+            validate_overlapping_schedule!(template[:data], prefix)
+            validate_duplicate_judge!(template[:data], prefix)
           end
 
           @errors

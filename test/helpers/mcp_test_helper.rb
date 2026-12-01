@@ -77,6 +77,16 @@ module DataCycleCore
       nil
     end
 
+    # Runs the block with +user+'s ability minus +action+ on +subject+: core grants some of what the
+    # mounts check to every role (`show` on every saved search and watch list, show_common), so no
+    # fixture user lacks it.
+    def without_permission(user, action, subject, conditions = {}, &)
+      ability = DataCycleCore::Ability.new(user)
+      ability.cannot(action, subject, conditions)
+
+      DataCycleCore::Ability.stub(:new, ability, &)
+    end
+
     # Releases the write tools on the named mounts for the block. Here rather than per test file
     # because Feature::Mcp memoizes its configuration: the reload has to happen INSIDE the stubbed
     # window and again afterwards, and a copy that forgets the second one leaks the write tools into

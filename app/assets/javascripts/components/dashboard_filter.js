@@ -19,8 +19,6 @@ class DashboardFilter {
 			.find("input.fulltext-search-field")
 			.first();
 		this.$clickableMenus = this.$searchForm.find(".clickable-menu");
-		this.$primaryClickableMenu =
-			this.$defaultFilterContainer.find(".clickable-menu");
 		this.$filterTagsContainer = this.$searchForm.find(".filtertags").first();
 		this.$languageSelectContainer = this.$searchForm
 			.find(".clickable-menu.language-filter")
@@ -28,7 +26,6 @@ class DashboardFilter {
 		this.$languageTags = this.$searchForm
 			.find(".languagetags .tags-container")
 			.first();
-		this.categoryFilterHeights = [];
 		this.addFilterPath = this.$searchForm.data("addFilterPath");
 		this.addTagGroupPath = this.$searchForm.data("addTagGroupPath");
 		this.$sortableTypeSelect = this.$searchForm
@@ -175,40 +172,6 @@ class DashboardFilter {
 		if (!Object.keys(value).length) value[$parent.data("id")] = null;
 
 		this.addTagGroup(value);
-	}
-	defaultFilterMouseEnter(event) {
-		const childList = $(event.currentTarget).find("ul").first();
-		if (
-			childList.length &&
-			Math.round($(".off-canvas-content").outerHeight()) <
-				Math.round(childList.outerHeight() + childList.offset().top + 150)
-		) {
-			$(".off-canvas-content").css(
-				"height",
-				childList.outerHeight() + childList.offset().top + 150,
-			);
-		}
-
-		this.categoryFilterHeights.push(
-			$(event.currentTarget).find("ul").height() || 0,
-		);
-		const height = Math.max.apply(null, this.categoryFilterHeights);
-		$(event.currentTarget)
-			.parentsUntil("#primary_nav_wrap")
-			.find("ul:visible")
-			.each((_, elem) => {
-				$(elem).css("min-height", height);
-			});
-	}
-	defaultFilterMouseLeave(event) {
-		this.categoryFilterHeights.pop();
-		const height = Math.max.apply(null, this.categoryFilterHeights);
-		$(event.currentTarget)
-			.parentsUntil("#primary_nav_wrap")
-			.find("ul:visible")
-			.each((_, elem) => {
-				$(elem).css("min-height", height);
-			});
 	}
 	switchAdvancedAttributesInput(elem) {
 		const newTarget = $(elem).find("> .advanced-filter-selector");
@@ -416,16 +379,6 @@ class DashboardFilter {
 	initClickableMenu() {
 		if (!this.$clickableMenus.length) return;
 
-		this.$primaryClickableMenu.on(
-			"mouseenter",
-			"li.active, li.active li",
-			this.defaultFilterMouseEnter.bind(this),
-		);
-		this.$primaryClickableMenu.on(
-			"mouseleave",
-			"li.active, li.active li",
-			this.defaultFilterMouseLeave.bind(this),
-		);
 		this.$clickableMenus.on(
 			"click",
 			"input",
@@ -451,7 +404,8 @@ class DashboardFilter {
 	clickOnMainFilter(event) {
 		if (
 			$(event.currentTarget).hasClass("active") &&
-			!$(event.target).parentsUntil(".clickable-menu").filter("ul").length
+			!$(event.target).parentsUntil(".clickable-menu").addBack().filter("ul")
+				.length
 		) {
 			$(event.currentTarget).trigger("exit");
 			clearTimeout(this.leaveDebounceTimer);
@@ -459,7 +413,6 @@ class DashboardFilter {
 			$(".clickable-menu .active").removeClass("active");
 			$(event.currentTarget)
 				.addClass("active")
-				.trigger("mouseenter")
 				.trigger("dc:clickableMenu:show");
 			const list = $(event.currentTarget).find("> ul");
 			if (!list.length) return;

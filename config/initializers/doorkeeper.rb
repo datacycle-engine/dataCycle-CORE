@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
-# An initializer can autoload neither Feature::AiCockpit nor OauthAccessTokenStrategy, so this reads the
-# feature's switch from the configuration, and mcp below is OauthAccessTokenStrategy::SCOPE written out.
+# An initializer can autoload neither Feature::AiCockpit nor the token strategies, so this reads the
+# feature's switch from the configuration, and mcp and ai_cockpit below are the SCOPEs of
+# OauthAccessTokenStrategy and AiCockpitAccessTokenStrategy written out.
 ai_cockpit = DataCycleCore.features.dig(:ai_cockpit, :enabled)
 
 Doorkeeper.configure do
@@ -9,11 +10,15 @@ Doorkeeper.configure do
 
   base_controller 'DataCycleCore::ApplicationController'
   default_scopes :public
-  optional_scopes :openid, :profile, :email, :roles, :groups, *(:mcp if ai_cockpit)
+  optional_scopes :openid, :profile, :email, :roles, :groups, *([:mcp, :ai_cockpit] if ai_cockpit)
 
   # Open WebUI forwards the token on every tool call and refreshes it shortly before it expires.
-  # Without a refresh token it deletes its session instead, and the chat loses its tools.
-  use_refresh_token { |context| DataCycleCore::OauthAccessTokenStrategy.mcp_credential?(context.client, context.scopes) }
+  # Without a refresh token it deletes its session instead, and the chat loses its tools. The
+  # KI-Plattform's central instance keeps an ai_cockpit token for its portal, and renews it once it
+  # has expired.
+  use_refresh_token do |context|
+    [DataCycleCore::OauthAccessTokenStrategy, DataCycleCore::AiCockpitAccessTokenStrategy].any? { |strategy| strategy.credential?(context.client, context.scopes) }
+  end
 
   # A signed-out user is redirected from here, not thrown to warden's failure app: that would store the request
   # with prompt=login still in it, which asks for a second sign-in after the first. The redirect also lets
@@ -29,8 +34,13 @@ Doorkeeper.configure do
     current_user
   end
 
-  authorize_resource_owner_for_client do |client, resource_owner|
-    DataCycleCore::OauthClient.authorized?(client, resource_owner)
+  # doorkeeper-openid_connect validates a signed-out user's request too, after the authenticator above has sent
+  # them to the sign-in, and answers prompt=none with login_required only if the request is valid. That request
+  # issues no grant, so the gate passes it and decides once the user has signed in.
+  authorize_resource_owner_for_client do |application, resource_owner|
+    next true if resource_owner.nil?
+
+    DataCycleCore::OauthClient.authorized?(application, resource_owner)
   end
 
   admin_authenticator do |_routes|
@@ -60,6 +70,10 @@ end
 Doorkeeper::OpenidConnect.configure do
   # OIDC Discovery 1.0 4.3: the discovery issuer and every ID token's iss must be this same URL, and ID tokens are built without a request to take a host from
   issuer { Rails.application.config.action_mailer.default_url_options.slice(:protocol, :host).values.join('://') }
+
+  # The endpoints the discovery document lists take the issuer's protocol. With the gem's default, http outside production, Open WebUI on an https
+  # development instance (datacycle-docker's netbird overlay) would post its token request to port 80, where traefik answers with a 308 that Open WebUI does not follow.
+  protocol { Rails.application.config.action_mailer.default_url_options[:protocol] }
 
   signing_key(
     if (path = ENV['OPENID_CONNECT_PRIVATE_KEY_PEM_FILE']).present? && File.exist?(path)

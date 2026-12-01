@@ -36,8 +36,20 @@ module DataCycleCore
       assert_kind_of(ActiveRecord::Relation, @label.stored_filters)
     end
 
-    test 'sort_concepts_alphabetically! runs the ordering update' do
-      assert_nothing_raised { @label.sort_concepts_alphabetically! }
+    test 'sort_concepts_alphabetically! renumbers the tree depth-first by name' do
+      scheme = DataCycleCore::ConceptScheme.create!(name: 'Coverage Alphabetical Tree')
+      rows = [
+        { external_key: 'alphabetical:1', name: 'Charlie', order_a: 1 },
+        { external_key: 'alphabetical:2', name: 'Alpha', order_a: 2 },
+        { external_key: 'alphabetical:3', name: 'Zulu', parent_external_key: 'alphabetical:2', order_a: 3 },
+        { external_key: 'alphabetical:4', name: 'Yankee', parent_external_key: 'alphabetical:2', order_a: 4 },
+        { external_key: 'alphabetical:5', name: 'Bravo', order_a: 5 }
+      ]
+      scheme.upsert_all_external_concepts(rows)
+
+      scheme.sort_concepts_alphabetically!
+
+      assert_equal(['Alpha', 'Yankee', 'Zulu', 'Bravo', 'Charlie'], scheme.concepts.reorder(:order_a).pluck(:internal_name))
     end
 
     test 'to_csv_for_mappings exports the classification paths' do

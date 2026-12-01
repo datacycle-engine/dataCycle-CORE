@@ -158,7 +158,8 @@ module DataCycleCore
                     'dct:modified' => { 'type' => 'string', 'format' => 'date-time' },
                     'dc:score' => { 'type' => 'number' },
                     'dc:duplicateMethod' => { 'type' => 'array', 'items' => { 'type' => 'string' } },
-                    'dc:falsePositive' => { 'type' => 'boolean' }
+                    'dc:falsePositive' => { 'type' => 'boolean' },
+                    'dc:reason' => { 'type' => 'string' }
                   }
                 }
               }

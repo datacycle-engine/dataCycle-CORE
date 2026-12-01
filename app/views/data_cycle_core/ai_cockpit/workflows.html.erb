@@ -2,7 +2,7 @@
 <%= turbo_frame_tag 'ai-cockpit-workflows' do %>
   <% if ai_cockpit_workflows? %>
     <% if @workflows.nil? %>
-      <%= render layout: 'data_cycle_core/ai_cockpit/tile', locals: { id: 'ac-workflows', title: t('data_cycle_core.ai_cockpit.workflows.title') } do %>
+      <%= render layout: 'data_cycle_core/ai_cockpit/tile', locals: { id: 'ac-workflows', title: t('data_cycle_core.ai_cockpit.workflows.title'), actions: render('data_cycle_core/ai_cockpit/workflows_actions', workflows: nil) } do %>
         <%= render 'data_cycle_core/ai_cockpit/tile_unavailable' %>
       <% end %>
     <% elsif @workflows.empty? %>
@@ -10,12 +10,17 @@
         <%= render 'data_cycle_core/ai_cockpit/workflows_empty' %>
       <% end %>
     <% else %>
-      <%= render layout: 'data_cycle_core/ai_cockpit/tile', locals: { id: 'ac-workflows', title: t('data_cycle_core.ai_cockpit.workflows.title'), link: { label: t('data_cycle_core.ai_cockpit.workflows.all'), url: new_n8n_session_path } } do %>
+      <%= render layout: 'data_cycle_core/ai_cockpit/tile', locals: { id: 'ac-workflows', title: t('data_cycle_core.ai_cockpit.workflows.title'), actions: render('data_cycle_core/ai_cockpit/workflows_actions', workflows: @workflows) } do %>
         <%= render 'data_cycle_core/ai_cockpit/workflows_groups', workflows: @workflows %>
       <% end %>
     <% end %>
 
-    <%# Turbo runs a stream once the frame puts it into the page, so "Auf einen Blick" follows the tile %>
-    <%= turbo_stream.replace('ac-glance', partial: 'data_cycle_core/ai_cockpit/glance', locals: { usage: @usage, workflows: @workflows }) if @workflows %>
+    <%# Turbo runs a stream once the frame puts it into the page, so the briefing and "Auf einen Blick" follow the tile. %>
+    <%# The briefing morphs, so that a focused link of it keeps the focus; "Auf einen Blick" is replaced, which the %>
+    <%# sweep of its gauge notices (javascripts/ai_cockpit/gauge_sweep.js). %>
+    <% if @workflows %>
+      <%= turbo_stream.replace('ac-greeting-lead', partial: 'data_cycle_core/ai_cockpit/briefing', locals: { workflows: @workflows }, method: :morph) %>
+      <%= turbo_stream.replace('ac-glance', partial: 'data_cycle_core/ai_cockpit/glance', locals: { usage: @usage, workflows: @workflows }) %>
+    <% end %>
   <% end %>
 <% end %>

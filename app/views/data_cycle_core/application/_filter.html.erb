@@ -10,6 +10,7 @@
   add_tag_group_path: add_tag_group_path,
   stored_filter: @stored_filter&.id,
   endpoint_id: @stored_filter&.id || @watch_list&.id,
+  reset: (true if @filter_reset),
   mode: @mode,
   ctl_id: @external_system_tree ? DataCycleCore::FilterConcern::EXTERNAL_SYSTEM_TREE_ID : @concept_scheme&.id,
   ct_id: @concept&.id,

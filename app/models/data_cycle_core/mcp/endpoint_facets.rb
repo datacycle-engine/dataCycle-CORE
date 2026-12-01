@@ -40,10 +40,10 @@ module DataCycleCore
         end
       end
 
-      # @param context [Hash] the server context of a tool (:stored_filter, :base_query);
-      #   :stored_filter is absent on the global mount, where the derived branch always applies.
+      # @param context [Hash] the server context of a tool (:collection, :base_query);
+      #   :collection is absent on the global mount, where the derived branch always applies.
       def initialize(context)
-        @stored_filter = context[:stored_filter]
+        @collection = context[:collection]
         @base_query = context[:base_query]
       end
 
@@ -60,11 +60,11 @@ module DataCycleCore
       private
 
       def curated?
-        @stored_filter&.concept_scheme_ids.present?
+        @collection&.concept_scheme_ids.present?
       end
 
       def configured
-        DataCycleCore::ConceptScheme.where(id: @stored_filter.concept_scheme_ids)
+        DataCycleCore::ConceptScheme.where(id: @collection.concept_scheme_ids)
       end
 
       def candidates

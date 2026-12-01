@@ -156,6 +156,9 @@ module DataCycleCore
               structured_content: envelope
             )
           rescue StandardError => e
+            # rescued, an error reaches AppSignal only when reported, as a database outage has to
+            Rails.error.report(e, handled: true) if DataCycleCore::Error.database_unavailable?(e)
+
             # locale as for the result: an error message is the text a client shows the user, and
             # it was the only client-visible text of this server hard-wired to English -- on a
             # German mount too.

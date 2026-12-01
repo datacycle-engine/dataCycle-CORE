@@ -11,4 +11,5 @@
 <%= csp_meta_tag %>
 <%= vite_client_tag %>
 
-<%= dc_favicon_link_tags %>
+<%# a layout with icons of its own sets them as content_for :favicons, e.g. the aiCockpit's app icon %>
+<%= content_for?(:favicons) ? yield(:favicons) : dc_favicon_link_tags %>

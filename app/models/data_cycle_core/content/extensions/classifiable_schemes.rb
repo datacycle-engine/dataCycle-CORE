@@ -56,6 +56,10 @@ module DataCycleCore
         # The attribute one scheme is classified through: the scheme's own, an overlay of it the user
         # may write where the original is read only, or the shared universal_classifications.
         #
+        # A scheme whose own attribute follows the template, Inhaltstypen through data_type, is classified
+        # through none of the three: universal_classifications would give the content a second
+        # Inhaltstyp, which a filter on it matches (#53645).
+        #
         # Public because it is also the write path's re-verification: an apply request names the
         # property key the form was rendered with, and the content_classifier gem's
         # Base#resolve_property_name_for_apply resolves it again through here so a tampered request
@@ -63,9 +67,11 @@ module DataCycleCore
         #
         # @param scheme_properties [Hash] the classification properties that name one scheme
         # @param user [DataCycleCore::User, nil]
-        # @return [String, nil] nil when the user may write none of the three
+        # @return [String, nil] nil when the user may write none of the three, or the scheme follows the
+        #   template through its own attribute
         def classifiable_property_name(scheme_properties, user)
           return if user.blank?
+          return if scheme_properties.keys.intersect?(DefaultValue::CONTENT_TYPE_CLASSIFICATION_KEYS)
 
           property_name = scheme_properties.keys.first
 

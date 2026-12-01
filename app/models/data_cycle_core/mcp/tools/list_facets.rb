@@ -3,7 +3,7 @@
 module DataCycleCore
   module Mcp
     module Tools
-      # Lists the facets (ConceptSchemes) of the endpoint scoped by stored_filter -- the
+      # Lists the facets (ConceptSchemes) of the endpoint (context[:collection]) -- the
       # entry point before facet_values needs an id. Which trees those are is decided by
       # Mcp::EndpointFacets (curated or derived from the results) -- shared with resolve_concepts so
       # that both tools see the same section.

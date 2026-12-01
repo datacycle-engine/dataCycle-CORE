@@ -76,17 +76,6 @@ module DataCycleCore
         def works_as_n8n_owner?(ability)
           ability.can?(:work_as_owner, :n8n_workflows)
         end
-
-        # The permissions of this feature that a user group grants its members (roles/common.yml), taken
-        # from the permissions list so that the user group form offers what the role files grant.
-        #
-        # @return [Array<String>] e.g. ["openwebui_chat", "n8n_workflows"]
-        def user_group_permissions
-          DataCycleCore::Abilities::PermissionsList.list
-            .select { |permission| permission[:definition].try(:feature) == self }
-            .filter_map { |permission| permission[:condition].try(:permission_key)&.to_s }
-            .uniq
-        end
       end
     end
   end

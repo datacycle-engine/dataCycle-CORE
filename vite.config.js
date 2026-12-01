@@ -18,6 +18,15 @@ export default ({ mode }) => {
 			// as open-data-cycle-manuel.pxlpnt.net where the stack publishes no ports, which
 			// vite answers with "host not allowed" until it is listed here.
 			allowedHosts: (process.env.VITE_ALLOWED_HOSTS ?? "").split(",").filter(Boolean),
+			// Where the HMR socket goes when vite answers under a name other than the page's. Under
+			// OrbStack the page is on nginx's domain and vite on web.<project>.orb.local, which OrbStack
+			// serves with TLS on port 443 rather than on vite's own. vite accepts this host without
+			// VITE_ALLOWED_HOSTS.
+			hmr: {
+				host: process.env.VITE_HMR_HOST || undefined,
+				// vite-plugin-ruby < 5.2.6 sets vite's own port only while the key is absent, not just undefined
+				...(process.env.VITE_HMR_CLIENT_PORT && { clientPort: Number(process.env.VITE_HMR_CLIENT_PORT) }),
+			},
 		},
 		build: {
 			chunkSizeWarningLimit: 5000,

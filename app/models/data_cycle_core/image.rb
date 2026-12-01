@@ -20,6 +20,14 @@ module DataCycleCore
 
     DEFAULT_MIME_TYPE = 'image/jpeg'
 
+    # ActiveStorage's variable_content_types that libvips refuses. #processed_variant serves a variant of
+    # them built before, but builds no new one; off that list, file.variant would raise InvariableError.
+    #
+    # libvips has no loader of its own for them. Before Rails 8.1.3.1 it opened them through magickload,
+    # which Rails 8.1.3.1 blocks (Vips.block_untrusted): a new variant would raise "VipsForeignLoad: ...
+    # is not a known file format".
+    LIBVIPS_REFUSED_CONTENT_TYPES = ['image/bmp', 'image/vnd.adobe.photoshop', 'image/vnd.microsoft.icon'].freeze
+
     IM_COLORSPACE_MAPPINGS = {
       'srgb' => 'sRGB',
       'cmyk' => 'CMYK',
@@ -158,71 +166,61 @@ module DataCycleCore
     end
 
     def thumb_preview(transformation = {})
-      return unless versionable?
-
-      file.variant(resize_to_fit: [300, 300], colourspace: 'srgb', format: format_for_transformation(transformation['format'])).processed
-    rescue StandardError => e
-      ActiveSupport::Notifications.instrument 'asset_version_generation_failed.datacycle', {
-        exception: e,
-        asset: self,
-        version: 'thumb_preview'
-      }
-      nil
+      processed_variant('thumb_preview') do
+        file.variant(resize_to_fit: [300, 300], colourspace: 'srgb', format: format_for_transformation(transformation['format']))
+      end
     end
 
     # Absolute URL of the web version (#web), which the web_url property of an image template stores
     # (Utility::Compute::Image.web_url). The version is generated on the first call.
     #
-    # @return [String, nil] nil without a file, for one ActiveStorage cannot vary (an svg), or where
-    #   generating the version fails
+    # @return [String, nil] nil without a file, for one ActiveStorage cannot vary (an svg), for a bmp
+    #   without a web version built before (LIBVIPS_REFUSED_CONTENT_TYPES), or where generating it fails
     def web_url
       DataCycleCore::ActiveStorageService.with_current_options { web&.url }
     end
 
     def web(transformation = {})
-      return unless versionable?
-
-      file.variant(resize_to_limit: [2048, 2048], format: format_for_transformation(transformation['format'])).processed
-    rescue StandardError => e
-      ActiveSupport::Notifications.instrument 'asset_version_generation_failed.datacycle', {
-        exception: e,
-        asset: self,
-        version: 'web'
-      }
-      nil
+      processed_variant('web') do
+        file.variant(resize_to_limit: [2048, 2048], format: format_for_transformation(transformation['format']))
+      end
     end
 
     def default(transformation = {})
-      return unless versionable?
-
-      file.variant(format: format_for_transformation(transformation['format'])).processed
-    rescue StandardError => e
-      ActiveSupport::Notifications.instrument 'asset_version_generation_failed.datacycle', {
-        exception: e,
-        asset: self,
-        version: 'default'
-      }
-      nil
+      processed_variant('default') do
+        file.variant(format: format_for_transformation(transformation['format']))
+      end
     end
 
     def dynamic(transformation = {})
+      processed_variant('dynamic') do
+        if transformation['width'].present? || transformation['height'].present?
+          file.variant(resize_to_fit: [transformation['width']&.to_i || nil, transformation['height']&.to_i || nil], format: format_for_transformation(transformation['format']))
+        else
+          file.variant(format: format_for_transformation(transformation['format']))
+        end
+      end
+    end
+
+    private
+
+    # The block builds the variant behind the versionable? guard and inside the rescue: an image without
+    # a file never reaches format_for_transformation, and `dynamic(nil)` is reported as a failed version.
+    def processed_variant(version)
       return unless versionable?
 
-      if transformation['width'].present? || transformation['height'].present?
-        file.variant(resize_to_fit: [transformation['width']&.to_i || nil, transformation['height']&.to_i || nil], format: format_for_transformation(transformation['format'])).processed
-      else
-        file.variant(format: format_for_transformation(transformation['format'])).processed
-      end
+      variant = yield
+      return variant.processed unless LIBVIPS_REFUSED_CONTENT_TYPES.include?(file.content_type)
+
+      variant if variant.image.present?
     rescue StandardError => e
       ActiveSupport::Notifications.instrument 'asset_version_generation_failed.datacycle', {
         exception: e,
         asset: self,
-        version: 'dynamic'
+        version:
       }
       nil
     end
-
-    private
 
     # ActiveStorage varies no svg (image/svg+xml is not among its variable_content_types), and the
     # InvariableError of file.variant would be reported as a failed version on every upload.

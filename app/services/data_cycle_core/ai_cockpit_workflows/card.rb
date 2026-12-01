@@ -11,7 +11,8 @@ module DataCycleCore
     # trigger to switch. runnable says whether the start page runs the workflow
     # (DataCycleCore::N8nStarter). scheduled_at is the schedule's next run, paused or not.
     # last_execution is a Hash of id, status (:success, :error, :running, :canceled or :unknown) and
-    # started_at, nil before the first run.
+    # started_at, nil before the first run; the cards a group shows add the result_link of a successful
+    # run (ResultLink).
     Card = Data.define(:id, :name, :description, :trigger, :active, :runnable, :scheduled_at, :last_execution) do
       # the triggers the switch turns on and off; a workflow that only another workflow, a failing one
       # (n8n's TRIGGER_COUNT_EXCLUDED_NODES) or the editor starts has none
@@ -130,14 +131,34 @@ module DataCycleCore
         last_execution&.dig(:status) == :running
       end
 
+      # The card's place among the cards of its group, after the prototype's ckSort: failed, running,
+      # switched on, run by hand, paused.
+      #
+      # @return [Integer] 0 to 4
+      def rank
+        return 0 if failed?
+        return 1 if running?
+        return 2 if active
+
+        active.nil? ? 3 : 4
+      end
+
+      # The card's place when its group cuts the cards it shows (CARDS_PER_GROUP): its #rank, except that
+      # a paused workflow counts as switched on, so that a switch moves no card into or out of them.
+      #
+      # @return [Integer] 0 to 3
+      def standing
+        rank == 4 ? 2 : rank
+      end
+
       # @return [ActiveSupport::TimeWithZone, nil] when the workflow runs next, nil while it is paused
       def next_run_at
         scheduled_at if active
       end
 
       # @return [Float] the latest of the last run and the one the schedule names next, by which the
-      #   cards are ordered after the failed ones; a paused schedule counts as well, so that a switch
-      #   moves no card out of the group's first CARDS_PER_GROUP
+      #   cards of one #rank or #standing are ordered; a paused schedule counts as well, so that a
+      #   switch changes it no more than #standing
       def activity_at
         [last_execution&.dig(:started_at), scheduled_at].compact.max.to_f
       end

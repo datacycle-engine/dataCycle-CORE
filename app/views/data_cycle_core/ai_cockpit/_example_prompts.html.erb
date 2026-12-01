@@ -1,0 +1,17 @@
+<%# "Zum Ausprobieren": the questions a first visit finds below the composer, which _welcome.scss shows %>
+<%# while neither tile has anything. A question fills the field as a suggestion does (javascripts/ai_cockpit/composer.js). %>
+<% prompts = ai_cockpit_example_prompts %>
+
+<% if prompts.any? %>
+  <section class="ac-example-prompts" aria-labelledby="ac-example-prompts-title">
+    <h2 id="ac-example-prompts-title" class="ac-example-prompts__title"><%= t('data_cycle_core.ai_cockpit.composer.examples') %></h2>
+    <div class="ac-example-prompts__list">
+      <% prompts.each_with_index do |prompt, index| %>
+        <button type="button" class="ac-example-prompts__item" data-ai-cockpit-prompt="<%= prompt %>">
+          <span class="ac-example-prompts__icon"><%= ai_cockpit_icon(%i[calendar mountain mail][index % 3], size: 16) %></span>
+          <%= prompt %>
+        </button>
+      <% end %>
+    </div>
+  </section>
+<% end %>

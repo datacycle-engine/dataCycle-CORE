@@ -175,6 +175,7 @@ en:
       roles: "View your role"
       groups: "View your groups"
       mcp: "Query the content your account may see, via MCP"
+      ai_cockpit: "View your chats and workflows in the AI cockpit, run and switch your workflows, and create users"
       address: "View your physical address"
       phone: "View your phone number"
 

@@ -1,64 +1,78 @@
 <%# card: AiCockpitWorkflows::Card; own: AiCockpitWorkflows::Group#own, whether the user switches the %>
 <%# workflow and opens it in n8n, which a member cannot for the shared ones; stale: whether the card is %>
-<%# the one last read while n8n does not answer, which shows no status and nothing to switch or run %>
+<%# the one last read while n8n does not answer, which shows no plan and nothing to switch or run. %>
+<%# Title and description, a box with the status and what starts the workflow, and a button with an %>
+<%# icon each to run, switch and edit it; the card glows in the color of its status (_workflows.scss). %>
 <% status = ai_cockpit_workflow_status(card, stale:) %>
+<% icons = ai_cockpit_workflow_icons(card, status) %>
 <% running = status == :running %>
 <% title_id = "ac-workflow-#{card.id}-title" %>
-<% execution_path = ai_cockpit_n8n_path("workflow/#{card.id}/executions/#{card.last_execution[:id]}") if card.last_execution %>
+<% execution = card.last_execution %>
+<% status_path = ai_cockpit_n8n_path("workflow/#{card.id}/executions/#{execution[:id]}") if own && !stale && execution %>
+<% text = running ? t('data_cycle_core.ai_cockpit.workflows.running_hint') : card.description %>
+<%# the result the last run left, e.g. the draft it wrote (AiCockpitWorkflows::ResultLink), after the description %>
+<% result_link = ai_cockpit_result_link(execution[:result_link]) if status == :success %>
+<% result = link_to(result_link[:label], result_link[:url], class: 'ac-workflow__result', aria: { describedby: title_id }) if result_link %>
 
-<%= tag.article class: ['ac-workflow', { 'ac-workflow--stale': stale, 'ac-workflow--running': running }], aria: { labelledby: title_id } do %>
-  <div class="ac-workflow__top">
-    <span class="ac-workflow__trigger">
-      <% if running && card.last_execution[:started_at] %>
-        <%= t('data_cycle_core.ai_cockpit.workflows.started_at', time: ai_cockpit_clock(card.last_execution[:started_at])) %>
-      <% else %>
-        <%= ai_cockpit_icon({ schedule: :calendar, event: :zap, manual: :play }.fetch(card.trigger[:kind]), size: 14, stroke_width: 2.2) unless stale %>
-        <%= ai_cockpit_trigger_label(card.trigger) %>
+<%= tag.article id: "ac-workflow-#{card.id}", class: ['ac-workflow', "ac-workflow--#{status}", { 'ac-workflow--stale': stale }], aria: { labelledby: title_id } do %>
+  <h4 id="<%= title_id %>" class="ac-workflow__title"><%= card.name %></h4>
 
-        <% if own && !stale && !card.active.nil? %>
-          <%= tag.button type: 'button',
-                         id: "ac-switch-#{card.id}",
-                         class: 'ac-switch',
-                         role: 'switch',
-                         aria: { checked: card.active, label: ai_cockpit_switch_label(card) },
-                         data: {
-                           ai_cockpit_switch: ai_cockpit_workflow_active_path(card.id),
-                           switched_on: ai_cockpit_switched_label(card, true),
-                           switched_off: ai_cockpit_switched_label(card, false)
-                         } do %>
-            <span class="ac-switch__thumb" aria-hidden="true"></span>
-          <% end %>
-        <% end %>
+  <% if text || result %>
+    <p class="ac-workflow__text"><%= safe_join([text, result].compact, ' ') %></p>
+  <% end %>
+
+  <div class="ac-workflow__state">
+    <% status_content = capture do %>
+      <%= ai_cockpit_icon(icons[:status], size: 14, class: 'ac-workflow__status-icon') %>
+      <%= ai_cockpit_status_label(card, status) %>
+    <% end %>
+
+    <% if status_path %>
+      <%# the log of the last run, or the run live in n8n %>
+      <%= link_to status_path, class: ['ac-workflow__status', "ac-workflow__status--#{status}"], title: t(running ? 'data_cycle_core.ai_cockpit.workflows.live_title' : 'data_cycle_core.ai_cockpit.workflows.log_title'), aria: { describedby: title_id } do %>
+        <%= status_content %>
+        <%= ai_cockpit_icon(running ? :arrow_up_right : :file_text, size: 14, class: 'ac-workflow__status-link') %>
       <% end %>
-    </span>
+    <% else %>
+      <%= tag.span status_content, class: ['ac-workflow__status', "ac-workflow__status--#{status}"] %>
+    <% end %>
 
-    <%= tag.span class: ['ac-badge', "ac-badge--#{status}", { 'ac-badge--paused': status == :error && card.active == false }] do %>
-      <%= ai_cockpit_icon({ success: :check, error: :triangle_alert, running: :loader_circle }[status], size: 12, stroke_width: 3) if status.in?([:success, :error, :running]) %>
-      <%= t("data_cycle_core.ai_cockpit.workflows.status.#{status}") %>
+    <% unless stale %>
+      <span class="ac-workflow__plan"><%= ai_cockpit_icon(icons[:plan], size: 13, stroke_width: 2.2) %><%= ai_cockpit_plan_label(card) %></span>
     <% end %>
   </div>
 
-  <h4 id="<%= title_id %>" class="ac-workflow__title"><%= card.name %></h4>
-
-  <% if running %>
-    <p class="ac-workflow__text"><%= t('data_cycle_core.ai_cockpit.workflows.running_hint') %></p>
-  <% elsif card.description || (own && !stale && execution_path) %>
-    <p class="ac-workflow__text">
-      <%= card.description %>
-      <% if own && !stale && execution_path %>
-        <a href="<%= execution_path %>" class="ac-workflow__log" aria-describedby="<%= title_id %>"><%= t('data_cycle_core.ai_cockpit.workflows.log') %></a>
-      <% end %>
-    </p>
-  <% end %>
-
   <% if (own || card.runnable) && !stale %>
     <div class="ac-workflow__actions">
-      <%= render('data_cycle_core/ai_cockpit/workflow_run', card:, running:, title_id:) if card.runnable %>
+      <%= render('data_cycle_core/ai_cockpit/workflow_run', card:, running:, failed: status == :error, title_id:) if card.runnable %>
+
+      <% if own && icons[:switch] %>
+        <%# the switch of its schedule or its trigger, which javascripts/ai_cockpit/workflows.js flips %>
+        <%= tag.button type: 'button',
+                       id: "ac-switch-#{card.id}",
+                       class: 'ac-switch',
+                       role: 'switch',
+                       title: ai_cockpit_switch_label(card),
+                       aria: { checked: card.active, label: ai_cockpit_switch_label(card) },
+                       data: {
+                         ai_cockpit_switch: ai_cockpit_workflow_active_path(card.id),
+                         switched_on: ai_cockpit_switched_label(card, true),
+                         switched_off: ai_cockpit_switched_label(card, false)
+                       } do %>
+          <%= ai_cockpit_icon(icons[:switch].first, size: 18, class: 'ac-switch__on') %>
+          <%= ai_cockpit_icon(icons[:switch].last, size: 18, class: 'ac-switch__off') %>
+        <% end %>
+      <% end %>
 
       <% if own && running %>
-        <a href="<%= execution_path %>" class="ac-workflow__action" aria-describedby="<%= title_id %>"><%= t('data_cycle_core.ai_cockpit.workflows.view_in_n8n') %></a>
+        <%# n8n keeps a workflow that runs from being edited %>
+        <button type="button" class="ac-workflow__action ac-workflow__action--locked" aria-disabled="true" aria-describedby="<%= title_id %>" title="<%= t('data_cycle_core.ai_cockpit.workflows.edit_locked') %>">
+          <%= ai_cockpit_icon(:pencil, size: 17) %><span class="ac-sr-only"><%= t('data_cycle_core.ai_cockpit.workflows.edit') %></span>
+        </button>
       <% elsif own %>
-        <a href="<%= ai_cockpit_n8n_path("workflow/#{card.id}") %>" class="ac-workflow__action" aria-describedby="<%= title_id %>"><%= t('data_cycle_core.ai_cockpit.workflows.edit') %></a>
+        <a href="<%= ai_cockpit_n8n_path("workflow/#{card.id}") %>" class="ac-workflow__action" aria-describedby="<%= title_id %>" title="<%= t('data_cycle_core.ai_cockpit.workflows.edit_title') %>">
+          <%= ai_cockpit_icon(:pencil, size: 17) %><span class="ac-sr-only"><%= t('data_cycle_core.ai_cockpit.workflows.edit') %></span>
+        </a>
       <% end %>
     </div>
   <% end %>

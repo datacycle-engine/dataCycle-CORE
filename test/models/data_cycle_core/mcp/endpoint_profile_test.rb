@@ -205,25 +205,25 @@ module DataCycleCore
         assert_empty(profile[:tools].reject { |tool| tool[:status] == 'no_data' })
       end
 
-      # What is judged are the tools of THIS mount, not all of the gem's: download exists only on the
-      # endpoint mount, list_endpoints only instance-wide, the writing ones only under write_enabled.
+      # What is judged are the tools of THIS mount, not all of the gem's: list_endpoints exists only
+      # instance-wide, the writing ones only under write_enabled.
       test 'the verdict covers exactly the tools of the mount' do
         assert_equal TOOL_NAMES, profile_for(@with_geo)[:tools].pluck(:tool)
       end
 
       test 'the endpoint block carries the stored filter identity and whether it is queryable here' do
-        stored_filter = DataCycleCore::StoredFilter.create!(name: 'endpoint profile test', api: true)
-        endpoint = profile_for(@with_geo, stored_filter:, queryable_here: false)[:endpoint]
+        collection = DataCycleCore::StoredFilter.create!(name: 'endpoint profile test', api: true)
+        endpoint = profile_for(@with_geo, collection:, queryable_here: false)[:endpoint]
 
-        assert_equal stored_filter.id, endpoint[:id]
-        assert_equal stored_filter.name, endpoint[:name]
+        assert_equal collection.id, endpoint[:id]
+        assert_equal collection.name, endpoint[:name]
         assert_not endpoint[:queryable_here]
       end
 
       test 'the endpoint block hands over the description without its markup' do
-        stored_filter = DataCycleCore::StoredFilter.create!(name: 'endpoint profile description test', api: true, description: '<p>Touren &amp; Wanderwege</p><p>des Landes.</p>')
+        collection = DataCycleCore::StoredFilter.create!(name: 'endpoint profile description test', api: true, description: '<p>Touren &amp; Wanderwege</p><p>des Landes.</p>')
 
-        assert_equal 'Touren & Wanderwege des Landes.', profile_for(@with_geo, stored_filter:)[:endpoint][:description]
+        assert_equal 'Touren & Wanderwege des Landes.', profile_for(@with_geo, collection:)[:endpoint][:description]
       end
 
       # The instance-wide result space is not an endpoint and gets no invented name -- it would be
@@ -236,19 +236,19 @@ module DataCycleCore
         assert_predicate endpoint[:description], :present?
       end
 
-      # Building the result space sets filter.language to Mcp::QUERY_LANGUAGE ('all') -- in the
-      # controller on the endpoint mount (FilterConcern#build_search_query), in Mcp::ApiScope for a
-      # foreign endpoint_id -- and on EXACTLY THE record that is described afterwards. Read from the
-      # object, describe_endpoint therefore reported 'all' for every endpoint and contradicted
-      # list_endpoints, which reads the same value from an untouched record.
+      # Building the result space sets filter.language to Mcp::QUERY_LANGUAGE ('all') in
+      # Mcp::BackendScope -- for the endpoint mount's own endpoint as for a foreign endpoint_id -- and
+      # on EXACTLY THE record that is described afterwards. Read from the object, describe_endpoint
+      # therefore reported 'all' for every endpoint and contradicted list_endpoints, which reads the
+      # same value from an untouched record.
       test 'the endpoint block reports the maintained language, not the query language of the result space' do
-        stored_filter = DataCycleCore::StoredFilter.create!(name: 'endpoint profile language test', api: true, language: ['de'])
-        base_query = DataCycleCore::Mcp::ApiScope.new(current_user: nil, stored_filter:).base_query
+        collection = DataCycleCore::StoredFilter.create!(name: 'endpoint profile language test', api: true, language: ['de'])
+        base_query = DataCycleCore::Mcp::BackendScope.new(current_user: nil, collection:).base_query
 
-        assert_equal DataCycleCore::Mcp::QUERY_LANGUAGE, stored_filter.language
+        assert_equal DataCycleCore::Mcp::QUERY_LANGUAGE, collection.language
 
         profile = DataCycleCore::Mcp::EndpointProfile.new(
-          stored_filter:, base_query:, tool_names: TOOL_NAMES, queryable_here: true, locale: I18n.default_locale
+          collection:, base_query:, tool_names: TOOL_NAMES, queryable_here: true, locale: I18n.default_locale
         ).call
 
         assert_equal ['de'], profile.dig(:endpoint, :language)
@@ -350,9 +350,9 @@ module DataCycleCore
         DataCycleCore::Filter::Search.new(locale: ['de']).where(id: things.map(&:id))
       end
 
-      def profile_object(things, stored_filter: nil, queryable_here: true, tool_names: TOOL_NAMES)
+      def profile_object(things, collection: nil, queryable_here: true, tool_names: TOOL_NAMES)
         DataCycleCore::Mcp::EndpointProfile.new(
-          stored_filter:,
+          collection:,
           base_query: base_query_for(things),
           tool_names:,
           queryable_here:,
@@ -360,8 +360,8 @@ module DataCycleCore
         )
       end
 
-      def profile_for(*things, stored_filter: nil, queryable_here: true)
-        profile_object(things, stored_filter:, queryable_here:).call
+      def profile_for(*things, collection: nil, queryable_here: true)
+        profile_object(things, collection:, queryable_here:).call
       end
 
       # The measurement list_details reads: its detail entries keep their lists.

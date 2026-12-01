@@ -21,7 +21,7 @@ module DataCycleCore
       class << self
         # Writes a log entry for a tool call.
         #
-        # @param context [Hash] server context of the tool (:current_user, :stored_filter, :request)
+        # @param context [Hash] server context of the tool (:current_user, :collection, :request)
         # @param tool [Class] the Tools::Base subclass whose #call ran
         # @param arguments [Hash] the arguments of the call, unchanged
         # @param result [Hash, Array, String, nil] return value of the tool (for the hit count)
@@ -41,7 +41,7 @@ module DataCycleCore
             request: context[:request],
             # As in the REST logging (`activitiable: @collection`): on the endpoint mount the
             # entry hangs off the endpoint, instance-wide off none.
-            activitiable: context[:stored_filter]
+            activitiable: context[:collection]
           )
         rescue StandardError => e
           # Instrumentation must never turn a successful tool call into an error response: the

@@ -116,6 +116,45 @@ module DataCycleCore
       base.prepend(hook) unless base.ancestors.include?(hook)
     end
 
+    # runs the block as on an instance that does not auto-geocode. The feature's module stays
+    # prepended in the test process (see #ensure_hook_prepended), but each of its branches checks
+    # whether the feature is enabled.
+    def with_auto_geocode_disabled
+      enabled = DataCycleCore.features[:auto_geocode][:enabled]
+      DataCycleCore.features[:auto_geocode][:enabled] = false
+      DataCycleCore::Feature::AutoGeocode.reload
+      yield
+    ensure
+      DataCycleCore.features[:auto_geocode][:enabled] = enabled
+      DataCycleCore::Feature::AutoGeocode.reload
+    end
+
+    # runs the block as on an instance that leaves the contents of these external systems to them,
+    # as every V-Cloud instance does with the others (#45442)
+    #
+    # @param sources [Array<String>] external system names or identifiers
+    # @return [Object] what the block returns
+    def with_excluded_external_sources(sources)
+      previous = DataCycleCore.features[:auto_geocode][:excluded_external_sources]
+      DataCycleCore.features[:auto_geocode][:excluded_external_sources] = sources
+      DataCycleCore::Feature::AutoGeocode.reload
+      yield
+    ensure
+      DataCycleCore.features[:auto_geocode][:excluded_external_sources] = previous
+      DataCycleCore::Feature::AutoGeocode.reload
+    end
+
+    # a geocodable content without coordinates that an import from the given external system created
+    #
+    # @param name [String] unique per test, see create_content
+    # @param identifier [String] the external system's identifier
+    # @return [DataCycleCore::Thing]
+    def imported_content(name, identifier)
+      external_system = DataCycleCore::ExternalSystem.find_by(identifier:)
+
+      create_content(GEOCODE_TEMPLATE, { name:, address: ADDRESS, external_key: name.parameterize, external_source_id: external_system.id })
+    end
+
     def sample_point
       RGeo::Geographic.spherical_factory(srid: 4326).point(9.74965, 47.50311)
     end

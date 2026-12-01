@@ -1267,6 +1267,62 @@ module DataCycleCore
             assert_api_count_result(4)
             assert_equal([@event.id, @poi.id, @poi2.id, @event_poi.id].sort, json_data['@graph'].pluck('@id').sort)
           end
+
+          # A filter nested under graph arrives with symbol keys: its union missed the String comparison
+          # that singled union out and answered 500, raised by Array#to_h on the branches.
+          test 'api/v4/endpoints parameter union nested in graph' do
+            [[@event_poi, [@event]], [@poi, []]].each do |location, expected|
+              params = {
+                filter: {
+                  graph: {
+                    content_location: {
+                      union: [
+                        { contentId: { in: [location.id] } },
+                        { contentId: { in: [@poi2.id] } }
+                      ]
+                    }
+                  }
+                }
+              }
+              post api_v4_stored_filter_path(id: @stored_filter.id), params:, as: :json
+
+              assert_response :success
+              assert_equal(expected.pluck(:id), response.parsed_body['@graph'].pluck('@id'))
+            end
+          end
+
+          # The string form of search used to be dropped from a union branch, which left that branch
+          # without a condition and the union matching every content.
+          test 'api/v4/endpoints parameter union with a search string' do
+            params = {
+              filter: {
+                union: [
+                  { search: 'xqzvwj' },
+                  { contentId: { in: [@poi.id] } }
+                ]
+              }
+            }
+            post api_v4_stored_filter_path(id: @stored_filter.id), params:, as: :json
+
+            assert_api_count_result(1)
+            assert_equal([@poi.id], response.parsed_body['@graph'].pluck('@id'))
+          end
+
+          # see test/models/filter/nested_stored_filter_locale_test.rb
+          test 'api/v4/endpoints parameter union evaluates its branches in the language of the request' do
+            poi = create_content('POI', { 'name' => 'Seehütte am Lenkersee' })
+            I18n.with_locale(:en) { poi.set_data_hash(data_hash: { name: 'Lakeside cabin' }) }
+            perform_enqueued_jobs
+            params = { filter: { union: [{ search: 'Lakeside' }] } }
+
+            post api_v4_stored_filter_path(id: @stored_filter.id), params: params.merge(language: 'en'), as: :json
+
+            assert_includes(response.parsed_body['@graph'].pluck('@id'), poi.id)
+
+            post api_v4_stored_filter_path(id: @stored_filter.id), params: params.merge(language: 'de'), as: :json
+
+            assert_not_includes(response.parsed_body['@graph'].pluck('@id'), poi.id)
+          end
         end
       end
     end

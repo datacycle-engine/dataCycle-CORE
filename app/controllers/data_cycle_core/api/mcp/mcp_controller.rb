@@ -9,9 +9,10 @@ module DataCycleCore
       # No authentication guard of its own: the MCP mounts authenticate in a route block of their own
       # (config/routes.rb), so Warden rejects an anonymous or unresolvable token before any action
       # here runs -- current_user cannot be nil by the time #create is reached. The endpoint mount's
-      # `authorize! :api, @collection` has no counterpart here because there is no endpoint to
-      # authorize; the token itself is the boundary, and what a user then SEES comes from their api
-      # scope filters (Mcp::ApiScope). Both rejections are pinned in mcp_global_authorization_test.
+      # `authorize! :show, @collection` has no counterpart here because there is no endpoint to
+      # authorize; the token itself is the boundary, and what a user then SEES comes from their
+      # backend user filters (Mcp::BackendScope). Both rejections are pinned in
+      # mcp_global_authorization_test.
       class McpController < ApiBaseController
         include DataCycleCore::McpTransportConcern
 
@@ -22,8 +23,8 @@ module DataCycleCore
 
         private
 
-        # base_query: the instance-wide counterpart to FilterConcern#build_search_query (see
-        # Mcp::ApiScope) -- with it the shared search and facet tools run here under the same
+        # base_query: the instance-wide result space from Mcp::BackendScope, which builds the endpoint
+        # mount's as well -- with it the shared search and facet tools run here under the same
         # result-space contract as on the endpoint mount. request: only for the query log
         # (Mcp::QueryLog passes it on to User#log_request_activity, as the REST logging does).
         def server
@@ -31,7 +32,7 @@ module DataCycleCore
             context: {
               current_user:,
               ability: current_ability,
-              base_query: DataCycleCore::Mcp::ApiScope.new(current_user:).base_query,
+              base_query: DataCycleCore::Mcp::BackendScope.new(current_user:).base_query,
               request:
             },
             locale: request_locale

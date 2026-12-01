@@ -53,7 +53,7 @@ module DataCycleCore
       test 'it is not offered to a user who may not have the model write the attribute' do
         opted_in do
           PIXIE.stub(:model_allowed?, false) do
-            # the aiLector's right, which projects grant to few roles (data.pixies verwenden)
+            # the aiLector's right, which projects grant to few roles (dataPixies verwenden)
             assert_not PIXIE.offered?(@poi, 'image', @user)
           end
         end

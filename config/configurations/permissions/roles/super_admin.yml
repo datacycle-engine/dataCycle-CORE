@@ -14,14 +14,15 @@ user_group_actions:
   segment: SubjectByConditions
   parameters: DataCycleCore::UserGroup
 
-# as for admins (admin.yml's user_group_edit_actions): only system_admin.yml hands out the AI cockpit
-# without holding it
+# as for admins (admin.yml's user_group_edit_actions): only system_admin.yml hands out these permissions
+# without holding them
 user_group_edit_actions:
   actions: [create, update, destroy]
   segment: UserGroupsWithinOwnPermissions
   parameters:
     - openwebui_chat
     - n8n_workflows
+    - user_api_create_user
 
 # whitelist of dash_board actions for super_admin (no :manage so the
 # computed-attribute recompute stays reserved for system_admin, see system_admin.yml)
@@ -382,32 +383,10 @@ download_user_info_activity:
   segment: SubjectByConditions
   parameters: DataCycleCore::User
 
-manage_oauth_apps:
-  actions: manage
-  segment: SubjectByConditions
-  parameters: Doorkeeper::Application
-  condition:
-    segment: UsersByRoleAndProvider
-    parameters:
-      - pixelpoint_aad_v2
-
 grafana_dashboards:
   actions: read
   segment: SubjectByConditions
   parameters: :grafana_dashboards
-  condition:
-    segment: UsersByRoleAndProvider
-    parameters:
-      - pixelpoint_aad_v2
-
-live_logs:
-  actions: show
-  segment: SubjectByConditions
-  parameters: :live_logs
-  condition:
-    segment: UsersByRoleAndProvider
-    parameters:
-      - pixelpoint_aad_v2
 
 additional_menu_links:
   actions: show

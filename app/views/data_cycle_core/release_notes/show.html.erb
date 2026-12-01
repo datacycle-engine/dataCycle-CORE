@@ -1,0 +1,7 @@
+<% breadcrumb :release_notes_module, @notes, autoroot: false %>
+
+<main role="main" class="release-notes">
+  <h1><%= @notes.title %></h1>
+
+  <%= render 'data_cycle_core/release_notes/releases', notes: @notes, unread_releases: @unread_releases %>
+</main>

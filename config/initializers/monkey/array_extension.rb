@@ -48,6 +48,15 @@ module DataCycleCore
       PG::TextEncoder::Array.new.encode(self)
     end
 
+    # The attribute key these plain property names build: ['address', 'description'] ->
+    # "address[description]". String#attribute_path_from_key reads such a key back; it is no full
+    # inverse, since it drops indices and locales.
+    #
+    # @return [String]
+    def attribute_key_from_path
+      first.to_s + drop(1).map { |part| "[#{part}]" }.join
+    end
+
     def intersperse(value)
       return self if empty?
 

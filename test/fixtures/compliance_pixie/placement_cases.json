@@ -1,0 +1,529 @@
+{
+  "purpose": "Shared finding-placement fixtures: Ruby placement (FindingPlacement) must produce marked_html and placements; the review modal's selection must turn marked_html into each selected output. Expected values are hand-written.",
+  "marker": "<span class=\"dc-compliance-finding\" data-finding=\"fN\">original text</span>",
+  "cases": [
+    {
+      "name": "repeated identical quotes take successive occurrences",
+      "editor_kind": "rich_text",
+      "editor_size": "default",
+      "source": "<p>Grün und grün und Grün.</p>",
+      "findings": [
+        {
+          "quote": "Grün",
+          "suggestion": "Grün (EU Ecolabel)"
+        },
+        {
+          "quote": "Grün",
+          "suggestion": "zertifiziert grün"
+        }
+      ],
+      "placements": [
+        [
+          "f1",
+          "marked",
+          null
+        ],
+        [
+          "f2",
+          "marked",
+          null
+        ]
+      ],
+      "marked_html": "<p><span class=\"dc-compliance-finding\" data-finding=\"f1\">Grün</span> und grün und <span class=\"dc-compliance-finding\" data-finding=\"f2\">Grün</span>.</p>",
+      "selections": [
+        {
+          "selected": [],
+          "html": "<p>Grün und grün und Grün.</p>"
+        },
+        {
+          "selected": [
+            "f2"
+          ],
+          "html": "<p>Grün und grün und zertifiziert grün.</p>"
+        }
+      ]
+    },
+    {
+      "name": "whitespace runs and NBSP match one space, original characters are kept",
+      "editor_kind": "rich_text",
+      "editor_size": "default",
+      "source": "<p>Jetzt klima&nbsp;neutral   anreisen!</p>",
+      "findings": [
+        {
+          "quote": " klima neutral\nanreisen ",
+          "suggestion": "mit der Bahn anreisen"
+        }
+      ],
+      "placements": [
+        [
+          "f1",
+          "marked",
+          null
+        ]
+      ],
+      "marked_html": "<p>Jetzt <span class=\"dc-compliance-finding\" data-finding=\"f1\">klima&nbsp;neutral   anreisen</span>!</p>",
+      "selections": [
+        {
+          "selected": [
+            "f1"
+          ],
+          "html": "<p>Jetzt mit der Bahn anreisen!</p>"
+        }
+      ]
+    },
+    {
+      "name": "offsets count characters, not bytes or UTF-16 units",
+      "editor_kind": "rich_text",
+      "editor_size": "default",
+      "source": "<p>🌿 Ökologisch & grüne Ferien 🌿</p>",
+      "findings": [
+        {
+          "quote": "grüne Ferien",
+          "suggestion": "Ferien im Grünen"
+        }
+      ],
+      "placements": [
+        [
+          "f1",
+          "marked",
+          null
+        ]
+      ],
+      "marked_html": "<p>🌿 Ökologisch &amp; <span class=\"dc-compliance-finding\" data-finding=\"f1\">grüne Ferien</span> 🌿</p>",
+      "selections": [
+        {
+          "selected": [
+            "f1"
+          ],
+          "html": "<p>🌿 Ökologisch &amp; Ferien im Grünen 🌿</p>"
+        }
+      ]
+    },
+    {
+      "name": "a quote across a formatting boundary is manual only",
+      "editor_kind": "rich_text",
+      "editor_size": "default",
+      "source": "<p>nach<strong>haltig</strong> reisen</p>",
+      "findings": [
+        {
+          "quote": "nachhaltig",
+          "suggestion": ""
+        }
+      ],
+      "placements": [
+        [
+          "f1",
+          "manual_only",
+          "cross_node"
+        ]
+      ],
+      "marked_html": "<p>nach<strong>haltig</strong> reisen</p>",
+      "selections": [
+        {
+          "selected": [],
+          "html": "<p>nach<strong>haltig</strong> reisen</p>"
+        }
+      ]
+    },
+    {
+      "name": "a quote across paragraphs is manual only",
+      "editor_kind": "rich_text",
+      "editor_size": "default",
+      "source": "<p>Erster Satz.</p><p>Nachhaltig.</p>",
+      "findings": [
+        {
+          "quote": "Satz. Nachhaltig",
+          "suggestion": ""
+        }
+      ],
+      "placements": [
+        [
+          "f1",
+          "manual_only",
+          "cross_node"
+        ]
+      ],
+      "marked_html": "<p>Erster Satz.</p><p>Nachhaltig.</p>",
+      "selections": []
+    },
+    {
+      "name": "an overlapping later finding and a missing quote are manual only",
+      "editor_kind": "rich_text",
+      "editor_size": "default",
+      "source": "<p>Unser nachhaltiges Hotel.</p>",
+      "findings": [
+        {
+          "quote": "nachhaltiges Hotel",
+          "suggestion": "Hotel"
+        },
+        {
+          "quote": "Hotel",
+          "suggestion": "Haus"
+        },
+        {
+          "quote": "Solarstrom",
+          "suggestion": ""
+        }
+      ],
+      "placements": [
+        [
+          "f1",
+          "marked",
+          null
+        ],
+        [
+          "f2",
+          "manual_only",
+          "overlap"
+        ],
+        [
+          "f3",
+          "manual_only",
+          "not_found"
+        ]
+      ],
+      "marked_html": "<p>Unser <span class=\"dc-compliance-finding\" data-finding=\"f1\">nachhaltiges Hotel</span>.</p>",
+      "selections": [
+        {
+          "selected": [
+            "f1"
+          ],
+          "html": "<p>Unser Hotel.</p>"
+        }
+      ]
+    },
+    {
+      "name": "text inside a content link is protected, the same text outside is not",
+      "editor_kind": "rich_text",
+      "editor_size": "full",
+      "source": "<p>Besuchen Sie <span class=\"dc--contentlink\" data-href=\"8f6c\">grünes Tal</span>.</p>",
+      "findings": [
+        {
+          "quote": "grünes Tal",
+          "suggestion": "Tal"
+        }
+      ],
+      "placements": [
+        [
+          "f1",
+          "manual_only",
+          "protected"
+        ]
+      ],
+      "marked_html": "<p>Besuchen Sie <span class=\"dc--contentlink\" data-href=\"8f6c\">grünes Tal</span>.</p>",
+      "selections": []
+    },
+    {
+      "name": "a placeholder stays protected where the field's mode unwraps its span",
+      "editor_kind": "rich_text",
+      "editor_size": "default",
+      "source": "<p>Im <span class=\"dc--placeholder\" data-dc-placeholder=\"region\">grünen Herzen</span> und im grünen Herzen.</p>",
+      "findings": [
+        {
+          "quote": "grünen Herzen",
+          "suggestion": "Herzen"
+        },
+        {
+          "quote": "grünen Herzen",
+          "suggestion": "Herzen"
+        }
+      ],
+      "placements": [
+        [
+          "f1",
+          "marked",
+          null
+        ],
+        [
+          "f2",
+          "manual_only",
+          "overlap"
+        ]
+      ],
+      "marked_html": "<p>Im grünen Herzen und im <span class=\"dc-compliance-finding\" data-finding=\"f1\">grünen Herzen</span>.</p>",
+      "selections": [
+        {
+          "selected": [
+            "f1"
+          ],
+          "html": "<p>Im grünen Herzen und im Herzen.</p>"
+        }
+      ]
+    },
+    {
+      "name": "nested formatting and links keep their structure",
+      "editor_kind": "rich_text",
+      "editor_size": "full",
+      "source": "<p><a href=\"https://example.com\"><strong>umweltfreundliche Region</strong></a> im Tal</p>",
+      "findings": [
+        {
+          "quote": "umweltfreundliche Region",
+          "suggestion": "Region"
+        }
+      ],
+      "placements": [
+        [
+          "f1",
+          "marked",
+          null
+        ]
+      ],
+      "marked_html": "<p><a href=\"https://example.com\"><strong><span class=\"dc-compliance-finding\" data-finding=\"f1\">umweltfreundliche Region</span></strong></a> im Tal</p>",
+      "selections": [
+        {
+          "selected": [
+            "f1"
+          ],
+          "html": "<p><a href=\"https://example.com\"><strong>Region</strong></a> im Tal</p>"
+        }
+      ]
+    },
+    {
+      "name": "markup in a plain string, a quote and a suggestion stays text",
+      "editor_kind": "plain_text",
+      "editor_size": null,
+      "source": "a <img src=x onerror=alert(1)> & b",
+      "findings": [
+        {
+          "quote": "<img src=x onerror=alert(1)>",
+          "suggestion": "<script>alert(1)</script>"
+        }
+      ],
+      "placements": [
+        [
+          "f1",
+          "marked",
+          null
+        ]
+      ],
+      "marked_html": "a <span class=\"dc-compliance-finding\" data-finding=\"f1\">&lt;img src=x onerror=alert(1)&gt;</span> &amp; b",
+      "selections": [
+        {
+          "selected": [
+            "f1"
+          ],
+          "html": "a &lt;script&gt;alert(1)&lt;/script&gt; &amp; b"
+        }
+      ]
+    },
+    {
+      "name": "lookalike markers lose their marker attributes, not their element, and scripts are dropped",
+      "editor_kind": "rich_text",
+      "editor_size": "full",
+      "source": "<p><span class=\"dc-compliance-finding\" data-finding=\"f9\">grün</span></p><script>grün</script>",
+      "findings": [
+        {
+          "quote": "grün",
+          "suggestion": "bunt"
+        },
+        {
+          "quote": "grün",
+          "suggestion": "bunt"
+        }
+      ],
+      "placements": [
+        [
+          "f1",
+          "marked",
+          null
+        ],
+        [
+          "f2",
+          "manual_only",
+          "overlap"
+        ]
+      ],
+      "marked_html": "<p><span><span class=\"dc-compliance-finding\" data-finding=\"f1\">grün</span></span></p>",
+      "selections": [
+        {
+          "selected": [],
+          "html": "<p><span>grün</span></p>"
+        }
+      ]
+    },
+    {
+      "name": "a paragraph carrying data-finding keeps its paragraph",
+      "editor_kind": "rich_text",
+      "editor_size": "default",
+      "source": "<p data-finding=\"f1\">grünes Tal</p><p>Ende</p>",
+      "findings": [
+        {
+          "quote": "grünes Tal",
+          "suggestion": "Tal"
+        }
+      ],
+      "placements": [
+        [
+          "f1",
+          "marked",
+          null
+        ]
+      ],
+      "marked_html": "<p><span class=\"dc-compliance-finding\" data-finding=\"f1\">grünes Tal</span></p><p>Ende</p>",
+      "selections": [
+        {
+          "selected": [
+            "f1"
+          ],
+          "html": "<p>Tal</p><p>Ende</p>"
+        }
+      ]
+    },
+    {
+      "name": "literal angle brackets in rich text are text, and a rich suggestion stays text",
+      "editor_kind": "rich_text",
+      "editor_size": "default",
+      "source": "<p>Preis &lt;b&gt;grün&lt;/b&gt; &amp; fair</p>",
+      "findings": [
+        {
+          "quote": "<b>grün</b>",
+          "suggestion": "<img src=x onerror=alert(1)>"
+        }
+      ],
+      "placements": [
+        [
+          "f1",
+          "marked",
+          null
+        ]
+      ],
+      "marked_html": "<p>Preis <span class=\"dc-compliance-finding\" data-finding=\"f1\">&lt;b&gt;grün&lt;/b&gt;</span> &amp; fair</p>",
+      "selections": [
+        {
+          "selected": [
+            "f1"
+          ],
+          "html": "<p>Preis &lt;img src=x onerror=alert(1)&gt; &amp; fair</p>"
+        }
+      ]
+    },
+    {
+      "name": "a contentlink element and a bare data-dc-placeholder are protected",
+      "editor_kind": "rich_text",
+      "editor_size": "full",
+      "source": "<p><contentlink data-href=\"8f6c\">Alpen</contentlink> und <span data-dc-placeholder=\"ort\">Alpen</span></p>",
+      "findings": [
+        {
+          "quote": "Alpen",
+          "suggestion": "Berge"
+        }
+      ],
+      "placements": [
+        [
+          "f1",
+          "manual_only",
+          "protected"
+        ]
+      ],
+      "marked_html": "<p><contentlink data-href=\"8f6c\">Alpen</contentlink> und <span data-dc-placeholder=\"ort\">Alpen</span></p>",
+      "selections": []
+    },
+    {
+      "name": "an overlapping occurrence is skipped for a later free one",
+      "editor_kind": "rich_text",
+      "editor_size": "default",
+      "source": "<p>grünes Hotel und Hotel</p>",
+      "findings": [
+        {
+          "quote": "grünes Hotel",
+          "suggestion": "Hotel"
+        },
+        {
+          "quote": "Hotel",
+          "suggestion": "Haus"
+        }
+      ],
+      "placements": [
+        [
+          "f1",
+          "marked",
+          null
+        ],
+        [
+          "f2",
+          "marked",
+          null
+        ]
+      ],
+      "marked_html": "<p><span class=\"dc-compliance-finding\" data-finding=\"f1\">grünes Hotel</span> und <span class=\"dc-compliance-finding\" data-finding=\"f2\">Hotel</span></p>",
+      "selections": [
+        {
+          "selected": [
+            "f2"
+          ],
+          "html": "<p>grünes Hotel und Haus</p>"
+        }
+      ]
+    },
+    {
+      "name": "a quote across a line break is manual only",
+      "editor_kind": "rich_text",
+      "editor_size": "default",
+      "source": "<p>Zeile eins<br>Zeile zwei</p>",
+      "findings": [
+        {
+          "quote": "eins Zeile",
+          "suggestion": ""
+        }
+      ],
+      "placements": [
+        [
+          "f1",
+          "manual_only",
+          "cross_node"
+        ]
+      ],
+      "marked_html": "<p>Zeile eins<br>Zeile zwei</p>",
+      "selections": []
+    },
+    {
+      "name": "soft hyphens and zero-width spaces do not hide a quote",
+      "editor_kind": "rich_text",
+      "editor_size": "default",
+      "source": "<p>umwelt­freund​lich reisen</p>",
+      "findings": [
+        {
+          "quote": "umweltfreundlich",
+          "suggestion": "bewusst"
+        }
+      ],
+      "placements": [
+        [
+          "f1",
+          "marked",
+          null
+        ]
+      ],
+      "marked_html": "<p><span class=\"dc-compliance-finding\" data-finding=\"f1\">umwelt­freund​lich</span> reisen</p>",
+      "selections": [
+        {
+          "selected": [
+            "f1"
+          ],
+          "html": "<p>bewusst reisen</p>"
+        }
+      ]
+    },
+    {
+      "name": "a hallucinated quote next to a placeholder is not found, not cross-node",
+      "editor_kind": "rich_text",
+      "editor_size": "full",
+      "source": "<p>Im <span class=\"dc--placeholder\">Tal</span> wandern</p>",
+      "findings": [
+        {
+          "quote": "Im Tal wandern",
+          "suggestion": ""
+        }
+      ],
+      "placements": [
+        [
+          "f1",
+          "manual_only",
+          "not_found"
+        ]
+      ],
+      "marked_html": "<p>Im <span class=\"dc--placeholder\">Tal</span> wandern</p>",
+      "selections": []
+    }
+  ]
+}

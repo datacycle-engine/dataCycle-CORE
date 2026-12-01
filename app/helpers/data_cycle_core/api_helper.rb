@@ -154,84 +154,6 @@ module DataCycleCore
         end
     end
 
-    def load_value_object(content, key, value, languages, definition = nil, expand_language = false)
-      data_value = nil
-      languages = Array.wrap(languages)
-
-      return api_value_format(value, definition) unless content.translatable_property_names.include?(key)
-      return unless content.available_locales.map(&:to_s).intersect?(languages)
-
-      if languages.one? && !expand_language
-        data_value = I18n.with_locale(languages.first) { api_value_format(content.send(:"#{key}_overlay"), definition) } || []
-
-        if content.embedded_property_names.include?(key)
-          data_value = DataCycleCore::Thing.none
-
-          content.available_locales.map(&:to_s).each do |locale|
-            records = data_value.to_a + I18n.with_locale(locale) { content.try("#{key}_overlay") }.to_a
-            records_ids = records.pluck(:id)
-            data_value = DataCycleCore::Thing.by_ordered_values(records_ids).tap { |rel| rel.send(:load_records, records) }
-          end
-        end
-      else
-        data_value = []
-
-        content.available_locales.map(&:to_s).intersection(Array.wrap(languages)).each do |locale|
-          I18n.with_locale(locale) do
-            o_value = content.send(:"#{key}_overlay")
-            data_value << { '@language' => I18n.locale, '@value' => api_value_format(o_value, definition) } if o_value.present?
-          end
-        end
-      end
-
-      data_value
-    end
-
-    def load_object_value_object(content, key, o_key, value, languages, definition, expand_language = false)
-      data_value = nil
-      api_property_definition = api_definition(definition)
-
-      return api_value_format(value, api_property_definition) unless content.translatable_property_names.include?(key)
-
-      single_value = languages.size == 1 && content.available_locales.map(&:to_s).include?(languages.first) && !expand_language
-
-      if single_value
-        data_value = api_value_format(value, api_property_definition)
-      else
-        data_value = []
-
-        content.available_locales.map(&:to_s).intersection(Array.wrap(languages)).each do |locale|
-          I18n.with_locale(locale) do
-            o_value = content.send(:"#{key}_overlay")&.try(o_key)
-            data_value << { '@language' => I18n.locale, '@value' => api_value_format(o_value, api_property_definition) } if o_value.present?
-          end
-        end
-      end
-
-      data_value
-    end
-
-    def load_embedded_object(content, key, languages, _definition)
-      return if languages.blank?
-      return content.try("#{key}_overlay") unless content.translatable_property_names.include?(key)
-
-      data_value = DataCycleCore::Thing.none
-      content.available_locales.map(&:to_s).each do |locale|
-        records = (data_value.to_a + I18n.with_locale(locale) { content.try("#{key}_overlay") }.to_a).uniq
-        records_ids = records.pluck(:id)
-        data_value = DataCycleCore::Thing.by_ordered_values(records_ids).tap { |rel| rel.send(:load_records, records) }
-      end
-
-      data_value
-    end
-
-    def api_value_format(value, definition)
-      return value if definition.blank? || definition['format'].blank?
-      return value if DataCycleCore::DataHashService.blank?(value)
-
-      "#{definition.dig('format', 'prepend')}#{value}#{definition.dig('format', 'append')}"
-    end
-
     def api_cache_key(item, language, include_parameters, mode_parameters, api_subversion = nil, full = nil, linked_filter_id = nil, is_linked = false, depth = 0)
       include_params = is_linked ? include_parameters.dup << 'is_linked' : include_parameters
       case item
@@ -249,13 +171,16 @@ module DataCycleCore
     end
 
     # TODO: add section parameter
-    def api_v4_cache_key(item, language, include_parameters, field_parameters, api_subversion = nil, _full = nil, linked_stored_filter_id = nil, classification_trees = [])
+    #
+    # @param linked_stored_filter [DataCycleCore::StoredFilter, nil] the filter +item+'s linked contents
+    #   ran through, named by StoredFilterExtensions::ApiLinkedFilter#linked_contents_cache_key
+    def api_v4_cache_key(item, language, include_parameters, field_parameters, api_subversion = nil, _full = nil, linked_stored_filter = nil, classification_trees = [])
       include_params = include_parameters&.sort&.inject([]) { |carrier, param| carrier << param.join('.') }&.join(',')
       field_params = field_parameters&.sort&.inject([]) { |carrier, param| carrier << param.join('.') }&.join(',')
       tree_params = classification_trees&.compact&.sort&.join(',')
 
       if item.is_a?(DataCycleCore::Thing) || item.is_a?(DataCycleCore::Thing::History)
-        add_params = Digest::MD5.hexdigest("include/#{include_params}_fields/#{field_params}_lsf/#{linked_stored_filter_id}_trees/#{tree_params}_expand_language/#{@expand_language}")
+        add_params = Digest::MD5.hexdigest("include/#{include_params}_fields/#{field_params}_lsf/#{linked_stored_filter&.linked_contents_cache_key}_trees/#{tree_params}_expand_language/#{@expand_language}")
         key = "#{item.class.name.underscore}/#{item.id}_#{Array(language)&.sort&.join(',')}_#{api_subversion}_#{item.updated_at&.iso8601(3)}_#{item.cache_valid_since&.iso8601(3)}_#{add_params}"
       elsif item.is_a?(DataCycleCore::Concept) || item.is_a?(DataCycleCore::ConceptScheme) ||
             item.is_a?(DataCycleCore::Concept::History) || item.is_a?(DataCycleCore::ConceptScheme::History) ||

@@ -62,6 +62,17 @@ module DataCycleCore
       )
     end
 
+    # An Artikel imported from the mongo document 'doc-1' of the collection +source_type+.
+    def mongo_sourced_artikel(external_key, source_type: 'authors')
+      SUBJECT.process_step(
+        utility_object: utility_object(source_type),
+        raw_data: { 'dc_external_id' => 'doc-1', 'external_key' => external_key, 'name' => 'MS Artikel' },
+        transformation: ->(data) { data },
+        default: { template: 'Artikel' },
+        config: {}
+      )
+    end
+
     def dummy_source(identifier: 'dummy-system', name: 'Dummy System')
       Struct.new(:identifier, :name).new(identifier, name)
     end
@@ -245,7 +256,7 @@ module DataCycleCore
     end
 
     test 'self_primary? restores content owned by the current system back to local' do
-      content = create_content('Artikel', { name: 'SP Restore' })
+      content = create_content('Artikel', { name: 'SP Restore', dc_mongo_collection: 'places', dc_mongo_key: 'doc-1' })
       object = utility_object('ifdh_sp2')
       content.update_columns(external_source_id: object.external_source.id, external_key: 'mine-1')
       data = { 'external_key' => 'sp-2', 'external_system_data' => [{ 'identifier' => 'this-dc-instance', 'primary' => true }] }
@@ -255,6 +266,7 @@ module DataCycleCore
 
       assert result
       assert_nil content.reload.external_source_id
+      assert_nil content.dc_mongo_key
     end
 
     test 'update_allowed? returns false when a foreign system may not take over as primary' do
@@ -311,15 +323,7 @@ module DataCycleCore
     end
 
     test 'process_step stores the mongo key the raw data was downloaded under' do
-      object = utility_object('ifdh_mongo_key')
-
-      content = SUBJECT.process_step(
-        utility_object: object,
-        raw_data: { 'dc_external_id' => 'doc-1', 'external_key' => 'mk-1', 'name' => 'MK Artikel' },
-        transformation: ->(data) { data },
-        default: { template: 'Artikel' },
-        config: {}
-      )
+      content = mongo_sourced_artikel('mk-1', source_type: 'ifdh_mongo_key')
 
       assert_equal 'doc-1', content.dc_mongo_key
     end
@@ -344,6 +348,69 @@ module DataCycleCore
 
       assert_equal content.id, again.id
       assert_equal 'doc-1', again.dc_mongo_key
+    end
+
+    # Content::DataHash#no_content_change? says why a second document of the same key is no change.
+    test 'set_data_hash keeps a content untouched when only its mongo source would move' do
+      content = mongo_sourced_artikel('ms-1')
+      updated_at = content.updated_at
+      cache_valid_since = content.cache_valid_since
+
+      assert content.set_data_hash(data_hash: { 'dc_mongo_collection' => 'publishers', 'dc_mongo_key' => 'doc-2' })
+
+      content.reload
+
+      assert_equal ['authors', 'doc-1'], [content.dc_mongo_collection, content.dc_mongo_key]
+      assert_equal updated_at, content.updated_at
+      assert_equal cache_valid_since, content.cache_valid_since
+    end
+
+    test 'set_data_hash fills a cleared mongo source' do
+      content = mongo_sourced_artikel('ms-2')
+      content.clear_mongo_source
+
+      content.set_data_hash(data_hash: { 'dc_mongo_collection' => 'publishers', 'dc_mongo_key' => 'doc-2' })
+
+      assert_equal 'doc-2', content.reload.dc_mongo_key
+    end
+
+    test 'set_data_hash writes the new primary document after a primary key change' do
+      content = mongo_sourced_artikel('ms-4')
+
+      content.change_primary_system(@external_source, 'ms-4b')
+
+      assert_equal 'doc-1', DataCycleCore::Thing.find(content.id).dc_mongo_key, 'an unsaved switch keeps the stored pointer'
+
+      content.set_data_hash(data_hash: { 'dc_mongo_collection' => 'authors', 'dc_mongo_key' => 'doc-4' })
+
+      assert_equal 'doc-4', content.reload.dc_mongo_key
+    end
+
+    test 'set_data_hash moves the mongo source along with a real change' do
+      content = mongo_sourced_artikel('ms-3')
+
+      content.set_data_hash(data_hash: { 'name' => 'MS Artikel neu', 'dc_mongo_key' => 'doc-3' })
+
+      content.reload
+
+      assert_equal 'MS Artikel neu', content.name
+      assert_equal 'doc-3', content.dc_mongo_key
+    end
+
+    test 'process_step passes the cache opt-out of the step on to the save' do
+      object = utility_object('ifdh_opt_out')
+      import = ->(name, config) { SUBJECT.process_step(utility_object: object, raw_data: { 'external_key' => 'oo-1', 'name' => name }, transformation: ->(data) { data }, default: { template: 'POI' }, config:) }
+      content = import.call('Opt-out POI', {})
+      # without a content rendering it, the save enqueues nothing that could carry the opt-out
+      create_content('Tour', { name: 'Opt-out Tour', waypoint: [content.id] })
+      enqueued = []
+
+      DataCycleCore::Content::RelatedWebhooks.stub(:enqueue, ->(_ids, _system_names, **kwargs) { enqueued << kwargs[:invalidate] }) do
+        import.call('Opt-out POI renamed', { 'invalidate_related_cache' => false })
+        import.call('Opt-out POI renamed again', {})
+      end
+
+      assert_equal [false, true], enqueued
     end
 
     test 'create_or_update_content reloads existing content on a template mismatch' do

@@ -60,6 +60,43 @@ module DataCycleCore
         end
       end
 
+      test 'ReportGenerator resolves no definition for an unknown or disabled report' do
+        cfg = {
+          'global' => { 'rep1' => { 'enabled' => false, 'class' => 'GlobalReport' } },
+          'content' => { 'rep2' => { 'enabled' => false, 'class' => 'ContentReport' } }
+        }
+
+        DataCycleCore::Feature::ReportGenerator.stub(:configuration, ->(*) { { config: cfg } }) do
+          content = struct_double(id: 'x')
+
+          assert_nil DataCycleCore::Feature::ReportGenerator.by_identifier('rep1')
+          assert_nil DataCycleCore::Feature::ReportGenerator.by_identifier('rep2', content)
+          assert_nil DataCycleCore::Feature::ReportGenerator.by_identifier('user_info_activity')
+        end
+      end
+
+      test 'ReportGenerator offers a report only in its allowed formats' do
+        cfg = {
+          'global' => {
+            'rep1' => { 'enabled' => true, 'class' => 'GlobalReport', 'allowed_formats' => ['csv', 'xlsx'] },
+            'rep3' => { 'enabled' => false, 'class' => 'GlobalReport', 'allowed_formats' => ['csv'] }
+          },
+          'content' => { 'rep2' => { 'enabled' => true, 'class' => 'ContentReport', 'allowed_formats' => ['json'] } }
+        }
+
+        DataCycleCore::Feature::ReportGenerator.stub(:configuration, ->(*) { { config: cfg } }) do
+          content = struct_double(id: 'x')
+
+          assert DataCycleCore::Feature::ReportGenerator.downloadable_as?('rep1', 'xlsx')
+          assert DataCycleCore::Feature::ReportGenerator.downloadable_as?('rep2', 'json', content)
+          assert_not DataCycleCore::Feature::ReportGenerator.downloadable_as?('rep1', 'json')
+          assert_not DataCycleCore::Feature::ReportGenerator.downloadable_as?('rep1', 's')
+          assert_not DataCycleCore::Feature::ReportGenerator.downloadable_as?('rep1', nil)
+          assert_not DataCycleCore::Feature::ReportGenerator.downloadable_as?('rep3', 'csv')
+          assert_not DataCycleCore::Feature::ReportGenerator.downloadable_as?('user_info_activity', 'csv')
+        end
+      end
+
       # --- CopyableAttribute ------------------------------------------------
       test 'CopyableAttribute derives from-attribute label and titles' do
         content = Object.new

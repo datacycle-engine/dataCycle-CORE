@@ -28,10 +28,6 @@ module DataCycleCore
     # system and external key: the backend and the api identifier then show that reference twice.
     # Thing.by_external_key matches the primary source and syncs of any type, so imports still find
     # the content without these rows.
-    #
-    # When the primary source deletes a content, Generic::Common::DeleteContents hands it over to a
-    # duplicate sync only, never to an import sync: once the last duplicate sync is removed, that
-    # delete destroys the content instead. DeleteContentsSafe hands over to import syncs.
     scope :redundant_duplicates, lambda {
       where(sync_type: SYNC_TYPES[:duplicate]).where(<<~SQL.squish, import: SYNC_TYPES[:import])
         EXISTS (

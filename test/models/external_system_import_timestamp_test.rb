@@ -109,6 +109,56 @@ describe DataCycleCore::ExternalSystem do
     assert_nil(subject.last_successful_try_time('places', :download))
   end
 
+  it 'import_one imports its record without touching the step timestamps' do
+    subject.set_import_step_time_info('i_keywords', { 'last_try' => 3.days.ago, 'last_successful_try' => 3.days.ago, 'status' => 'finished' })
+    subject.save!
+    recorded = subject.reload.last_import_step_time_info.deep_dup
+    received = nil
+
+    subject.import_config.dig('keywords', 'import_strategy').constantize.stub :import_data, ->(**kwargs) { received = kwargs[:options] } do
+      subject.import_one('keywords', 'place-1')
+    end
+
+    assert_equal('place-1', received.dig(:import, :source_filter, :external_id))
+    assert_equal(recorded, subject.reload.last_import_step_time_info)
+  end
+
+  it 'download_one downloads its record without touching the step timestamps' do
+    subject.set_import_step_time_info('d_places', { 'last_try' => 3.days.ago, 'last_successful_try' => 3.days.ago, 'status' => 'finished' })
+    subject.save!
+    recorded = subject.reload.last_import_step_time_info.deep_dup
+    received = nil
+
+    subject.download_config.dig('places', 'download_strategy').constantize.stub :download_content, ->(**kwargs) { received = kwargs[:options] } do
+      subject.download_one('places', 'place-1')
+    end
+
+    assert_equal(['place-1'], received[:external_keys])
+    assert_equal(recorded, subject.reload.last_import_step_time_info)
+  end
+
+  it 'import_one and download_one name an unknown stage' do
+    import_error = assert_raises(RuntimeError) { subject.import_one('unknown', 'place-1') }
+    download_error = assert_raises(RuntimeError) { subject.download_one('unknown', 'place-1') }
+
+    assert_equal('unknown importer name: unknown', import_error.message)
+    assert_equal('unknown downloader name: unknown', download_error.message)
+  end
+
+  it 'a run capped by max_count imports without touching the step timestamps' do
+    subject.set_import_step_time_info('i_keywords', { 'last_try' => 3.days.ago, 'last_successful_try' => 3.days.ago, 'status' => 'finished' })
+    subject.save!
+    recorded = subject.reload.last_import_step_time_info.deep_dup
+    caps = []
+
+    subject.import_config.dig('keywords', 'import_strategy').constantize.stub :import_data, ->(**kwargs) { caps << kwargs.dig(:options, :max_count) } do
+      subject.import({ max_count: 1 })
+    end
+
+    assert_equal([1, 1], caps)
+    assert_equal(recorded, subject.reload.last_import_step_time_info)
+  end
+
   it 'download successful' do
     collect_arguments = lambda do |*_args|
       true

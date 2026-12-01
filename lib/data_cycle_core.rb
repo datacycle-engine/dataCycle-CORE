@@ -330,15 +330,24 @@ module DataCycleCore
     classification_visibilities.except(['show_more', 'compact', 'tree_view', 'classification_overview'])
   end
 
-  def self.configuration_paths
+  # Every repository dataCycle is assembled from, in lookup order: the host project first (so it
+  # can override anything), then the vendored datacycle-* engines, then core. The regexp matches
+  # the `datacycle-` prefix only, so core - vendored as `data-cycle-core` - is appended by name.
+  #
+  # Not memoized: railties are only complete once the application has booted.
+  def self.root_paths
     [
-      Rails.root.join('config', 'configurations'),
+      Rails.root,
       *Rails.application.railties
         .filter { |railtie| railtie.is_a?(::Rails::Engine) && railtie.root.to_s.match?(%r{vendor/gems/datacycle-}i) }
-        .map { |railtie| railtie.root.join('config', 'configurations') }
+        .map(&:root)
         .reverse,
-      DataCycleCore::Engine.root.join('config', 'configurations')
+      DataCycleCore::Engine.root
     ].uniq
+  end
+
+  def self.configuration_paths
+    root_paths.map { |path| path.join('config', 'configurations') }
   end
 
   def self.reset_configurations(file_name = '*')

@@ -92,6 +92,40 @@ module DataCycleCore
       end
     end
 
+    test 'watch_list_link_icon marks a preloaded content without asking again' do
+      @watch_list_memberships = { 'starred' => :my_selection, 'listed' => :listed, 'unlisted' => nil }
+
+      DataCycleCore::Feature::MySelection.stub(:enabled?, true) do
+        assert_no_queries do
+          assert_equal '<i class="fa fa-bookmark"></i><i class="fa fa-star my-collection-star-icon"></i>', watch_list_link_icon(struct_double(id: 'starred'))
+          assert_equal '<i class="fa fa-bookmark"></i>', watch_list_link_icon(struct_double(id: 'listed'))
+          assert_equal '<i class="fa fa-bookmark-o"></i>', watch_list_link_icon(struct_double(id: 'unlisted'))
+        end
+      end
+    end
+
+    test 'watch_list_link_icon leaves out the star while my selection is disabled' do
+      @watch_list_memberships = { 'starred' => :my_selection }
+
+      DataCycleCore::Feature::MySelection.stub(:enabled?, false) do
+        assert_equal '<i class="fa fa-bookmark"></i>', watch_list_link_icon(struct_double(id: 'starred'))
+      end
+    end
+
+    test 'watch_list_link_icon asks for a content the page did not preload' do
+      @current_user = DataCycleCore::User.find_by(email: 'admin@datacycle.at')
+      @watch_list_memberships = { 'preloaded' => nil }
+      ask = lambda do |thing_ids, ability|
+        assert_equal ['other'], thing_ids
+        assert_kind_of DataCycleCore::Ability, ability
+        { 'other' => :listed }
+      end
+
+      DataCycleCore::WatchList.stub(:memberships_for, ask) do
+        assert_equal '<i class="fa fa-bookmark"></i>', watch_list_link_icon(struct_double(id: 'other'))
+      end
+    end
+
     test 'bulk_edit_button_title appends content lock information' do
       lock = struct_double(
         user: struct_double(full_name: 'Jane Doe'),

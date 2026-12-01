@@ -83,6 +83,15 @@ DataCycleCore::Engine.routes.draw do
     get '/*path', action: :show, as: :with
   end
 
+  # Behind a login, unlike /docs: the notes name the exact versions an installation runs and what
+  # each release fixed, its security fixes included.
+  authenticate do
+    scope path: 'release_notes', as: :release_notes do
+      get '/', to: 'release_notes#index'
+      get '/:slug', to: 'release_notes#show', as: :module, constraints: { slug: /[a-zA-Z0-9_-]+/ }
+    end
+  end
+
   authenticate do
     post '/assets/imgproxy_url/:id', to: 'missing_asset#imgproxy_url', as: :imgproxy_url, defaults: { format: :json }, constraints: {
       id: uuid_regexp
@@ -311,9 +320,22 @@ DataCycleCore::Engine.routes.draw do
 
   # Open WebUI's tool server for the user's n8n workflows takes its OAuth token alone. Inside
   # `authenticate`, whose default strategies refuse that token, it would answer Open WebUI with 401.
+  # The tiles of the AI cockpit's start page and the user API's user creation take the KI-Plattform
+  # portal's OAuth token (AiCockpitAccessTokenStrategy) as well as what they took before, so they
+  # cannot go inside `authenticate` either. The user creation's route matches before the API's own,
+  # which keeps the name api_v4_users_create.
   if DataCycleCore::Feature::AiCockpit.enabled?
     constraints(->(request) { DataCycleCore::OauthAccessTokenStrategy.authenticate_token_alone!(request) }) do
       match '/n8n_mcp', to: 'n8n_mcp#create', as: :n8n_mcp, via: [:get, :post, :delete], defaults: { format: :json }
+    end
+
+    constraints(->(request) { DataCycleCore::AiCockpitAccessTokenStrategy.authenticate_route!(request) }) do
+      get '/ai_cockpit/chats', to: 'ai_cockpit#chats', as: :ai_cockpit_chats
+      get '/ai_cockpit/workflows', to: 'ai_cockpit#workflows', as: :ai_cockpit_workflows
+      patch '/ai_cockpit/workflows/:id/active', to: 'ai_cockpit#switch_workflow', as: :ai_cockpit_workflow_active
+      post '/ai_cockpit/workflows/:id/run', to: 'ai_cockpit#run_workflow', as: :ai_cockpit_workflow_run
+      get '/ai_cockpit/workflows/:id/executions/:execution_id', to: 'ai_cockpit#workflow_execution', as: :ai_cockpit_workflow_execution
+      post '/api/v4(/:api_subversion)/users/create', to: 'api/v4/users#create', defaults: { format: :json } if DataCycleCore.main_config.dig(:api, :enabled) && DataCycleCore.main_config.dig(:api, :v4, :enabled)
     end
   end
 

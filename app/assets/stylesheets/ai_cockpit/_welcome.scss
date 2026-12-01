@@ -1,0 +1,211 @@
+@use "mixins" as *;
+
+// A first visit, which the demo welcomes on a page of its own: the chats tile answered "Noch keine
+// Chats" and the workflows tile, where the user has one, "Noch keine Workflows"
+// (ai_cockpit/_chats_empty.html.erb, _workflows_empty.html.erb). The page knows only once both tiles
+// have answered, and :has() follows each of their answers; :has() takes no :has() inside it, hence
+// the :is().
+$welcome: ".ac-page:has(.ac-chats-empty):is(:has(.ac-workflows-empty), :not(:has(.ac-tile--workflows)))";
+
+// what only a first visit shows
+.ac-greeting__welcome,
+.ac-greeting__lead--welcome,
+.ac-example-prompts,
+.ac-workflows-empty-compact {
+  display: none;
+}
+
+#{$welcome} {
+  // the welcome instead of the time of day and the briefing, the composer without its choices, and
+  // no usage beside the tiles
+  .ac-greeting__daytime,
+  #ac-greeting-lead,
+  .ac-composer .ac-menu,
+  .ac-composer .ac-model-select,
+  .ac-composer__sources,
+  .ac-composer-hint,
+  .ac-glance-tile {
+    display: none;
+  }
+
+  .ac-greeting__welcome {
+    display: inline;
+  }
+
+  .ac-greeting__lead--welcome,
+  .ac-example-prompts {
+    display: block;
+  }
+
+  // the chats' heading above their empty state, as the workflows' is, rather than a card around both
+  .ac-tile--chats .ac-tile__section--card {
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+
+    > .ac-tile__header {
+      margin-bottom: 8px;
+      padding-inline: 0;
+    }
+
+    .ac-tile__title {
+      font-size: var(--text-h2);
+      white-space: normal;
+    }
+
+    .ac-empty {
+      border: 1px solid;
+      border-radius: var(--radius-card);
+      background: var(--color-surface);
+
+      @include raised-card;
+    }
+  }
+
+  // on a phone the questions take the chats' place, and the workflows a line
+  @include mobile {
+    .ac-tile--chats,
+    .ac-workflows-empty {
+      display: none;
+    }
+
+    .ac-workflows-empty-compact {
+      display: flex;
+    }
+
+    .ac-tile--workflows .ac-tile__header {
+      margin-bottom: 0;
+    }
+
+    #ac-workflows-title {
+      @include sr-only;
+    }
+  }
+
+  // from 1024 px the chats and the workflows side by side, as high as the higher of the two
+  @include lg {
+    .ac-tiles {
+      display: flex;
+      flex-direction: row;
+      align-items: stretch;
+      gap: 40px;
+    }
+
+    .ac-tile--chats {
+      flex: 1 1 420px;
+    }
+
+    .ac-tile--workflows {
+      flex: 1 1 480px;
+    }
+  }
+}
+
+// "Zum Ausprobieren" below the composer (ai_cockpit/_example_prompts.html.erb), three in a row from
+// 640 px
+.ac-example-prompts {
+  margin-top: 20px;
+
+  @include sm {
+    margin-top: 24px;
+  }
+}
+
+.ac-example-prompts__title {
+  margin-bottom: 8px;
+  font-size: var(--text-badge);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+
+  @include sm {
+    font-size: var(--text-overline);
+  }
+}
+
+.ac-example-prompts__list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  @include sm {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+}
+
+.ac-example-prompts__item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px 14px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-toast);
+  background: var(--color-surface);
+  font-size: var(--text-body);
+  font-weight: 600;
+  line-height: normal;
+  text-align: left;
+  color: var(--color-ink);
+  transition:
+    border-color 150ms,
+    background-color 150ms;
+
+  &:hover {
+    border-color: var(--color-ink-3);
+    background: var(--color-surface-muted);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-accent-text);
+    outline-offset: 2px;
+  }
+}
+
+.ac-example-prompts__icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-button-sm);
+  background: var(--color-surface-tint);
+  color: var(--color-accent-text);
+}
+
+// a first visit's "Noch keine Workflows" on a phone, a line in place of the card
+.ac-workflows-empty-compact {
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 2px dashed var(--color-line-strong);
+  border-radius: var(--radius-card);
+}
+
+.ac-workflows-empty-compact__icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-button);
+  background: var(--color-surface);
+  color: var(--color-ink-3);
+}
+
+.ac-workflows-empty-compact__text {
+  flex: 1;
+}
+
+.ac-workflows-empty-compact__title {
+  display: block;
+  font-size: var(--text-body);
+  font-weight: 600;
+}

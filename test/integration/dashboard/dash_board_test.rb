@@ -126,6 +126,24 @@ module DataCycleCore
         assert_not enqueued
       end
 
+      test 'system_admin sees the live logs' do
+        sign_in(@system_admin)
+
+        get admin_path
+
+        assert_response :success
+        assert_select '#admin-dashboard-live-log-content'
+      end
+
+      test 'super_admin does not see the live logs, even with a Pixelpoint login' do
+        sign_in(build_user_with_pixelpoint_login('super_admin'))
+
+        get admin_path
+
+        assert_response :success
+        assert_select '#admin-dashboard-live-log-content', false
+      end
+
       test 'pg_stats renders the database statistics' do
         get admin_pg_stats_path
 

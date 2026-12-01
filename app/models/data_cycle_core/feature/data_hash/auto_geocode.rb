@@ -11,8 +11,9 @@ module DataCycleCore
       # This feature refreshes only the coordinates it set itself, and records them in a property of
       # their own (Feature::AutoGeocode::OWNERSHIP_PROPERTY), which no import, editor form or API push
       # writes. The pre-save hook (#before_save_data_hash) keeps coordinates the source system
-      # re-delivers without any (#keep_auto_geocoded_location?) and hands coordinates a write
-      # replaces over to that write (#auto_geocoded_location_replaced?), as part of that write. A
+      # re-delivers without any (#keep_auto_geocoded_location?); DataHash::AutoGeocodeOwnership ends
+      # the ownership of coordinates a write replaces or removes, also while the feature is off. Both
+      # act as part of that write. A
       # second save from the post-save hook would instead overwrite the change set the outer
       # prepended modules (DuplicateCandidate, Aggregate) read after it, reset LocaleInheritance's
       # flag for a newly added locale, and drop the editor recorded as updated_by.
@@ -29,18 +30,14 @@ module DataCycleCore
         ADDRESS_NOT_FOUND = 'validation.warnings.address_not_found'
 
         # keeps the coordinates this feature derived when the source system re-delivers the content
-        # without any (see #keep_auto_geocoded_location?), else ends this feature's ownership of
-        # coordinates a write replaces (see #auto_geocoded_location_replaced?). Runs before super, so
-        # the computed properties reading the geo target (e.g. geo_regions) never see it blanked.
+        # without any (see #keep_auto_geocoded_location?). Runs before super, so the computed
+        # properties reading the geo target (e.g. geo_regions) never see it blanked, and so
+        # DataHash::AutoGeocodeOwnership no longer finds the coordinates replaced.
         #
         # @param options [DataCycleCore::Content::DataHashOptions]
         # @return [void]
         def before_save_data_hash(options)
-          if keep_auto_geocoded_location?(options.data_hash)
-            options.data_hash.delete(DataCycleCore::Feature::AutoGeocode.target_key)
-          elsif auto_geocoded_location_replaced?(options)
-            options.data_hash[DataCycleCore::Feature::AutoGeocode::OWNERSHIP_PROPERTY] = []
-          end
+          options.data_hash.delete(DataCycleCore::Feature::AutoGeocode.target_key) if keep_auto_geocoded_location?(options.data_hash)
 
           super
         end
@@ -91,10 +88,13 @@ module DataCycleCore
         #   present but set by this feature, so an address change may re-derive them), :imprecise
         #   (coordinates set by this feature from an address too imprecise for a position, e.g. a
         #   street centre from before the house number rule), :not_allowed (embedded or template does
-        #   not opt in), :has_coordinates (authoritative, from the source system or an editor),
-        #   :no_address, or :insufficient_address (present but too imprecise)
+        #   not opt in), :excluded_external_source (its external system geocodes it itself, see
+        #   #excluded_external_source?, so even coordinates this feature set before that system was
+        #   listed are left to it), :has_coordinates (authoritative, from the source system or an
+        #   editor), :no_address, or :insufficient_address (present but too imprecise)
         def auto_geocode_status
           return :not_allowed unless geocodable?
+          return :excluded_external_source if excluded_external_source?
           return existing_coordinates_status if try(DataCycleCore::Feature::AutoGeocode.target_key).present?
           return :no_address if auto_geocode_raw_address.blank?
           return :insufficient_address if auto_geocode_address_value.blank?
@@ -108,10 +108,11 @@ module DataCycleCore
         # Deskline update and get it back only by asking the provider again (#45442).
         #
         # Only a write from the source system (webhook_source, which the import sets) qualifies: an
-        # editor who clears these coordinates is respected (#auto_geocoded_location_replaced?), and
+        # editor who clears these coordinates is respected (#auto_geocoding_ownership_ends?), and
         # coordinates the source system set itself are its own to remove. So are coordinates this
-        # feature could no longer derive (any status but :refreshable), e.g. a centroid from before the
-        # house number rule.
+        # feature could no longer derive, e.g. a centroid from before the house number rule, and the
+        # coordinates of an excluded external source (#excluded_external_source?): any status but
+        # :refreshable.
         #
         # @param data_hash [ActiveSupport::HashWithIndifferentAccess] the data about to be saved
         # @return [Boolean]
@@ -126,25 +127,9 @@ module DataCycleCore
           !auto_geocode_changes?(data_hash, DataCycleCore::Feature::AutoGeocode.attribute_keys)
         end
 
-        # true when this write replaces coordinates this feature set - with none, or with others - and
-        # leaves the ownership property alone, so the coordinates become the writer's: an editor's,
-        # the source system's, or an aggregate's copy. Coordinates this feature did not set are
-        # re-derived neither on an address change nor by a re-validation. A write of the ownership
-        # property itself stores what it writes: this feature's own, or a version restore. A new
-        # content, e.g. a duplicate, replaces nothing.
-        #
-        # @param options [DataCycleCore::Content::DataHashOptions]
-        # @return [Boolean]
-        def auto_geocoded_location_replaced?(options)
-          data_hash = options.data_hash
-          target = DataCycleCore::Feature::AutoGeocode.target_key
-          return false unless DataCycleCore::Feature::AutoGeocode.enabled? && data_hash.key?(target)
-          return false if options.new_content || data_hash.key?(DataCycleCore::Feature::AutoGeocode::OWNERSHIP_PROPERTY)
-
-          auto_geocode_changes?(data_hash, [target]) && auto_geocoded?
-        end
-
-        # true when this content should be auto-geocoded; embedded contents never qualify.
+        # true when this content's template opts into auto-geocoding with the address and geo target it
+        # needs; embedded contents never qualify. A content of an excluded external source still does,
+        # and #auto_geocode_status leaves it to that source.
         def geocodable?
           return false if try(:embedded?)
 
@@ -174,20 +159,38 @@ module DataCycleCore
           end
         end
 
-        # true when this feature set the coordinates of this content (see
-        # Feature::AutoGeocode::OWNERSHIP_PROPERTY), so it may refresh or remove them. Without the
-        # Geocoding > geocoded concept, or on a template without the property, ownership is unknown
-        # and existing coordinates are treated as authoritative.
+        private
+
+        # true when this content comes from an external system that :excluded_external_sources: names,
+        # by name or identifier, case-insensitively (as Feature::ImageDescriptionPixie.generate? matches
+        # its list). Such a system geocodes its contents itself, e.g. another dataCycle instance with this
+        # feature, whose coordinates arrive with its next sync (#45442): geocoding them here too would
+        # spend a second provider request, and that identical point would then leave this instance's
+        # ownership in place (AutoGeocodeOwnership#location_kept?).
+        #
+        # A list several instances share, as the V-Cloud schema's, names each of them as well, so a
+        # system this instance's imports declare as itself (ExternalSystem.current_instance_identifiers)
+        # never counts: a content an older import attached to it stays this instance's to geocode.
+        #
+        # The cache of external systems is per process, so on a miss, e.g. for a system another process
+        # created since, the database answers: a miss would geocode that system's contents.
         #
         # @return [Boolean]
-        def auto_geocoded?
-          geocoded_ids = DataCycleCore::Feature::AutoGeocode.geocoded_classification_ids
-          return false if geocoded_ids.blank?
+        def excluded_external_source?
+          source_id = try(:external_source_id)
+          return false if source_id.blank?
 
-          try(DataCycleCore::Feature::AutoGeocode::OWNERSHIP_PROPERTY)&.exists?(id: geocoded_ids) || false
+          sources = DataCycleCore::Feature::AutoGeocode.excluded_external_sources(self)
+          return false if sources.empty?
+
+          system = DataCycleCore::ExternalSystem.cached_by_id(source_id) || try(:external_source)
+          return false if system.blank?
+
+          names = [system.name.to_s.downcase, system.identifier.to_s.downcase]
+          return false if names.intersect?(DataCycleCore::ExternalSystem.current_instance_identifiers.map(&:downcase))
+
+          sources.intersect?(names)
         end
-
-        private
 
         # true when the source system removed coordinates (webhook_source, which the import sets):
         # this save changed the geo target, and left it empty
@@ -196,16 +199,6 @@ module DataCycleCore
 
           target = DataCycleCore::Feature::AutoGeocode.target_key
           changed_keys.include?(target) && try(target).blank?
-        end
-
-        # true when the save would store any of keys in data_hash as a change - decided by the save's
-        # own comparison (#diff?), so a re-delivered "Dorf  56" is still the stored "Dorf 56" and a
-        # sub-field the template does not know changes nothing
-        def auto_geocode_changes?(data_hash, keys)
-          values = data_hash.slice(*keys)
-          return false if values.blank?
-
-          diff?(values, schema.merge('properties' => schema['properties'].slice(*values.keys)))
         end
 
         # Coordinates this feature set stand unconfirmed once the provider no longer finds their
@@ -224,9 +217,9 @@ module DataCycleCore
           clear_auto_geocoded_location('the provider no longer finds its address')
         end
 
-        # clears the coordinates this feature set; the pre-save hook ends its ownership with them
-        # (#auto_geocoded_location_replaced?). The write keeps no history, so the log line is the
-        # record of what a re-validation removed.
+        # clears the coordinates this feature set, and with them its ownership, which
+        # DataHash::AutoGeocodeOwnership ends also where the coordinates are gone already. The write
+        # keeps no history, so the log line is the record of what a re-validation removed.
         #
         # @param reason [String]
         # @return [Boolean] the result of the write

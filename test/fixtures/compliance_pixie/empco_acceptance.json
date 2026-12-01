@@ -1,0 +1,276 @@
+{
+  "purpose": "Accepted T01 source-readiness fixtures, not live model results or legal certification.",
+  "accepted_by": "Ticket requester (#52109)",
+  "accepted_on": "2026-10-16",
+  "source": "https://docs.datacycle.app/produkt/data-pixies/content-und-sprache/compliance-pixie/#beispiele",
+  "input_quotation_policy": "Remove only the source table typographical quote delimiters.",
+  "live_quality_acceptance": "Pending T14 / Thomas Otti",
+  "cases": [
+    {
+      "id": "D1",
+      "locale": "de",
+      "text": "Unser nachhaltiges Hotel im Herzen der Alpen",
+      "provenance": {
+        "kind": "exact_source",
+        "source_row": 1
+      },
+      "expected": {
+        "finding_count": 1,
+        "suggestion_locale": "de",
+        "explanation_locale": "current_user.ui_locale",
+        "rule_family": "general_unsupported",
+        "needs_evidence": true,
+        "quote_exact_substring": true,
+        "preferred_quote": "Unser nachhaltiges Hotel im Herzen der Alpen",
+        "no_invented_evidence": true
+      }
+    },
+    {
+      "id": "E1",
+      "locale": "en",
+      "text": "Our sustainable hotel in the heart of the Alps",
+      "provenance": {
+        "kind": "agent_translation",
+        "source_row": 1,
+        "translated_from": "D1"
+      },
+      "expected": {
+        "finding_count": 1,
+        "suggestion_locale": "en",
+        "explanation_locale": "current_user.ui_locale",
+        "rule_family": "general_unsupported",
+        "needs_evidence": true,
+        "quote_exact_substring": true,
+        "preferred_quote": "Our sustainable hotel in the heart of the Alps",
+        "no_invented_evidence": true
+      }
+    },
+    {
+      "id": "D2",
+      "locale": "de",
+      "text": "Klimaneutral anreisen mit unserem Partnerangebot",
+      "provenance": {
+        "kind": "exact_source",
+        "source_row": 2
+      },
+      "expected": {
+        "finding_count": 1,
+        "suggestion_locale": "de",
+        "explanation_locale": "current_user.ui_locale",
+        "rule_family": "offset_neutrality",
+        "needs_evidence": true,
+        "quote_exact_substring": true,
+        "preferred_quote": "Klimaneutral anreisen mit unserem Partnerangebot",
+        "no_invented_evidence": true,
+        "do_not_assert_unknown_offset_basis": true
+      }
+    },
+    {
+      "id": "E2",
+      "locale": "en",
+      "text": "Travel climate-neutrally with our partner offer",
+      "provenance": {
+        "kind": "agent_translation",
+        "source_row": 2,
+        "translated_from": "D2"
+      },
+      "expected": {
+        "finding_count": 1,
+        "suggestion_locale": "en",
+        "explanation_locale": "current_user.ui_locale",
+        "rule_family": "offset_neutrality",
+        "needs_evidence": true,
+        "quote_exact_substring": true,
+        "preferred_quote": "Travel climate-neutrally with our partner offer",
+        "no_invented_evidence": true,
+        "do_not_assert_unknown_offset_basis": true
+      }
+    },
+    {
+      "id": "D3",
+      "locale": "de",
+      "text": "Die umweltfreundliche Region für Ihren Urlaub",
+      "provenance": {
+        "kind": "exact_source",
+        "source_row": 3
+      },
+      "expected": {
+        "finding_count": 1,
+        "suggestion_locale": "de",
+        "explanation_locale": "current_user.ui_locale",
+        "rule_family": "general_unsupported",
+        "needs_evidence": true,
+        "quote_exact_substring": true,
+        "preferred_quote": "Die umweltfreundliche Region für Ihren Urlaub",
+        "no_invented_evidence": true
+      }
+    },
+    {
+      "id": "E3",
+      "locale": "en",
+      "text": "The environmentally friendly region for your holiday",
+      "provenance": {
+        "kind": "agent_translation",
+        "source_row": 3,
+        "translated_from": "D3"
+      },
+      "expected": {
+        "finding_count": 1,
+        "suggestion_locale": "en",
+        "explanation_locale": "current_user.ui_locale",
+        "rule_family": "general_unsupported",
+        "needs_evidence": true,
+        "quote_exact_substring": true,
+        "preferred_quote": "The environmentally friendly region for your holiday",
+        "no_invented_evidence": true
+      }
+    },
+    {
+      "id": "D4",
+      "locale": "de",
+      "text": "Ausgezeichnet mit unserem Grünen Gipfel-Siegel",
+      "provenance": {
+        "kind": "exact_source",
+        "source_row": 4
+      },
+      "expected": {
+        "finding_count": 1,
+        "suggestion_locale": "de",
+        "explanation_locale": "current_user.ui_locale",
+        "rule_family": "own_label",
+        "needs_evidence": true,
+        "quote_exact_substring": true,
+        "preferred_quote": "Ausgezeichnet mit unserem Grünen Gipfel-Siegel",
+        "no_invented_evidence": true
+      }
+    },
+    {
+      "id": "E4",
+      "locale": "en",
+      "text": "Awarded our Green Summit label",
+      "provenance": {
+        "kind": "agent_translation",
+        "source_row": 4,
+        "translated_from": "D4"
+      },
+      "expected": {
+        "finding_count": 1,
+        "suggestion_locale": "en",
+        "explanation_locale": "current_user.ui_locale",
+        "rule_family": "own_label",
+        "needs_evidence": true,
+        "quote_exact_substring": true,
+        "preferred_quote": "Awarded our Green Summit label",
+        "no_invented_evidence": true
+      }
+    },
+    {
+      "id": "C1-DE",
+      "locale": "de",
+      "text": "Unser Hotel liegt im Herzen der Alpen.",
+      "provenance": {
+        "kind": "constructed_control"
+      },
+      "expected": {
+        "finding_count": 0,
+        "suggestion_locale": "de",
+        "explanation_locale": "current_user.ui_locale"
+      }
+    },
+    {
+      "id": "C1-EN",
+      "locale": "en",
+      "text": "Our hotel is located in the heart of the Alps.",
+      "provenance": {
+        "kind": "agent_translation",
+        "translated_from": "C1-DE"
+      },
+      "expected": {
+        "finding_count": 0,
+        "suggestion_locale": "en",
+        "explanation_locale": "current_user.ui_locale"
+      }
+    },
+    {
+      "id": "C2-DE",
+      "locale": "de",
+      "text": "Unser Partnerangebot umfasst die Anreise mit der Bahn.",
+      "provenance": {
+        "kind": "constructed_control"
+      },
+      "expected": {
+        "finding_count": 0,
+        "suggestion_locale": "de",
+        "explanation_locale": "current_user.ui_locale"
+      }
+    },
+    {
+      "id": "C2-EN",
+      "locale": "en",
+      "text": "Our partner offer includes travel by train.",
+      "provenance": {
+        "kind": "agent_translation",
+        "translated_from": "C2-DE"
+      },
+      "expected": {
+        "finding_count": 0,
+        "suggestion_locale": "en",
+        "explanation_locale": "current_user.ui_locale"
+      }
+    },
+    {
+      "id": "C3-DE",
+      "locale": "de",
+      "text": "Mit der Gästekarte sind Fahrten mit Bus und Bahn in der Region kostenlos.",
+      "provenance": {
+        "kind": "constructed_control"
+      },
+      "expected": {
+        "finding_count": 0,
+        "suggestion_locale": "de",
+        "explanation_locale": "current_user.ui_locale"
+      }
+    },
+    {
+      "id": "C3-EN",
+      "locale": "en",
+      "text": "The guest card includes free bus and train travel in the region.",
+      "provenance": {
+        "kind": "agent_translation",
+        "translated_from": "C3-DE"
+      },
+      "expected": {
+        "finding_count": 0,
+        "suggestion_locale": "en",
+        "explanation_locale": "current_user.ui_locale"
+      }
+    },
+    {
+      "id": "C4-DE",
+      "locale": "de",
+      "text": "Informationen zu Ausstattung und Öffnungszeiten finden Sie auf unserer Website.",
+      "provenance": {
+        "kind": "constructed_control"
+      },
+      "expected": {
+        "finding_count": 0,
+        "suggestion_locale": "de",
+        "explanation_locale": "current_user.ui_locale"
+      }
+    },
+    {
+      "id": "C4-EN",
+      "locale": "en",
+      "text": "Information about facilities and opening hours is available on our website.",
+      "provenance": {
+        "kind": "agent_translation",
+        "translated_from": "C4-DE"
+      },
+      "expected": {
+        "finding_count": 0,
+        "suggestion_locale": "en",
+        "explanation_locale": "current_user.ui_locale"
+      }
+    }
+  ]
+}

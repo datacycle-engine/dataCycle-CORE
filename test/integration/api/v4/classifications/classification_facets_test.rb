@@ -276,6 +276,27 @@ module DataCycleCore
             end
           end
 
+          # The nested filters of union and intersection go back through #apply_filters, which the
+          # controller overrides for its concept endpoints and hands back to the content filter here.
+          test 'api/v4/endpoints/:endpoint/facets with union and intersection' do
+            [{ union: [{ search: @tag2.id }] }, { intersection: [{ search: @tag2.id }] }].each do |filter|
+              params = {
+                id: @endpoint.id,
+                classification_tree_label_id: @tree_label.id,
+                token: @current_user.access_token,
+                filter:,
+                page: { size: 100 }
+              }
+
+              post api_v4_facets_path(params)
+
+              assert_response :success
+              response.parsed_body['@graph'].each do |item|
+                assert_equal(item['@id'] == @tag2.id ? 1 : 0, item['dc:thingCountWithSubtree'], filter.keys.first)
+              end
+            end
+          end
+
           test 'api/v4/endpoints/:endpoint/facets rejects content-only filter keys inside conceptFilter' do
             params = {
               id: @endpoint.id,
@@ -287,6 +308,23 @@ module DataCycleCore
             post api_v4_facets_path(params)
 
             assert_response :bad_request
+          end
+
+          # Only the content filter applies union and intersection; in conceptFilter they would be
+          # ignored and return every concept.
+          test 'api/v4/endpoints/:endpoint/facets rejects union and intersection inside conceptFilter' do
+            [:union, :intersection].each do |list_key|
+              params = {
+                id: @endpoint.id,
+                classification_tree_label_id: @tree_label.id,
+                token: @current_user.access_token,
+                conceptFilter: { list_key => [{ search: @tag2.id }] }
+              }
+
+              post api_v4_facets_path(params)
+
+              assert_response :bad_request, list_key
+            end
           end
 
           # dct:deleted is a no-op on facets (the count query excludes deleted concepts), so the

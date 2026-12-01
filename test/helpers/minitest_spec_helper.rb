@@ -15,9 +15,9 @@ module DataCycleCore
         # parallel_tests worker (see MinitestHookHelper for the full rationale).
         DataCycleCore::MinitestHookHelper.reset_features!
 
+        # Rolled back once the tests are done, not from an ensure (see MinitestHookHelper).
         ActiveRecord::Base.transaction(joinable: false, requires_new: true) do
           super(&block)
-        ensure
           raise ActiveRecord::Rollback
         end
       end
@@ -25,7 +25,6 @@ module DataCycleCore
       around do |&block|
         ActiveRecord::Base.transaction(joinable: false, requires_new: true) do
           super(&block)
-        ensure
           raise ActiveRecord::Rollback
         end
       end

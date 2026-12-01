@@ -1,0 +1,94 @@
+@use "mixins" as *;
+
+// "Meine Datenquellen" above the chips, each tinted in its source's color while it is on; on a phone
+// the chips are one row that scrolls sideways
+.ac-composer__sources {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--color-line-soft);
+
+  @include sm {
+    padding: 12px 16px 14px;
+  }
+}
+
+.ac-composer__sources-label {
+  margin-left: 2px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--color-muted);
+}
+
+.ac-composer__chips {
+  display: flex;
+  gap: 6px;
+  margin: -2px;
+  padding: 2px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+
+  // on a phone the row fades out at its right edge, and the last chip can scroll out of the fade
+  @include mobile {
+    mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+
+    > :last-child {
+      margin-right: 24px;
+    }
+  }
+
+  @include sm {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+}
+
+.ac-source {
+  --ac-source: var(--color-muted);
+
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding-inline: 11px;
+  border: 1px dashed var(--color-line-strong);
+  border-radius: var(--radius-chip);
+  font-size: var(--text-meta);
+  font-weight: 600;
+  color: var(--color-muted);
+  transition: background-color 150ms;
+
+  &[aria-pressed="true"] {
+    border: 1px solid transparent;
+    background: color-mix(in srgb, var(--ac-source) var(--source-tint), var(--color-surface));
+    color: var(--color-ink);
+
+    &:hover {
+      background: color-mix(in srgb, var(--ac-source) calc(var(--source-tint) + 10%), var(--color-surface));
+    }
+
+    .ac-source__icon {
+      color: color-mix(in srgb, var(--ac-source) var(--source-icon-tint), var(--color-logo));
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-accent-text);
+    outline-offset: 2px;
+  }
+}
+
+.ac-source__icon {
+  flex: none;
+}
+
+// the colors a data source's :dot_color in features.yml can name
+@each $color in brand-datacycle, brand-feratel, brand-onlim, brand-n8n, brand-marketplace {
+  .ac-source--#{$color} {
+    --ac-source: var(--color-#{$color});
+  }
+}

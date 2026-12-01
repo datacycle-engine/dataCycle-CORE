@@ -56,7 +56,7 @@ module DataCycleCore
 
         def log_activity
           current_user.log_request_activity(
-            type: "sync_api_v#{@sync_api_version}",
+            type: "sync_api_v#{@api_version}",
             data: permitted_params.to_h,
             request:,
             activitiable: @collection || @content

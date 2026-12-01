@@ -68,6 +68,18 @@ module DataCycleCore
       end
     end
 
+    # #53645: data_type follows the template, so no pixie offers Inhaltstypen, not even through
+    # universal_classifications, where a pick would give the content a second Inhaltstyp.
+    test 'a scheme whose attribute follows the template is offered to no pixie' do
+      scheme = DataCycleCore::ConceptScheme.find_by(name: 'Inhaltstypen')
+      scheme.update_columns(visibility: scheme.visibility | PIXIE_VISIBILITIES.values)
+
+      PIXIE_VISIBILITIES.each_key do |pixie|
+        assert_includes visible_scheme_names(pixie), scheme.name
+        assert_not_includes allowed_scheme_ids(@content, pixie), scheme.id, "expected #{pixie} not to offer Inhaltstypen"
+      end
+    end
+
     # A user who may write no classification attribute is offered no scheme, rather than a scheme
     # whose editor then refuses the write.
     test 'a user who may write nothing is offered nothing' do

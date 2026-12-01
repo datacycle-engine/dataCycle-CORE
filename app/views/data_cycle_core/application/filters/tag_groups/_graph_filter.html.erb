@@ -26,7 +26,7 @@
   </span>
 
   <span class="tag-group-label">
-    <% method_translation = t("filter.graph_filter.#{key}.#{DataCycleCore::DashboardFilterHelper::RELATION_FILTER_TYPES[filter_method]}", locale: active_ui_locale) %>
+    <% method_translation = t("filter.graph_filter.#{key}.#{DataCycleCore::RelationFilterHelper::RELATION_FILTER_TYPES[filter_method]}", locale: active_ui_locale) %>
     <span data-dc-tooltip="<%= method_translation %>"><%= method_translation %></span>
   </span>
 

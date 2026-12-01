@@ -8,7 +8,7 @@ module DataCycleCore
       include DataCycleCore::Common::ArelBuilder
       include Tables
 
-      attr_reader :query, :include_embedded, :cached_result
+      attr_reader :query, :include_embedded, :cached_result, :locale
 
       def_delegators :query, :to_a, :to_sql, :each, :page, :includes, :all, :select, :map, :except
       TERMINAL_METHODS = [:count, :size, :pluck, :first, :second, :third, :fourth, :fifth, :forty_two, :last].freeze

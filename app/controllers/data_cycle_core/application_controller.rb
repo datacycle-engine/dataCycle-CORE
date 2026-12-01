@@ -174,7 +174,7 @@ module DataCycleCore
     # and the `union` combinator runs a sub-filter with no user scope at all. Live advanced filters are
     # always plain `c: 'a'` attribute/classification filters (union is only ever built from saved stored
     # filters, which take the validated parameters_from_hash path), so force the control code to 'a' and
-    # drop any union - and any type only the server may build (StoredFilter.request_filter?) - before
+    # drop any union - and any type a request may not name (StoredFilter.request_filter?) - before
     # the request filters reach the query.
     def sanitize_request_filters(filters)
       Array.wrap(filters).filter_map do |filter|

@@ -10,7 +10,8 @@ module DataCycleCore
 
         if child_keys.present?
           child_keys.each do |ck|
-            additional_map_values(c.try(ck)&.includes(:translations, :geometries), paths[ck], values, [key_prefix, ck].compact.join('_'))
+            children = c.try(ck)
+            additional_map_values(children&.includes(:translations, children.klass.geometry_association_name), paths[ck], values, [key_prefix, ck].compact.join('_'))
           end
         end
 

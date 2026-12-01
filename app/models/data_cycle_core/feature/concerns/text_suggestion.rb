@@ -4,7 +4,8 @@ module DataCycleCore
   module Feature
     module Concerns
       # Shared by the pixies whose wand writes a text into an editor (imageDescriptionPixie,
-      # descriptionPixie): what they offer comes from an external service.
+      # descriptionPixie, the ai_lector gem's improvements): what they offer comes from an external
+      # service.
       module TextSuggestion
         # paragraphs of a suggestion, which a rich text editor keeps apart
         PARAGRAPH = /\n\s*\n/

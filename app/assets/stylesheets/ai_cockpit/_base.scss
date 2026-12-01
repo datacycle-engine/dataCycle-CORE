@@ -1,14 +1,26 @@
 @use "mixins" as *;
 
-// Instrument Sans by The Instrument Sans Project Authors, SIL Open Font License 1.1
-// (fonts/instrument-sans-OFL.txt)
-@each $weight in 400, 500, 600, 700 {
-  @font-face {
-    font-display: swap;
-    font-family: "Instrument Sans";
-    font-style: normal;
-    font-weight: $weight;
-    src: url("@core_assets/fonts/instrument-sans-latin-#{$weight}-normal.woff2") format("woff2");
+// Outfit by The Outfit Project Authors, SIL Open Font License 1.1 (fonts/outfit-OFL.txt), the
+// aiCockpit's font after its logo handout of 13.11.2026: Draft B, the website's and the portal's,
+// may not run on a customer's server. Each of its three cuts takes the weights around it, so the
+// 500 of these stylesheets draws in 600 and their 700 in 800; Outfit runs narrower than Draft B,
+// which the 108 % make up for.
+$outfit-subsets: (
+  latin: "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD",
+  latin-ext: "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF",
+);
+
+@each $subset, $range in $outfit-subsets {
+  @each $cut, $weights in (300: 100 449, 600: 450 699, 800: 700 1000) {
+    @font-face {
+      font-display: swap;
+      font-family: Outfit;
+      font-style: normal;
+      font-weight: $weights;
+      size-adjust: 108%;
+      src: url("@core_assets/fonts/outfit-#{$subset}-#{$cut}.woff2") format("woff2");
+      unicode-range: #{$range};
+    }
   }
 }
 
@@ -184,18 +196,6 @@ turbo-frame {
   }
 }
 
-.ac-overline {
-  font-size: var(--text-badge);
-  font-weight: 700;
-  line-height: 16px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--color-muted);
-
-  @include sm {
-    font-size: var(--text-overline);
-  }
-}
 
 .ac-link {
   display: inline-flex;

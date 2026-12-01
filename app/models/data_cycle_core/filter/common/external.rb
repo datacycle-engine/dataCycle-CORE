@@ -16,55 +16,74 @@ module DataCycleCore
           )
         end
 
+        # @param ids [Array<String>, String] external system ids and/or identifiers (see #external_system_ids_for);
+        #   'nil' adds the contents without an external source
         def external_source(ids = nil)
           return self if ids.blank?
 
-          ids = ids.clone
-          includes_nil = Array.wrap(ids).delete('nil').present?
-          where_clause = thing[:external_source_id].in(ids)
-          where_clause = where_clause.or(thing[:external_source_id].eq(nil)) if includes_nil
+          ids = Array.wrap(ids)
+          where_clause = thing[:external_source_id].in(external_system_ids_for(ids - ['nil']))
+          where_clause = where_clause.or(thing[:external_source_id].eq(nil)) if ids.include?('nil')
 
           reflect(
             @query.where(where_clause)
           )
         end
 
+        # Without 'nil' a content without an external source stays in: `NOT IN` is NULL rather than true
+        # for its NULL external_source_id, so it needs the explicit IS NULL. 'nil' drops exactly those, so
+        # ['nil'] keeps the imported contents only.
+        #
+        # @param ids [Array<String>, String] as for #external_source
         def not_external_source(ids = nil)
           return self if ids.blank?
 
+          ids = Array.wrap(ids)
+          where_clause = thing[:external_source_id].not_in(external_system_ids_for(ids - ['nil']))
+          where_clause = ids.include?('nil') ? where_clause.and(thing[:external_source_id].not_eq(nil)) : where_clause.or(thing[:external_source_id].eq(nil))
+
           reflect(
-            @query.where(thing[:external_source_id].not_in(ids).or(thing[:external_source_id].eq(nil)))
+            @query.where(where_clause)
           )
         end
 
+        # @param ids [Array<String>, String] external system ids and/or identifiers (see #external_system_ids_for)
+        # @param type [String] 'import' filters by external source (see #external_source), 'all' by external
+        #   source or a sync of any type, any other value by a sync of that type
         def external_system(ids = nil, type = 'import')
           return self if ids.blank?
           return external_source(ids) if type == 'import'
 
+          system_ids = external_system_ids_for(ids)
+
           if type == 'all'
             reflect(
-              @query.where(sync_exists(external_system_ids: ids)).or(
-                @query.where(external_source_id: ids)
+              @query.where(sync_exists(external_system_ids: system_ids)).or(
+                @query.where(external_source_id: system_ids)
               )
             )
           else
-            reflect(@query.where(sync_exists(external_system_ids: ids, sync_type: type)))
+            reflect(@query.where(sync_exists(external_system_ids: system_ids, sync_type: type)))
           end
         end
 
+        # @param ids [Array<String>, String] as for #external_system
+        # @param type [String] as for #external_system
         def not_external_system(ids = nil, type = 'import')
           return self if ids.blank?
           return not_external_source(ids) if type == 'import'
 
+          system_ids = external_system_ids_for(ids)
+
           if type == 'all'
             reflect(
               @query
-                .where.not(external_source_id: ids)
+                .where.not(external_source_id: system_ids)
                 .or(@query.where(external_source_id: nil))
-                .where.not(sync_exists(external_system_ids: ids))
+                .where.not(sync_exists(external_system_ids: system_ids))
             )
           else
-            reflect(@query.where.not(sync_exists(external_system_ids: ids, sync_type: type)))
+            reflect(@query.where.not(sync_exists(external_system_ids: system_ids, sync_type: type)))
           end
         end
 
@@ -127,8 +146,9 @@ module DataCycleCore
         # and #export_status_subquery all need. The alternative, `things.id IN (subquery)`, plans worse
         # in some cases once a sort is in play - the random sort the dashboard offers in particular.
         #
-        # @param external_system_ids [Array] blank leaves the system open, which #export_status needs
-        #   for a status selected without a system
+        # @param external_system_ids [Array, nil] nil leaves the system open, which #export_status needs
+        #   for a status selected without a system; [] matches no system, which is what an identifier
+        #   unknown to #external_system_ids_for resolves to
         # @param sync_type [String, nil] nil leaves the type open, which #external_system's 'all' mode
         #   needs to count a sync of any type
         # @param statuses [Array, nil] nil leaves the status open; [nil] matches a sync that never
@@ -136,12 +156,27 @@ module DataCycleCore
         # @return [Arel::Nodes::Exists]
         def sync_exists(external_system_ids:, sync_type: nil, statuses: nil)
           subquery = DataCycleCore::ExternalSystemSync.all
-          subquery = subquery.where(external_system_id: external_system_ids) if external_system_ids.present?
+          subquery = subquery.where(external_system_id: external_system_ids) unless external_system_ids.nil?
           subquery = subquery.where(sync_type:) if sync_type.present?
           subquery = subquery.where(external_system_sync[:syncable_id].eq(thing[:id]))
           subquery = subquery.where(status: statuses) if statuses.present?
 
           subquery.select(1).arel.exists
+        end
+
+        # Templates shared across instances name a system by its identifier ('eyebase'), as its id
+        # differs on every instance (#52991). A uuid passes through without a lookup, so a filter
+        # naming one selects what it always did. An identifier no system here carries resolves to no
+        # id, so ['unknown'] selects nothing rather than leaving the filter open. external_systems.identifier
+        # carries no unique index, so an identifier several systems share selects all of them.
+        #
+        # @param ids_or_system_identifiers [Array<String>, String] external system ids and/or identifiers
+        # @return [Array<String>] external system ids
+        def external_system_ids_for(ids_or_system_identifiers)
+          ids, system_identifiers = Array.wrap(ids_or_system_identifiers).partition { |value| value.to_s.uuid? }
+          return ids if system_identifiers.empty?
+
+          ids + DataCycleCore::ExternalSystem.where(identifier: system_identifiers).pluck(:id)
         end
 
         # The value is a Hash by the time this runs: #export_status_values answers [] for anything
@@ -152,7 +187,7 @@ module DataCycleCore
         # @return [Arel::Nodes::Exists]
         def export_status_subquery(value, statuses: nil)
           sync_exists(
-            external_system_ids: Array.wrap(value['external_system_ids']).compact_blank,
+            external_system_ids: Array.wrap(value['external_system_ids']).compact_blank.presence,
             sync_type: 'export',
             statuses:
           )

@@ -6,24 +6,30 @@
   Every button below asks the same helpers about the same attribute, so both editors render this
   with their own locals splatted in -- pass **local_assigns, not a hand-picked subset.
 
-  Where the aiLector offers its dropdown on a stored content, the text pixies of the attribute are
-  rows of it (#47878): one wand per attribute, rather than two alike side by side. The upload mask
-  keeps them as wands of their own, beside which its "apply to all files" button is placed
-  (new_content_dialog.js).
+  Where the dropdown renders on a stored content, the text pixies of the attribute are rows of it
+  (#47878): one wand per attribute, rather than two alike side by side. The upload mask keeps them
+  as wands of their own, beside which its "apply to all files" button is placed
+  (new_content_dialog.js). The compliancePixie's checks (#52109) are a section of the same
+  dropdown, which renders for them alone where the aiLector is not allowed, and then takes the text
+  pixies in as well.
 %>
 <%
   ai_lector = ai_lector_allowed?(**local_assigns)
+  compliance_checks = compliance_pixie_checks(**local_assigns)
   text_pixies = [
     ('image_description_pixie' if image_description_pixie_allowed?(**local_assigns)),
     ('description_pixie' if description_pixie_allowed?(**local_assigns))
   ].compact
-  in_dropdown = ai_lector && contextual_content(local_assigns).try(:persisted?)
+  in_dropdown = (ai_lector || compliance_checks.present?) && contextual_content(local_assigns).try(:persisted?)
 %>
 <%= render 'data_cycle_core/contents/editors/features/ai_lector',
            content: contextual_content(local_assigns),
+           root: local_assigns[:content],
            key: key,
            definition: definition,
-           text_pixies: (in_dropdown ? text_pixies : []) if ai_lector %>
+           ai_lector: ai_lector,
+           compliance_checks: compliance_checks,
+           text_pixies: (in_dropdown ? text_pixies : []) if ai_lector || compliance_checks.present? %>
 
 <% text_pixies.each do |pixie| %>
   <%= render 'data_cycle_core/contents/editors/features/text_pixie_button',

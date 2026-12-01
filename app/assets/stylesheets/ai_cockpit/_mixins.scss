@@ -47,3 +47,47 @@
     box-shadow: var(--shadow-card-hover);
   }
 }
+
+// A tile that is one card around its heading and its body, as "Auf einen Blick" and the chats are
+@mixin tile-card {
+  padding: 16px;
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+
+  @include sm {
+    padding: 20px;
+  }
+}
+
+// The round buttons of a workflow card: run (ai_cockpit/_workflow_run.html.erb), its switch
+// (_switch.scss) and edit, each an icon whose name a hidden label or aria-label carries.
+@mixin round-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--color-surface-muted);
+  color: var(--color-ink-3);
+  transition:
+    background-color 150ms,
+    color 150ms,
+    scale 150ms;
+
+  &:hover {
+    background: var(--color-fill-strong);
+    color: var(--color-ink);
+  }
+
+  &:active {
+    scale: 0.92;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-accent-text);
+    outline-offset: 2px;
+  }
+}

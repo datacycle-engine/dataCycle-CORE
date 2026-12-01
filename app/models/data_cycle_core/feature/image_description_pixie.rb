@@ -3,9 +3,9 @@
 module DataCycleCore
   module Feature
     # Frontend feature that fills the text attributes of an image -- ALT text, title, caption -- from
-    # the annotation the embedding backend feature (PixieLens) returns. It composes that backend
-    # through :dependencies: exactly like AnnotationPixie composes its two, so the pixie is only
-    # available where its backend is.
+    # the annotation the ai_lector backend feature returns (#52851; the system it asks is
+    # :ai_lector: :annotation_source:). It composes that backend through :dependencies: exactly like
+    # AnnotationPixie composes its two, so the pixie is only available where its backend is.
     #
     # Which attribute is filled from which annotation field is per-template configuration: an
     # attribute opts in with its own :features: block, which Feature::Base#configuration merges into
@@ -22,6 +22,11 @@ module DataCycleCore
     class ImageDescriptionPixie < Base
       # annotation fields that carry text; the service keys each of them per locale
       SOURCES = ['alt_text', 'title', 'captions'].freeze
+      ON_SAVE_MODES = ['all', 'new', 'none'].freeze
+      # How long after its creation a content counts as new (:on_save: new): the asynchronous compute
+      # of its ALT label runs minutes after the save that created it, a recompute of a template's old
+      # contents years later.
+      NEW_CONTENT_WINDOW = 1.day
 
       class << self
         include DataCycleCore::Feature::Concerns::ImageContent
@@ -146,6 +151,53 @@ module DataCycleCore
         # @return [Array<String>] the project's main language unless :languages: names others
         def generate_languages(content = nil)
           Array.wrap(generate_configuration(content)['languages'].presence || I18n.default_locale).map(&:to_s)
+        end
+
+        # What a save may ask the annotation service for, through the computed label. A wand always
+        # asks, being an editor's explicit act:
+        #
+        #   :generate_for:
+        #     :on_save: all    every image without an annotation of its current picture
+        #     :on_save: new    new images (#new_content?), and images annotated before, kept current:
+        #                      a new picture gets a new annotation; the rest waits for a wand
+        #     :on_save: none   nothing, the default
+        #
+        # true reads as all; false, a key left empty and any value not listed read as none: YAML
+        # takes `off` for false, and a misspelled mode is to cost a missing label, not an unplanned
+        # backfill of a whole template, one request per image.
+        #
+        # @param content [DataCycleCore::Thing, nil]
+        # @return [String] all, new or none
+        def on_save(content = nil)
+          value = generate_configuration(content)['on_save']
+          return 'all' if value == true
+
+          ON_SAVE_MODES.include?(value.to_s) ? value.to_s : 'none'
+        end
+
+        # Whether a save of this content may ask the annotation service, by #on_save.
+        #
+        # @param content [DataCycleCore::Thing]
+        # @param kept [Boolean] whether the annotation system holds an annotation of the content, of
+        #   whichever picture, which :on_save: new keeps current
+        # @return [Boolean]
+        def ask_on_save?(content, kept: false)
+          case on_save(content)
+          when 'all' then true
+          when 'new' then kept || new_content?(content)
+          else false
+          end
+        end
+
+        # A content created within NEW_CONTENT_WINDOW. By age rather than by the save that created it:
+        # the asynchronous compute of the ALT label knows no save, and updated_at moves within the
+        # creating save already, when a computed value is recomputed after it.
+        #
+        # @param content [DataCycleCore::Thing]
+        # @return [Boolean]
+        def new_content?(content)
+          created_at = content.try(:created_at)
+          created_at.present? && created_at >= NEW_CONTENT_WINDOW.ago
         end
 
         private

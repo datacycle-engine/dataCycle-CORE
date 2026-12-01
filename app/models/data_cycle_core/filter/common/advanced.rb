@@ -75,18 +75,6 @@ module DataCycleCore
           send(advanced_type, value, attribute_path)
         end
 
-        def equals_advanced_numeric(value = nil, attribute_path = nil)
-          advanced_numeric(value, attribute_path, :equal)
-        end
-
-        alias equals_advanced_number equals_advanced_numeric
-
-        def not_equals_advanced_numeric(value = nil, attribute_path = nil)
-          advanced_numeric(value, attribute_path, :not_equal)
-        end
-
-        alias not_equals_advanced_number not_equals_advanced_numeric
-
         def equals_advanced_date(value = nil, attribute_path = nil)
           advanced_date(value, attribute_path, :equal)
         end
@@ -270,28 +258,6 @@ module DataCycleCore
           end
 
           advanced_query(query_string, attribute_path, attribute_path_exists)
-        end
-
-        def advanced_numeric(value = nil, attribute_path = nil, comparison = nil)
-          return self unless value.is_a?(Hash) && value.stringify_keys!.any? { |_, v| v.present? } && attribute_path.present? && comparison.present?
-
-          if value.key?('equals') || value.key?('not_equals')
-            v = (value['equals'] || value['not_equals'])&.to_f
-            num_range = "[#{v},#{v}]"
-          else
-            num_range = "[#{value&.dig('min').presence&.to_f},#{value&.dig('max').presence&.to_f}]"
-          end
-
-          case comparison
-          when :equal
-            query_string = sanitize_sql(['EXISTS(SELECT 1 FROM jsonb_array_elements(searches.advanced_attributes -> ?) pil WHERE ?::numrange @> (pil)::decimal)', attribute_path, num_range])
-          when :not_equal
-            query_string = sanitize_sql(['NOT(EXISTS(SELECT 1 FROM jsonb_array_elements(searches.advanced_attributes -> ?) pil WHERE ?::numrange @> (pil)::decimal))', attribute_path, num_range])
-          else
-            return self
-          end
-
-          advanced_query(query_string, attribute_path)
         end
 
         def advanced_date(value = nil, attribute_path = nil, comparison = nil)

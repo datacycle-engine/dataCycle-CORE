@@ -188,7 +188,7 @@ module DataCycleCore
             assert_equal(1, json_data['errors'].size)
             error_object = {
               'source' => {
-                'parameter' => 'filter[attribute][mod2ifiedAt]'
+                'parameter' => 'filter[linked][contentLocation][attribute][mod2ifiedAt]'
               },
               'title' => 'Invalid Query Parameter',
               'detail' => 'attribute is unknown'
@@ -504,9 +504,9 @@ module DataCycleCore
           end
 
           # Nothing constrains the shape of a request parameter, so a scalar can land where
-          # ApiService#validate_api_filters walks a hash or an array. Every row below answered with a
-          # 500 before it reported a bad request: the wrapper rows raised NoMethodError on String#each,
-          # the nested ones the bare RuntimeError that guarded the recursion.
+          # ApiService::FilterValidation#validate_api_filters walks a hash or an array. Every row below
+          # answered with a 500 before it reported a bad request: the wrapper rows raised NoMethodError
+          # on String#each, the nested ones the bare RuntimeError that guarded the recursion.
           test 'api/v4/things with wrongly shaped filter wrappers responds with bad request' do
             [
               [{ attribute: 'x' }, 'filter[attribute]', 'must be a hash'],
@@ -538,6 +538,38 @@ module DataCycleCore
             end
           end
 
+          test 'api/v4/things with a wrongly shaped intersection filter responds with bad request' do
+            [
+              [{ intersection: 'x' }, 'filter[intersection]', 'must be an array'],
+              [{ intersection: { contentId: { in: ['x'] } } }, 'filter[intersection]', 'must be an array'],
+              [{ intersection: ['x'] }, 'filter[intersection][0]', 'must be a hash'],
+              [{ graph: { image: { intersection: 'x' } } }, 'filter[graph][image][intersection]', 'must be an array']
+            ].each do |filter, parameter, detail|
+              post api_v4_things_path(filter: filter)
+
+              assert_response :bad_request
+              assert_equal([{ 'source' => { 'parameter' => parameter }, 'title' => 'Invalid Query Parameter', 'detail' => detail }], response.parsed_body['errors'])
+            end
+          end
+
+          # An attribute's operator hash holds no content filter: a date attribute would hand the list
+          # to Filter::Common::Date as the operator's value and answer 500, voltage would ignore it.
+          test 'api/v4/things with union or intersection below filter[attribute] responds with bad request' do
+            list = [{ in: { min: '2020-01-01' } }]
+
+            [
+              [{ attribute: { 'dct:modified': { intersection: list } } }, 'filter[attribute][dct:modified][intersection][0][in][min]'],
+              [{ attribute: { 'dct:modified': { union: list } } }, 'filter[attribute][dct:modified][union][0][in][min]'],
+              [{ attribute: { voltage: { intersection: [{ in: { equals: '8' } }] } } }, 'filter[attribute][voltage][intersection][0][in][equals]'],
+              [{ graph: { image: { attribute: { 'dct:modified': { intersection: list } } } } }, 'filter[graph][image][attribute][dct:modified][intersection][0][in][min]']
+            ].each do |filter, parameter|
+              post api_v4_things_path(filter: filter)
+
+              assert_response :bad_request
+              assert_equal([{ 'source' => { 'parameter' => parameter }, 'title' => 'Invalid Query Parameter', 'detail' => 'is not allowed' }], response.parsed_body['errors'])
+            end
+          end
+
           # The request from AppSignal incident 188 on the route that reported it. ContentsController
           # validates params in a before_action, i.e. before the endpoint's stored filter is looked
           # up, so a wrongly shaped filter answers 400 even for an :id that does not exist.
@@ -561,7 +593,7 @@ module DataCycleCore
             assert_equal(error_object, json_data['errors'].first)
           end
 
-          # See ApiService#reject_dotted_keys!. The first row is the request from AppSignal incident 244:
+          # See ApiService::FilterValidation#reject_dotted_keys!. The first row is the request from AppSignal incident 244:
           # it and the next three passed the contract and answered 500, while the last one was reported
           # as filter[foo][bar], a path the request never sent.
           test 'api/v4/things with a dotted filter key responds with bad request' do
@@ -572,6 +604,7 @@ module DataCycleCore
               [{ 'classifications.in': [concept_id] }, 'filter[classifications.in]'],
               [{ classifications: { 'in.withSubtree': [concept_id] } }, 'filter[classifications][in.withSubtree]'],
               [{ union: [{ 'classifications.in.withSubtree': [concept_id] }] }, 'filter[union][0][classifications.in.withSubtree]'],
+              [{ intersection: [{ 'classifications.in.withSubtree': [concept_id] }] }, 'filter[intersection][0][classifications.in.withSubtree]'],
               [{ 'foo.bar': 'x' }, 'filter[foo.bar]']
             ].each do |filter, parameter|
               post api_v4_things_path(filter: filter)

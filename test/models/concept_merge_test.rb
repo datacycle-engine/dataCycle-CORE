@@ -38,7 +38,7 @@ module DataCycleCore
     end
 
     test 'destroy every concept of a scheme' do
-      DataCycleCore::Concept.for_tree(@concept_scheme.name).destroy_all
+      DataCycleCore::Concept.for_tree(@concept_scheme.name).roots.destroy_all
 
       assert_empty DataCycleCore::Concept.where(id: [@concept1.id, @concept2.id])
     end

@@ -33,8 +33,6 @@ module DataCycleCore
       #       :similarity_min_score: 0.8
       class NameSimilarityAndClassification < Base
         PARAMETERS = ['name'].freeze
-        # the highest score dc:duplicates:merge_duplicates[100,...] leaves alone
-        MAX_INEXACT_SCORE = 99
 
         class << self
           # The template's classification properties count as parameters too: a shared concept is
@@ -71,9 +69,10 @@ module DataCycleCore
 
           # Its own key rather than DataMetricHamming's `name_min_score`: there the trigram
           # similarity only narrows the candidates and `content_min_score` decides the score
-          # (data_metric_hamming.rb:36 and :53), so a template running both rules wants a wider
+          # (DataMetricHamming.duplicates), so a template running both rules wants a wider
           # value there than the threshold this rule scores on. Values outside 0 < x <= 1 are
-          # rejected at import by MasterData::Templates::TemplateHeaderContract.
+          # rejected by Feature::DuplicateCandidate.parameter_errors: at import for a template
+          # (TemplateHeaderContract), and by `dc:features:validate` for features.yml.
           #
           # Deliberately without DataMetricHamming#duplicate_parameter's `feature.enabled?` guard:
           # `:duplicate_candidate: :enabled:` defaults to false in features.yml, so that guard makes
@@ -95,7 +94,7 @@ module DataCycleCore
           def score_for(name, similarity, subject_name)
             return 100 if name == subject_name
 
-            [(similarity.to_f * 100).round, MAX_INEXACT_SCORE].min
+            [(similarity.to_f * 100).round, self::MAX_INEXACT_SCORE].min
           end
         end
       end

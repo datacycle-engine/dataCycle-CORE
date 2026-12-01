@@ -15,6 +15,27 @@ module DataCycleCore
       }
     end
 
+    # An endpoint finding the contents named +string+ through the search index, like the Test-POI of
+    # DummyDataHelper's tour.
+    def add_fulltext_filter(string)
+      DataCycleCore::StoredFilter.create(
+        name: 'fulltext',
+        user_id: DataCycleCore::User.find_by(email: 'tester@datacycle.at').id,
+        language: ['de'],
+        parameters: [{
+          'n' => 'Suchbegriff',
+          't' => 'fulltext_search',
+          'v' => string
+        }],
+        sort_parameters: [{
+          'v' => string,
+          'm' => 'fulltext_search',
+          'o' => 'DESC'
+        }],
+        api: true
+      )
+    end
+
     def full_header_attributes
       ['@id', '@type', 'name']
     end

@@ -133,6 +133,7 @@ Minitest.backtrace_filter = Minitest::BacktraceFilter.new
 require 'helpers/test_preparations_helper'
 require 'helpers/dummy_data_helper'
 require 'helpers/pixie_annotation_test_helper'
+require 'helpers/compliance_pixie_test_helper'
 require 'helpers/data_helper'
 require 'helpers/mongo_helper'
 require 'helpers/api_v4_helper'
@@ -148,9 +149,14 @@ require 'helpers/oembed_provider_helper'
 require 'helpers/solid_queue_helper'
 require 'helpers/throwaway_user_helper'
 require 'helpers/concept_test_helper'
+require 'helpers/transitive_classification_path_test_helper'
 require 'helpers/n8n_test_helper'
 require 'helpers/ai_cockpit_test_helper'
 require 'helpers/n8n_public_api_fake'
+require 'helpers/parallel_runtime_log'
+
+# parallel_tests sets PARALLEL_TEST_GROUPS in every worker it starts, and only there.
+DataCycleCore::ParallelRuntimeLog.record_suites! if ENV['PARALLEL_TEST_GROUPS']
 
 # The ThingTemplate process-level caches (import performance) hand out shared state for the whole
 # process, and a per-test transaction rollback does not touch it. Tests mutate a template's schema as

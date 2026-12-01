@@ -5,10 +5,9 @@ module DataCycleCore
     module Tools
       # Endpoint discovery -- closes the same REST gap as list_facets (there is no GET
       # /api/v4/endpoints), here straight through the model layer rather than through a new REST
-      # endpoint (see #4 "tool candidates" of the story). The scope of
-      # Api::V4::UsersController#index (DataCycleCore::StoredFilter.accessible_by(current_ability,
-      # :api).named) narrowed to the published endpoints: a super admin may query any stored filter
-      # through the API, but a saved search without api: true is not an endpoint to recommend.
+      # endpoint (see #4 "tool candidates" of the story). The saved searches and watch lists the
+      # backend lists for the user: their own and those shared with them, every one for a super
+      # admin, released for the API or not -- the endpoint mount serves each.
       class ListEndpoints < Base
         self.tool_name = 'list_endpoints'
         input_schema do |locale|
@@ -21,13 +20,14 @@ module DataCycleCore
           }
         end
 
-        # Paged because an instance can publish hundreds of endpoints, and all of them would land in
-        # the client's context on every call; count tells the client how many more exist.
+        # Paged because a user can have hundreds of saved searches and watch lists, and all of them
+        # would land in the client's context on every call; count tells the client how many more
+        # exist.
         #
         # includes(:concept_schemes): the curation is needed for EVERY listed endpoint, and loaded
         # one by one it would be an N+1 on the discovery path.
         def call(arguments:, context:)
-          endpoints = DataCycleCore::StoredFilter.accessible_by(context[:ability], :api).named.where(api: true)
+          endpoints = listed_in_backend(context[:ability])
           endpoints = arguments[:search].present? ? endpoints.by_id_name_slug_description(arguments[:search]) : endpoints.order(:name)
 
           {
@@ -37,6 +37,16 @@ module DataCycleCore
         end
 
         private
+
+        # The saved searches StoredFiltersController#saved_searches lists and the watch lists
+        # WatchListsController#search offers -- without "Meine Auswahl", which the endpoint mount does
+        # not serve (Collection.by_id_or_slug).
+        def listed_in_backend(ability)
+          saved_searches = DataCycleCore::StoredFilter.accessible_by(ability).named.reorder(nil).select(:id)
+          watch_lists = DataCycleCore::WatchList.accessible_by(ability).without_my_selection.reorder(nil).select(:id)
+
+          DataCycleCore::Collection.where(id: saved_searches).or(DataCycleCore::Collection.where(id: watch_lists))
+        end
 
         # Until now this tool returned only id and name. A client landing on the global mount had to
         # guess its endpoint from the name -- and a name like "Touren" does not say whether

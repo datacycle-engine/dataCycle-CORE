@@ -1,17 +1,23 @@
 <div class="ac-footer-wrap">
   <footer class="ac-footer">
     <span class="ac-footer__brand" role="img" aria-label="<%= t('data_cycle_core.ai_cockpit.footer.by') %>">
-      <svg class="ac-footer__logo" viewBox="0 12 680 113" width="108.32" height="18" aria-hidden="true"><use href="#ac-logo" /></svg>
+      <svg class="ac-footer__logo" viewBox="-4 -4 684 137" width="179" height="36" aria-hidden="true"><use href="#ac-logo" /></svg>
       <%= render 'data_cycle_core/ai_cockpit/by_line' %>
     </span>
 
-    <% links = %i[imprint privacy help marketplace portal].index_with { |key| ai_cockpit_link(key) }.compact %>
+    <% links = %i[imprint privacy help marketplace].index_with { |key| ai_cockpit_link(key) }.compact %>
+    <% portal = ai_cockpit_link(:portal) %>
     <% if links.any? %>
       <span class="ac-footer__links">
         <% links.each do |key, url| %>
           <a href="<%= url %>" class="ac-footer__link"><%= t("data_cycle_core.ai_cockpit.footer.#{key}") %></a>
         <% end %>
       </span>
+    <% end %>
+
+    <%# the portal of the aiHangar as a button behind its mark %>
+    <% if portal %>
+      <a href="<%= portal %>" class="ac-footer__portal"><svg class="ac-footer__portal-mark" viewBox="0 0 149.22 149.22" width="26" height="26" aria-hidden="true"><use href="#ac-logo-aihangar" /></svg><span><%= t('data_cycle_core.ai_cockpit.footer.portal') %></span><%= ai_cockpit_icon(:arrow_right, size: 15, duotone: false, class: 'ac-footer__portal-go') %></a>
     <% end %>
 
     <%# javascripts/ai_cockpit/theme_switch.js presses the stored choice, which the layout applies before the page paints %>

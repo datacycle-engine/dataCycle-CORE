@@ -89,19 +89,43 @@ module DataCycleCore
           assert_equal @content1.id, result['@id']
         end
 
-        test 'list_endpoints lists the api:true endpoint created by the calling user' do
+        test 'list_endpoints lists the saved search created by the calling user' do
           result = call_tool('list_endpoints', { 'search' => @endpoint.name })
 
           assert_includes result['endpoints'].pluck('id'), @endpoint.id
         end
 
-        test 'list_endpoints omits a stored filter without api, even for a super admin who may query it' do
+        # The saved searches the backend lists: a release for the API does not matter, the search
+        # history does not count, and another user's search counts only once it is shared.
+        test 'list_endpoints lists the saved searches the backend lists for the user' do
           admin = DataCycleCore::User.find_by(email: 'admin@datacycle.at')
-          admin.update!(access_token: SecureRandom.hex) if admin.access_token.blank?
-          saved_search = DataCycleCore::StoredFilter.create!(name: 'mcp global tools saved search', user_id: admin.id, api: false)
+          unreleased = DataCycleCore::StoredFilter.create!(name: 'mcp global tools saved search', user_id: @user.id, api: false)
+          history = DataCycleCore::StoredFilter.create!(user_id: @user.id, api: false)
+          foreign = DataCycleCore::StoredFilter.create!(name: 'mcp global tools foreign search', user_id: admin.id, api: true)
 
-          assert DataCycleCore::Ability.new(admin).can?(:api, saved_search)
-          assert_empty call_tool('list_endpoints', { 'search' => saved_search.name }, token: admin.access_token)['endpoints']
+          ids = call_tool('list_endpoints', { 'limit' => 100 })['endpoints'].pluck('id')
+
+          assert_includes ids, unreleased.id
+          assert_not_includes ids, history.id
+          assert_not_includes ids, foreign.id
+
+          foreign.update!(shared_users: [@user])
+
+          assert_includes call_tool('list_endpoints', { 'search' => foreign.name })['endpoints'].pluck('id'), foreign.id
+        end
+
+        # Without "Meine Auswahl", whose id the endpoint mount does not serve (Collection.by_id_or_slug).
+        test 'list_endpoints lists the watch lists the backend lists for the user' do
+          admin = DataCycleCore::User.find_by(email: 'admin@datacycle.at')
+          own = DataCycleCore::WatchList.create!(full_path: 'mcp global tools watch list', user_id: @user.id)
+          foreign = DataCycleCore::WatchList.create!(full_path: 'mcp global tools foreign watch list', user_id: admin.id)
+          my_selection = DataCycleCore::WatchList.my_selection.find_or_create_by!(user_id: @user.id) { |w| w.full_path = 'Meine Auswahl' }
+
+          ids = call_tool('list_endpoints', { 'limit' => 100 })['endpoints'].pluck('id')
+
+          assert_includes ids, own.id
+          assert_not_includes ids, foreign.id
+          assert_not_includes ids, my_selection.id
         end
 
         # An instance can publish hundreds of endpoints; unpaged, every call put all of them into the
@@ -162,7 +186,7 @@ module DataCycleCore
         end
 
         # The shared base_query tools on the global mount: the same code as on the endpoint server,
-        # only with Mcp::ApiScope as the result space (see Servers::Base::SCOPED_TOOLS).
+        # only with Mcp::BackendScope as the result space (see Servers::Base::SCOPED_TOOLS).
         test 'search_contents searches instance-wide and reports the real total' do
           result = call_tool('search_contents', {})
 
@@ -214,7 +238,7 @@ module DataCycleCore
           assert_equal 'Artikel', schema['title']
         end
 
-        # This resource's endpoint scope hangs off :stored_filter, not off :base_query -- the latter
+        # This resource's endpoint scope hangs off :collection, not off :base_query -- the latter
         # exists on both mounts since the shared tools. Tied to :base_query, the resource would return
         # only the templates WITH contents instance-wide (here: 'Artikel' alone) and thereby a
         # different answer than get_schema gives to the same question.
@@ -289,7 +313,7 @@ module DataCycleCore
         end
 
         # On the global mount there is no endpoint describe_endpoint could describe -- the result
-        # space is the user's api visibility scope. It therefore gets no invented name but
+        # space is what the user sees in the backend. It therefore gets no invented name but
         # scope: 'global': a name would be indistinguishable from that of a real endpoint, and a
         # client would report it as the source of its numbers.
         test 'describe_endpoint profiles the instance-wide result space as a scope, not as an endpoint' do
@@ -314,6 +338,12 @@ module DataCycleCore
           assert_not result.dig('endpoint', 'queryable_here')
           assert_equal ['Artikel'], result['templates'].pluck('template_name')
           assert_not result.key?('instructions'), 'the instructions belong to this mount, not to the described endpoint'
+        end
+
+        test 'describe_endpoint profiles a saved search without an API release' do
+          unreleased = DataCycleCore::StoredFilter.create!(name: 'mcp global tools unreleased', user_id: @user.id, api: false, parameters: @endpoint.parameters)
+
+          assert_equal 2, call_tool('describe_endpoint', { 'endpoint_id' => unreleased.id })['content_count']
         end
 
         # Open WebUI drops the initialize result, so this call is the only way the server instructions

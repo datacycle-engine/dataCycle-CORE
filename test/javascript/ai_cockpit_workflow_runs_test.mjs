@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
 	askAgain,
+	endLink,
 	ended,
 	pollDelay,
 	startOutcome,
@@ -41,4 +42,16 @@ test("ended: a run ends successful, failed or canceled, not while it runs or n8n
 		assert.equal(ended(status), true, status);
 	for (const status of ["running", "unknown", undefined])
 		assert.equal(ended(status), false, String(status));
+});
+
+test("endLink offers the result a run left before its log, and nothing without either", () => {
+	const log = "https://dc.example.com/n8n_session/new?return_to=%2Fn8n%2Fworkflow%2Fw1%2Fexecutions%2F42";
+	const result = { result_url: "https://example.com/drafts/42", result_label: "Entwurf öffnen" };
+
+	assert.deepEqual(endLink({ log_url: log, ...result }, "Protokoll"), {
+		label: "Entwurf öffnen",
+		href: "https://example.com/drafts/42",
+	});
+	assert.deepEqual(endLink({ log_url: log }, "Protokoll"), { label: "Protokoll", href: log });
+	assert.equal(endLink({ log_url: null }, "Protokoll"), null);
 });

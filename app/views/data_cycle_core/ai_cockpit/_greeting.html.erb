@@ -1,6 +1,8 @@
 <% name = current_user.given_name.presence || current_user.full_name_or_email %>
 
+<%# the greeting of the time of day and its lead, and a first visit's welcome, which _welcome.scss shows instead %>
 <div class="ac-greeting">
-  <h1 class="ac-greeting__title"><%= ai_cockpit_greeting(name) %></h1>
-  <p class="ac-greeting__lead"><%= t('data_cycle_core.ai_cockpit.greeting.lead') %></p>
+  <h1 class="ac-greeting__title"><span class="ac-greeting__daytime"><%= ai_cockpit_greeting(name) %></span><span class="ac-greeting__welcome"><%= t('data_cycle_core.ai_cockpit.greeting.welcome', name:) %></span></h1>
+  <%= render 'data_cycle_core/ai_cockpit/briefing', workflows: nil %>
+  <p class="ac-greeting__lead ac-greeting__lead--welcome"><%= t('data_cycle_core.ai_cockpit.greeting.welcome_lead') %></p>
 </div>

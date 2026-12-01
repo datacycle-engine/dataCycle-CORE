@@ -88,6 +88,13 @@
     options: { class: 'documentation-link' } %>
 
   <%= render 'data_cycle_core/application/side_bar/link',
+    href: release_notes_path,
+    icon: 'fa fa-bullhorn',
+    title: t('data_cycle_core.release_notes.root', locale: active_ui_locale),
+    badge: (t('data_cycle_core.release_notes.unread_badge', locale: active_ui_locale) if unread_release_notes?),
+    options: { class: 'release-notes-link' } %>
+
+  <%= render 'data_cycle_core/application/side_bar/link',
     href: openapi_viewer_path,
     icon: 'fa fa-plug',
     title: t('data_cycle_core.openapi_viewer.title', locale: active_ui_locale),

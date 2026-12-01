@@ -616,6 +616,7 @@ en:
       save_and_change_language: Do you want to save and switch to the new language?
       agbs: AGBs must be accepted!
       error: "Error:"
+      server_error: "The input could not be checked because of an unexpected error (%{status}). Please try again or contact support."
       warning: "Warning:"
       warnings_header: "Warnings"
       warnings_intro: "There are warnings:"
@@ -1068,6 +1069,7 @@ en:
     original_tooltip: This content is the original and will remain when merging
     with_score: "with Score:"
     with_method: "with Rule:"
+    judgement_reason: "AI verdict:"
     confirm_merge: Do you really want to merge these contents?
     merge_preview_hint_html: 'This is a read-only preview &ndash; fields cannot be
       edited or copied over here. The content marked as <span
@@ -1191,13 +1193,92 @@ en:
       focus_point_button_title: Generate focus point
       focus_point_hint: The annotationPixie determines the focus point from the image
         analysis.
+    data_pixies:
+      title: dataPixies
+    classification_pixie:
+      section_title: classificationPixie
+    compliance_pixie:
+      title: compliancePixie
+      content:
+        progress: "%{done} of %{total} fields checked"
+        apply: Apply selected changes
+        retry: Check again
+        failed: The check failed.
+        applied:
+          zero: No field applied.
+          one: 1 field applied.
+          other: "%{count} fields applied."
+        skipped_count:
+          one: "1 field skipped:"
+          other: "%{count} fields skipped:"
+        reload_on_close: The page reloads when you close this.
+        pending: Checking
+        skipped_reasons:
+          stale: saved elsewhere in the meantime, please check again
+          not_editable: not editable here
+          not_eligible: no longer enabled for this check
+          unchanged: unchanged
+        states:
+          pending: waiting
+          active: checking
+          failed: failed
+          empty: empty
+          clean: no findings
+          findings:
+            one: 1 finding
+            other: "%{count} findings"
+      section_title: compliancePixie
+      review:
+        tabs:
+          findings: Findings
+          diff: Changes
+          final: Final text
+        diff:
+          current: Current text
+        select_all: Select all
+        reset: Reset
+        apply: Apply
+        copy: Copy final text
+        copy_failed: Copying failed. Please select and copy the final text by hand.
+        disclaimer: Assistance, not legal advice.
+        clean: No issues found.
+        empty: The field contains no text to check.
+        needs_evidence: Only permitted with evidence (e.g. a recognised ecolabel)
+        rule: Affected rule
+        suggestion: Suggestion
+        remove: 'Suggestion: remove the claim'
+        manual_only: Can only be adjusted manually.
+        frozen: The final text was edited by hand. Reset to select suggestions again.
+        read_only: This text cannot be changed here. The final text can be copied.
+        read_only_source: This text comes from %{source} and cannot be changed here. Please notify the editors in the source system; the final text can be copied.
+        manual_reasons:
+          not_found: The passage was not found.
+          cross_node: The passage spans a formatting boundary.
+          overlap: The passage overlaps another finding.
+          protected: The passage is inside a placeholder or content link.
+      no_fields: This content has no checkable text fields in this language.
+      errors:
+        invalid_request: The request is invalid.
+        forbidden: You may not check this field.
+        feature_unavailable: The compliancePixie is currently unavailable.
+        not_found: The content was not found.
+        invalid_field: This field cannot be checked.
+        invalid_check: This check is not configured for this field.
+        duplicate_field: A field was given more than once.
+        text_too_long: The text is too long to be checked.
+        validation_failed: The changes could not be saved.
+        content_locked: The content is being edited by someone else.
+        concurrent_update: The content was saved at the same time. Please apply again.
+        invalid_provider_response: The check returned no usable result. Please try again.
+        provider_unavailable: The compliancePixie cannot be reached right now. Please try again later.
+        configuration_unavailable: The compliancePixie is currently not available. Please contact your administrator.
     image_description_pixie:
       title: imageDescriptionPixie
-      section_title: Image Description Pixie
+      section_title: imageDescriptionPixie
       generate_for: Generate text for %{data}
     description_pixie:
       title: descriptionPixie
-      section_title: Description Pixie
+      section_title: descriptionPixie
       generate_for: Generate text for %{data}
     stock_pixie:
       title: stockPixie
@@ -1310,6 +1391,7 @@ en:
     use_as_target: use as target version in comparison
     different_locales: The two versions were edited in different languages, changes
       to translated attributes are not considered
+    not_comparable: This attribute cannot be compared.
     restore:
       version:
         title: restore this version
@@ -1367,6 +1449,7 @@ en:
     not_overlay_present: Contents without overlay
     creator: Creator
     concept_scheme_ids: Select classification tree
+    show_child_concepts: Show child classifications
     created_at: Creation date
     updated_at: Update date
     validity_period: Validity period
@@ -1641,6 +1724,9 @@ en:
       success: The classification was moved successfully
       error: The classification could not be moved
       confirm_tree_label_id: The classification will be moved to another classificationtree
+      cycle: A classification cannot be moved below itself or one of its subclassifications
+      busy: The classifications are being changed elsewhere, e.g. by an import. Please try
+        again shortly
       button:
         tooltip: customize order
     merge:
@@ -1650,6 +1736,9 @@ en:
       success: The classifications were successfully merged
       ambiguous_external_system: The classifications carry different external links. Only
         one link can be carried over, so merging is not possible
+      cycle: A classification cannot be merged into itself or one of its subclassifications
+      busy: The classifications are being changed elsewhere, e.g. by an import. Please try
+        again shortly
     stored_filter_usage:
       link_title: Show usage in saved searches
       empty: No saved search uses this classification.
@@ -1915,6 +2004,7 @@ en:
       object_type: Wrong data type for %{data}. Type %{type} is not defined.
       wrong_object_type: Object Type %{data} is not an embedded data type and has no 'properties'.
       no_template: No matching data type template found for %{name}.
+      template_not_allowed: "\"%{template}\" is not allowed here and has to be removed."
       no_fields: No fields specified for 'from-date' and/or 'to-date'.
       convert_date: Date could not be converted to validate time span.
       daterange: Invalid time span, 'from' (%{from}) is after 'to' (%{to}).
@@ -1926,8 +2016,11 @@ en:
       required: is a mandatory field and must be filled in.
       unknown_activity_type: Unknown type for Activity
       unknown: unknown error
-      embedding_endpoint_error: The image annotation could not be loaded.
-      embedding_forbidden_error: Access to the image annotation was denied.
+      image_annotation_error: The image description could not be retrieved.
+      image_annotation_unreachable_image: "The image description could not be retrieved: the provider cannot reach the image."
+      image_annotation_missing_key: "The image description could not be retrieved: no valid API key is set for %{system}."
+      image_annotation_provider_error: "The image description could not be retrieved: %{system} reported an error (%{status})."
+      image_annotation_no_source: "The image description could not be retrieved: no provider is set up for image descriptions."
       geocoding_endpoint_error: "GeoCoding: The endpoint does not deliver any data"
       geocoding_forbidden_error: "GeoCoding: Access to the endpoint is forbidden"
 
@@ -1976,8 +2069,8 @@ en:
       no_watchlist: No content collection was chosen
       content_duplication_invalid: The duplicate could not be created!
       bulk_update_error: An error occurred while saving, please try again
-      definition_mismatch: the versions cannot be compared, because the
-        data-definitions of these versions don't match
+      diff_failed: The comparison could not be displayed.
+      restore_version_failed: The version could not be restored.
       user_locked: A user with this email already exists and is locked. Please contact
         an administrator to unlock the user.
       classification_mappings_error: An error occurred while updating the classification mappings
@@ -2349,44 +2442,62 @@ en:
         day: Good afternoon, %{name}.
         evening: Good evening, %{name}.
         lead: Where shall we start today?
+        welcome: Welcome, %{name}.
+        welcome_lead: The aiCockpit knows your data from dataCycle. Give it a try.
+      briefing:
+        success_html: "%{name} ran %{time}."
+        failure_html: "%{name} failed %{time}."
+        failure_untimed_html: "%{name} failed."
+        failures_html: "%{name} failed on their last run."
+        failures_name: "%{count} workflows"
+        weekend_html: "%{name} ran over the weekend, all without errors."
+        weekend_name: "%{number} workflows"
+        running_html: "%{name} has been running since %{time}."
+        running_untimed_html: "%{name} is running."
+        today: today at %{time}
+        yesterday: yesterday at %{time}
+        weekday: on %{day} at %{time}
+        date: on %{month} %{day} at %{time}
+        numbers: ['', One, Two, Three, Four, Five, Six, Seven, Eight, Nine, Ten, Eleven, Twelve]
       composer:
         label: Your question to the aiCockpit
         placeholder: Ask about events, tours, opening hours or have texts written
         placeholder_mobile: Ask about events, tours or opening hours
         model: Model
-        model_default: Default
+        model_button: "Model: %{model}"
+        model_menu: Choose a model
+        model_question: How far should your question fly?
+        suggestions: Suggestions
+        suggestions_title: Where shall we start?
         start: Start chat
         start_mobile: Start
-        sources: Data sources
-        hint: Opens in Open WebUI. Your question, the model and the data sources are carried over.
-        hint_mobile: Opens in Open WebUI with question, model and data sources.
+        sources: My data sources
+        hint: The chat opens in Open WebUI, and your question comes along.
+        examples: Try these
         too_long: Please shorten the question
+        dock: Ask the aiCockpit …
+        dock_label: "To the input: your question to the aiCockpit"
       glance:
         title: At a glance
         usage:
           monthly:
-            headline: Tokens in %{month}
-            budget: of the monthly budget
+            what: in %{month}
             gauge: "%{percent} percent of the monthly budget used"
           weekly:
-            headline: Tokens this week
-            budget: of the weekly budget
+            what: this week
             gauge: "%{percent} percent of the weekly budget used"
           daily:
-            headline: Tokens today
-            budget: of the daily budget
+            what: today
             gauge: "%{percent} percent of the daily budget used"
           total:
-            headline: Tokens so far
-            budget: of the budget
+            what: in total
             gauge: "%{percent} percent of the budget used"
+          unlimited:
+            what: in %{month}
+            gauge: "%{amount} spent"
         view_usage: View usage
         next_run: Next run
         next_run_of: "%{name}, %{time}"
-        failures:
-          one: 1 workflow failed
-          other: "%{count} workflows failed"
-        to_list: To the list
       chats:
         title: Pick up where you left off
         loading: Loading chats
@@ -2396,6 +2507,7 @@ en:
         try_example_hint: Fills the chat field with “%{prompt}”
         all: All chats
         all_mobile: All chats in Open WebUI
+        continue: Continue
       time:
         just_now: just now
         minutes_ago: "%{count} min ago"
@@ -2405,6 +2517,9 @@ en:
         months: [Jan, Feb, Mar, Apr, May, Jun, Jul, Aug, Sep, Oct, Nov, Dec]
         day_month: "%{month} %{day}"
         day_month_year: "%{month} %{day}, %{year}"
+        today_short: today %{time}
+        yesterday_short: yesterday %{time}
+        weekday_short: "%{day} %{time}"
         today_at: Today %{time}
         tomorrow_at: Tomorrow %{time}
         weekday_at: "%{day} %{time}"
@@ -2413,13 +2528,25 @@ en:
         title: Your workflows
         loading: Loading workflows
         empty_title: No workflows yet
-        empty_text: Start with a template or create an empty workflow in n8n. Workflows released for the aiCockpit appear here.
+        empty_text: Start with a template or create an empty workflow in n8n. Once you release one for the aiCockpit, it appears here.
+        empty_compact_template: Start from a template
+        empty_compact_n8n: Create in n8n
         new_from_template: From a template
         new_blank: Create empty
-        marketplace: Ready-made workflows in the feratelAIplus marketplace
-        all: All in n8n
-        all_mobile: All workflows in n8n
+        marketplace: Ready-made workflows in the aiHangar marketplace
+        open_n8n: Open n8n
         new: New workflow
+        new_hint: Blank or from a template
+        view:
+          label: How the workflows show
+          tiles: As tiles
+          tiles_title: Tiles
+          list: As a list
+          list_title: List
+        list_head:
+          workflow: Workflow
+          status: Status
+          actions: Actions
         groups:
           own: My workflows
           shared: Shared workflows
@@ -2440,14 +2567,27 @@ en:
         undo: Undo
         switch_failed: Switching failed
         status:
-          idle: Ready
+          idle: Not run yet
           success: Succeeded
           error: Failed
           running: Running
           canceled: Canceled
           unknown: Status unknown
-        started_at: Started %{time}
-        running_hint: The status updates by itself.
+        status_at: "%{status} · %{time}"
+        running_since: Running since %{time}
+        running_hint: No need to wait. We will let you know once it is done.
+        result: Open result
+        plan:
+          schedule: "Schedule: %{trigger}"
+          schedule_paused: Schedule paused
+          event: "Trigger: on a new event"
+          event_paused: Trigger paused
+          manual: Starts at the push of a button
+        log_title: Open the log
+        live_title: Watch live in n8n
+        edit_title: Edit in n8n
+        edit_locked: Running right now – you can edit it once the run is done
+        retry: Try again
         log: Log
         edit: Edit
         view_in_n8n: Live in n8n
@@ -2477,8 +2617,8 @@ en:
         imprint: Imprint
         help: Help
         privacy: Privacy
-        marketplace: More agents and workflows in the feratelAIplus marketplace
-        portal: To the feratelAIplus portal
+        marketplace: More agents and workflows in the aiHangar marketplace
+        portal: To the aiHangar portal
       theme:
         label: Appearance
         system: "Appearance: auto"
@@ -2627,6 +2767,16 @@ en:
     guides:
       root: Developer Guides
       overview: Overview
+
+    release_notes:
+      root: Release Notes
+      none: There are no release notes for this dataCycle installation yet.
+      permalink: Show only this module
+      unread_badge: New
+      unread: Unread
+      unread_count:
+        one: 1 unread
+        other: "%{count} unread"
 
     schema:
       root: Scheme
@@ -3305,8 +3455,11 @@ en:
     data_cycle_core/error/filter/union_filter_recursion_error: "error in filter
       params: stored filters cannot filter on themselves inside union filters
       (infinite recursion)"
+    data_cycle_core/error/filter/unknown_filter_method_error: "error in filter
+      params: the search contains an unknown filter"
     active_record/statement_invalid: Invalid request
     data_cycle_core/error/bad_request_error: Invalid request
+    database_unavailable: Temporarily unavailable, please try again in a few minutes
   details:
     bild:
       open_url: Open URL

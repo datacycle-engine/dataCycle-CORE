@@ -27,6 +27,22 @@ export function startOutcome(status) {
 }
 
 /**
+ * The link of the toast at a run's end: the result the run left (AiCockpitWorkflows::Card.result_from),
+ * as the demo offers "Entwurf öffnen", or else the run's log for whoever opens it in n8n.
+ *
+ * @param {{ log_url?: string|null, result_url?: string, result_label?: string }} answer the run's status
+ * @param {string} logLabel the text of a link to the log
+ * @returns {{ label: string, href: string } | null}
+ */
+export function endLink(
+	{ log_url: logUrl, result_url: resultUrl, result_label: resultLabel },
+	logLabel,
+) {
+	if (resultUrl) return { label: resultLabel, href: resultUrl };
+	return logUrl ? { label: logLabel, href: logUrl } : null;
+}
+
+/**
  * A workflow that ends within milliseconds has ended before the tile's reload after the start shows
  * it, so the first question comes soon: asked after 3 seconds, the card would say "Erfolgreich"
  * that long before the toast does.
@@ -182,8 +198,9 @@ export default function initWorkflowRuns(frame, { toasts, texts }) {
 		setTimeout(ask, pollDelay(0));
 	}
 
-	function announceEnd({ status, log_url: logUrl }, card, focusTarget) {
-		const link = logUrl && { label: texts.dataset.log, href: logUrl };
+	function announceEnd(body, card, focusTarget) {
+		const { status } = body;
+		const link = endLink(body, texts.dataset.log);
 		if (status === "success")
 			toasts.show({
 				title: card.toastSuccess,

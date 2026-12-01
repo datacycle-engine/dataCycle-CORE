@@ -19,8 +19,14 @@ module DataCycleCore
         { errors: Array.wrap(mapped_errors(exception, locale:)) }
       end
 
-      # Maps a known exception class to one or more {source:, title:, detail:} hashes.
+      # Maps a known exception class to one or more {source:, title:, detail:} hashes. A database
+      # outage arrives as a StatementInvalid, whose own translation would blame the request.
       def mapped_errors(exception, locale: I18n.locale)
+        if DataCycleCore::Error.database_unavailable?(exception)
+          message = I18n.t('exceptions.database_unavailable', locale:)
+          return [{ source: {}, title: message, detail: message }]
+        end
+
         case exception
         when DataCycleCore::Error::Api::BadRequestError
           Array.wrap(exception.data).map do |error|

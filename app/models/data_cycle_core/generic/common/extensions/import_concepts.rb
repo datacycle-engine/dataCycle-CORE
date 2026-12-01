@@ -35,11 +35,14 @@ module DataCycleCore
                         # ensure uniqueness of concept schemes by external_system_id and external_key to avoid upsert conflicts
                         concept_scheme_data.uniq! { |csd| [csd[:external_system_id], csd[:external_key]] }
 
+                        # a conflict writes the name only: visibility and created_at stay, and Rails moves
+                        # updated_at only when the name changes (Redmine #53007)
                         upserted = []
                         if concept_scheme_data.present?
                           upserted = DataCycleCore::ConceptScheme.upsert_all(
                             concept_scheme_data,
                             unique_by: :index_concept_schemes_on_external_system_id_and_external_key,
+                            update_only: [:name],
                             returning: :id
                           )
                         end

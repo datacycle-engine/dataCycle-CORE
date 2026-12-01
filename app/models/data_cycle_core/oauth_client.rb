@@ -50,7 +50,8 @@ module DataCycleCore
 
       # @param application [Doorkeeper::Application]
       # @return [DataCycleCore::OauthClient, nil] nil for any other application, e.g. the KI-Plattform
-      #   or one registered under /oauth/applications, which is therefore not permission gated
+      #   (KiPlattformOauthClient) or one registered under /oauth/applications, which is therefore not
+      #   permission gated
       def for_application(application)
         list.find { |client| client.uid == application.uid }
       end

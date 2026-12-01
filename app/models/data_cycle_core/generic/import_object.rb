@@ -69,6 +69,13 @@ module DataCycleCore
         cfg = (config&.deep_dup || {}).with_indifferent_access
         options.slice(*DEFAULT_CONFIG_KEYS).with_indifferent_access.deep_merge(cfg)
       end
+
+      # Whether an import step invalidates the caches of the contents linking a content it changed. A
+      # step opts out with invalidate_related_cache: false, in its own config or at system level.
+      # @param step_config [Hash] the merged config, see #step_config
+      def self.invalidate_related_cache?(step_config)
+        step_config['invalidate_related_cache'] != false
+      end
     end
   end
 end

@@ -1,182 +1,166 @@
 @use "mixins" as *;
 
-.ac-intro__glance {
-  margin-top: 20px;
+// "Auf einen Blick", a card beside the chats (_tiles.scss): from 1024 px the gauge above the next run,
+// below that beside it, which it also is where the card lies across the whole width
+@mixin across {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 28px;
 
-  @include lg {
-    grid-column: 2;
-    grid-row: 1;
-    align-self: start;
+  .ac-glance__next {
+    justify-content: flex-start;
     margin-top: 0;
-
-    // level with the composer, as high as it
-    .ac-intro:has(.ac-composer) > & {
-      display: flex;
-      grid-row: 2;
-      align-self: stretch;
-
-      .ac-glance {
-        flex: 1;
-        padding-block: 18px;
-      }
-    }
+    padding: 6px 0 6px 28px;
+    border-top: 0;
+    border-left: 1px solid var(--color-line-soft);
+    text-align: left;
   }
+
+  .ac-glance__next-icon {
+    display: block;
+  }
+}
+
+.ac-glance-tile {
+  @include tile-card;
+
+  display: flex;
+  flex-direction: column;
 }
 
 .ac-glance {
-  padding: 16px;
-  border-radius: var(--radius-composer-m);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-card);
-
-  .ac-overline {
-    margin-bottom: 4px;
-  }
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 16px;
 
   @include sm {
-    padding: 22px;
-    border-radius: var(--radius-composer);
+    @include across;
+  }
 
-    .ac-overline {
-      margin-bottom: 6px;
+  // the gauge centered in a link as wide as the card, and the next run below a line across it
+  @include lg {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: 0;
+
+    .ac-glance__usage {
+      display: flex;
+      justify-content: center;
+    }
+
+    .ac-glance__next {
+      justify-content: center;
+      margin-top: 14px;
+      padding: 12px 0 0;
+      border-top: 1px solid var(--color-line);
+      border-left: 0;
+      text-align: center;
+    }
+
+    .ac-glance__next-icon {
+      display: none;
+    }
+
+    .ac-tiles > .ac-glance-tile:not(:has(+ .ac-tile--chats)) & {
+      @include across;
     }
   }
 }
 
+// the gauge, and what its value is of inside it, link the usage in the portal
 .ac-glance__usage {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-
-  @include sm {
-    gap: 14px;
-  }
-}
-
-.ac-glance__text {
-  flex: 1;
-  min-width: 0;
-}
-
-.ac-glance__headline {
-  font-weight: 600;
-}
-
-.ac-glance__meta,
-.ac-glance__link {
-  font-size: var(--text-meta);
-}
-
-.ac-glance__meta {
-  color: var(--color-muted);
-}
-
-// AiCockpitHelper#ai_cockpit_gauge_fill_path draws the filled arc on the track's geometry
-.ac-gauge {
   position: relative;
-  flex-shrink: 0;
-  width: 96px;
-  height: 69px;
+  flex: none;
+  border-radius: var(--radius-card);
+  color: inherit;
 
-  @include sm {
-    width: 120px;
-    height: 86px;
+  &:focus-visible {
+    outline: 2px solid var(--color-accent-text);
+    outline-offset: 6px;
   }
 }
 
-.ac-gauge__arc {
-  width: 100%;
-  height: 100%;
-}
-
-.ac-gauge__track,
-.ac-gauge__fill {
-  fill: none;
-  stroke-width: 18;
-  stroke-linecap: round;
-}
-
-.ac-gauge__track {
-  stroke: var(--color-gauge-track);
-}
-
-// pathLength="1" makes the dash as long as the arc, so that the offset draws it from the start
-.ac-gauge__fill {
-  stroke-dasharray: 1;
-  animation: ac-gauge-draw 500ms var(--ease-arrive);
-}
-
-@keyframes ac-gauge-draw {
-  from {
-    stroke-dashoffset: 1;
-  }
-
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-.ac-gauge__stop-from {
-  stop-color: var(--color-accent-from);
-}
-
-.ac-gauge__stop-to {
-  stop-color: var(--color-accent-to);
-}
-
-.ac-gauge__value {
+// what the gauge's value is of, small below the value in the open half of the scale, and in its
+// place the link's purpose while a pointer rests on the gauge
+.ac-glance__caption {
   position: absolute;
-  inset-inline: 0;
-  top: 26px;
-  font-size: var(--text-gauge-m);
-  font-weight: 700;
-  line-height: var(--text-gauge-m--line-height);
-  text-align: center;
+  top: 83px;
+  left: 50%;
+  display: grid;
+  justify-items: center;
+  width: 144px;
+  translate: -50% 0;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 14px;
+  color: var(--color-muted);
+  pointer-events: none;
 
-  @include sm {
-    top: 34px;
-    font-size: var(--text-gauge);
-    line-height: var(--text-gauge--line-height);
+  > span {
+    display: inline-flex;
+    grid-area: 1 / 1;
+    align-items: center;
+    gap: 3px;
+    white-space: nowrap;
+    transition:
+      opacity 200ms ease,
+      translate 300ms var(--ease-arrive);
+  }
+
+  @include lg {
+    top: 138px;
+    width: 240px;
+    font-size: 12.5px;
+    line-height: 16px;
   }
 }
 
-// the next run and the failed workflows below the usage, once the workflows tile has loaded
-.ac-glance__row {
+.ac-glance__go {
+  font-weight: 600;
+  color: var(--color-accent-text);
+  opacity: 0;
+  translate: 0 5px;
+}
+
+@media (hover: hover) {
+  .ac-glance__usage:is(:hover, :focus-visible) {
+    .ac-glance__what {
+      opacity: 0;
+      translate: 0 -4px;
+    }
+
+    .ac-glance__go {
+      opacity: 1;
+      translate: 0;
+    }
+  }
+}
+
+.ac-glance__next {
   display: flex;
-  gap: 12px;
-  margin-top: 10px;
-  padding-top: 12px;
-  border-top: 1px solid var(--color-line-soft);
-
-  .ac-overline + & {
-    margin-top: 0;
-    padding-top: 6px;
-    border-top: 0;
-  }
+  gap: 10px;
+  padding: 4px 0 4px 16px;
+  border-left: 1px solid var(--color-line-soft);
 }
 
-.ac-glance__row-icon {
-  flex-shrink: 0;
-  margin-top: 2px;
+.ac-glance__next-icon {
+  display: none;
+  flex: none;
+  margin-top: 1px;
   color: var(--color-muted);
 }
 
-.ac-glance__row-icon--error {
-  color: var(--color-error);
+.ac-glance__next-label {
+  font-size: var(--text-meta);
+  color: var(--color-muted);
 }
 
-.ac-glance__row-text {
-  font-size: var(--text-small);
-  font-weight: 600;
-}
-
-.ac-glance__error {
+.ac-glance__next-text {
   font-size: var(--text-meta);
   font-weight: 600;
-  color: var(--color-error);
+  line-height: 1.4;
+  color: var(--color-ink-2);
 }
-
-.ac-glance__log {
-  text-decoration: underline;
-}
-

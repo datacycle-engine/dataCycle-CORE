@@ -8,7 +8,7 @@ module DataCycleCore
       # Servers::Base#tool_classes). The write logic lives in Mcp::ContentWriter, shared with
       # CreateContent.
       #
-      # The content is deliberately NOT looked up through base_query/api_scope: the endpoint scope is
+      # The content is deliberately NOT looked up through base_query: the endpoint scope is
       # a read filter, and a content just created through create_content sits in the "Entwurf" pool
       # by template default and would be findable in no endpoint. The boundary is the ability
       # (:update).

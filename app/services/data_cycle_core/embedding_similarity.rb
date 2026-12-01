@@ -185,6 +185,32 @@ module DataCycleCore
       ).map { |thing_id, distance| [thing_id, distance.to_f] }
     end
 
+    # The distance of each of +contents+ to the source, for a caller that has narrowed the
+    # candidates down already, as the duplicate check of #47886 does by radius or schedule.
+    #
+    # No top-k scan and no LIMIT: #neighbour_distances takes the nearest 1,000 of the whole space
+    # first, and in a text space with 1,953 charging stations a duplicate can lie behind 1,000 of
+    # them. Comparing the few contents named here costs one distance each instead. They are sorted
+    # once fetched: ordered by distance, the statement is one the space's HNSW index can answer, with
+    # no more rows than its scan reaches.
+    #
+    # @param contents [ActiveRecord::Relation] things to compare, e.g. those within 250 m
+    # @return [Array<Array(String, Float)>] thing id and cosine distance within the bounds, nearest
+    #   first; none for a source that is not #resolvable?
+    def distances_among(contents)
+      return [] unless resolvable?
+
+      distance = Arel.sql(sanitize(distance_expression(table)))
+      conditions = [comparable_rows_sql, *distance_bounds(distance_expression(table))].join(' AND ')
+
+      DataCycleCore::Embedding
+        .where(Arel.sql(sanitize(conditions)))
+        .where(thing_id: contents.select(:id))
+        .pluck(:thing_id, distance)
+        .map { |thing_id, value| [thing_id, value.to_f] }
+        .sort_by(&:last)
+    end
+
     # LEFT OUTER JOIN of the same vector space for the sort. Its own join because
     # Sortable#query_without_order drops the filter's joins before every sort.
     # @return [String] sanitized SQL
@@ -205,23 +231,34 @@ module DataCycleCore
 
     # @return [String] unsanitized: the top-k scan over this space, with each row's distance
     def nearest_sql
-      sql = +<<~SQL.squish
-        SELECT #{table}.thing_id, #{distance_expression(table)} AS distance FROM #{table}
-        WHERE #{space_predicate}
-          AND #{table}.embedding IS NOT NULL
-      SQL
+      "SELECT #{table}.thing_id, #{distance_expression(table)} AS distance FROM #{table} " \
+        "WHERE #{comparable_rows_sql} ORDER BY #{distance_expression(table)} LIMIT :limit"
+    end
+
+    # The rows a source is compared with, by #nearest_sql and #distances_among alike: this space's
+    # vectors, without the source's own.
+    #
+    # @return [String] unsanitized
+    def comparable_rows_sql
+      sql = "#{space_predicate} AND #{table}.embedding IS NOT NULL"
       sql << " AND #{table}.thing_id != :source_thing_id" if source_thing_id.present?
-      sql << " ORDER BY #{distance_expression(table)} LIMIT :limit"
+      sql
+    end
+
+    # @param distance [String] the distance as the statement names it: the top-k subquery's column
+    #   or the expression itself
+    # @return [Array<String>] unsanitized conditions, none without a bound
+    def distance_bounds(distance = "#{NEAREST_ALIAS}.distance")
+      bounds = []
+      bounds << "#{distance} <= :max_distance" if max_distance.present?
+      bounds << "#{distance} >= :min_distance" if min_distance.present?
+      bounds
     end
 
     # @return [String] unsanitized, empty without a bound
     def distance_bounds_sql
-      bounds = []
-      bounds << "#{NEAREST_ALIAS}.distance <= :max_distance" if max_distance.present?
-      bounds << "#{NEAREST_ALIAS}.distance >= :min_distance" if min_distance.present?
-      return '' if bounds.empty?
-
-      " WHERE #{bounds.join(' AND ')}"
+      bounds = distance_bounds
+      bounds.empty? ? '' : " WHERE #{bounds.join(' AND ')}"
     end
 
     def space_predicate(relation = table)

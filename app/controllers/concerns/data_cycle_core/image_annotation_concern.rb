@@ -21,7 +21,7 @@ module DataCycleCore
     # The image URL is always derived from the asset server-side -- a client-supplied URL would
     # turn either endpoint into a fetch proxy for the annotation service.
     #
-    # An image annotated once keeps that answer on its embedding row, so a wand on a backfilled
+    # An image annotated once keeps that answer (ImageAnnotation, #52851), so a wand on a backfilled
     # image is answered without asking the service at all. Whether the stored one *can* answer
     # differs per endpoint, and the block decides it by what it extracts: a stored annotation is
     # used only when the payload it yields carries a value, so a row holding a focus point but no
@@ -41,32 +41,63 @@ module DataCycleCore
       asset = image_annotation_asset(content)
       authorize_image_annotation!(content, asset)
 
-      embedding = DataCycleCore::Feature['Embedding']
-      return render_image_annotation_error(I18n.t('controllers.error.feature_not_enabled', locale: helpers.active_ui_locale)) if embedding.blank?
+      lector = DataCycleCore::Feature['AiLector']
+      return render_image_annotation_error(I18n.t('controllers.error.feature_not_enabled', locale: helpers.active_ui_locale)) if lector.blank?
 
-      stored = embedding.try(:stored_annotation, content)
+      annotation_system = lector.annotation_source
+      stored = DataCycleCore::ImageAnnotation.current(content, annotation_system)&.data
       if stored.is_a?(::Hash)
         answer = yield(stored, content)
         return render json: answer if image_annotation_answered?(answer)
       end
+      # without one, Feature['AiLector'].new would ask the ai_lector's own :external_source:, a text model
+      return render_image_annotation_error(image_annotation_message('no_source')) if annotation_system.blank?
 
       image_url = feature.image_url(content, asset)
       return render_image_annotation_error(I18n.t('validation.warnings.no_data', data: 'Bild', locale: helpers.active_ui_locale)) if image_url.blank?
 
-      # PixieLens answers focus point and texts in one response, and Feature::Embedding caches
-      # that response for three days keyed by url, languages and generate_tags. Both endpoints
-      # therefore ask with identical arguments -- otherwise generating a focus point and
-      # generating a description for the same image would pay for two requests instead of one.
-      result = embedding.annotate(image_url:, languages: [image_annotation_locale], generate_tags: true)
-      return render_image_annotation_error(DataCycleCore::LocalizationService.translate_and_substitute(result.error, helpers.active_ui_locale)) if result.try(:error).present?
-      # an enabled service answering with nothing is an outage, not a configuration problem
-      return render_image_annotation_error(I18n.t('validation.errors.embedding_endpoint_error', locale: helpers.active_ui_locale)) if result.blank?
+      # One answer carries focus point and texts, and ai_lector caches it for three days keyed by
+      # system, url, languages and tags. Both endpoints therefore ask with identical arguments --
+      # otherwise generating a focus point and generating a description for the same image would pay
+      # for two requests instead of one.
+      result = lector.new(external_source: annotation_system.name, current_user:).get_image_annotation(image_url:, languages: [image_annotation_locale], generate_tags: true)
+      # an enabled service answering with nothing is an outage, not a configuration problem; an empty
+      # annotation is an answer: the service found nothing to say
+      return render_image_annotation_error(image_annotation_message('error')) if result.nil?
 
       render json: yield(feature.annotation_data(result), content)
     rescue DataCycleCore::Generic::Common::Error::EndpointError, Faraday::Error => e
-      translation_key = e.is_a?(Faraday::ForbiddenError) ? 'validation.errors.embedding_forbidden_error' : 'validation.errors.embedding_endpoint_error'
+      render_image_annotation_error(image_annotation_failure(e, annotation_system))
+    end
 
-      render_image_annotation_error(I18n.t(translation_key, locale: helpers.active_ui_locale))
+    # The message of a failed annotation, naming the cause where it is known: an image the provider
+    # cannot fetch (ai_lector refuses a URL no provider can reach before asking, e.g. a local
+    # upload's http://localhost:3003/...), a key that is missing or refused, a configuration that
+    # names no usable system, or what the provider answered (402 for an exhausted limit, a timeout).
+    # Logged with its class and status only: an EndpointError's message carries the request.
+    #
+    # @param error [DataCycleCore::Generic::Common::Error::EndpointError, Faraday::Error]
+    # @param annotation_system [DataCycleCore::ExternalSystem, nil] the system asked
+    # @return [String]
+    def image_annotation_failure(error, annotation_system)
+      status = error.try(:status) || error.try(:response_status)
+      Rails.logger.warn("[image annotation] #{annotation_system&.name}: #{error.class} #{status}")
+      # a timeout or a refused connection answers no status of its own
+      return image_annotation_message('provider_error', system: annotation_system&.name, status: error.class.name.demodulize) if status.nil? && error.is_a?(Faraday::Error)
+
+      case status
+      when :unreachable_image then image_annotation_message('unreachable_image')
+      when :missing_key, 401 then image_annotation_message('missing_key', system: annotation_system&.name)
+      when :unknown_source, :invalid_source then image_annotation_message('no_source')
+      when Integer then image_annotation_message('provider_error', system: annotation_system&.name, status:)
+      else image_annotation_message('error')
+      end
+    end
+
+    # @param cause [String] the key below validation.errors.image_annotation_
+    # @return [String]
+    def image_annotation_message(cause, **)
+      I18n.t("validation.errors.image_annotation_#{cause}", locale: helpers.active_ui_locale, **)
     end
 
     # Whether a payload built from the stored annotation is an answer, i.e. holds a value under

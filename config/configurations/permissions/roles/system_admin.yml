@@ -41,6 +41,27 @@ work_in_n8n_as_owner:
     parameters:
       - pixelpoint_aad_v2
 
+# Grants meant for Pixelpoint staff alone live here, not in super_admin.yml: staff are system admins
+# since #47806. They keep the pixelpoint_aad_v2 condition, as system_admin_requires_oauth asks a
+# system admin for a login through any provider, not Pixelpoint's in particular.
+manage_oauth_apps:
+  actions: manage
+  segment: SubjectByConditions
+  parameters: Doorkeeper::Application
+  condition:
+    segment: UsersByRoleAndProvider
+    parameters:
+      - pixelpoint_aad_v2
+
+live_logs:
+  actions: show
+  segment: SubjectByConditions
+  parameters: :live_logs
+  condition:
+    segment: UsersByRoleAndProvider
+    parameters:
+      - pixelpoint_aad_v2
+
 # These four /api/config subjects expose the instance's own data model as configuration:
 # the raw schema/feature/common config and the generated RDF schema — ontology, SHACL
 # shapes and JSON-LD @context (:api_config_rdf, #50196). They stay system_admin-only.
@@ -97,7 +118,8 @@ user_actions:
   segment: SubjectByConditions
   parameters: DataCycleCore::User
 
-# system_admin alone hands out the AI cockpit without holding it (super_admin.yml's user_group_edit_actions)
+# system_admin alone hands out what a user group grants without holding it (super_admin.yml's
+# user_group_edit_actions)
 user_group_actions:
   actions: manage
   segment: SubjectByConditions

@@ -155,6 +155,18 @@ module DataCycleCore
           assert_predicate response[:structuredContent]['errors'].first['title'], :present?
         end
 
+        test 'a call failing on an unavailable database is reported' do
+          klass = tool_class(nil, name: 'failing_tool')
+          klass.define_method(:call) { |arguments:, context:| raise ActiveRecord::ConnectionFailed, 'server closed the connection unexpectedly' } # rubocop:disable Lint/UnusedBlockArgument -- fixed Tool#call interface
+
+          response = nil
+          assert_error_reported(ActiveRecord::ConnectionFailed) do
+            response = klass.to_mcp_tool(description: 'x').call(server_context: {}).to_h
+          end
+
+          assert response[:isError]
+        end
+
         # A session runs in the mount's language, and a tree described in another one only would come
         # without its dimension.
         test 'describe_scheme prefers the session language and falls back to the default locale' do

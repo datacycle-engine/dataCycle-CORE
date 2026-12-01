@@ -27,19 +27,20 @@ module DataCycleCore
           assert_equal ['Embedded-Multiple-Templates-1', 'Embedded-Multiple-Templates-2'], data_set.embedded_creative_work.pluck(:template_name)
         end
 
-        test 'insert multiple embedded of different types without template_names raises Error on validation' do
-          assert_raise(DataCycleCore::Error::TemplateNotAllowedError) do
-            DataCycleCore::TestPreparations.create_content(
-              template_name: 'Embedded-Multiple-Templates-Entity-1',
-              data_hash: {
-                embedded_creative_work: [{
-                  name: 'test 1'
-                }, {
-                  name: 'test 1'
-                }]
-              }
-            )
-          end
+        test 'insert multiple embedded of different types without template_names fails validation' do
+          data_set = DataCycleCore::TestPreparations.create_content(
+            template_name: 'Embedded-Multiple-Templates-Entity-1',
+            data_hash: {
+              embedded_creative_work: [{
+                name: 'test 1'
+              }, {
+                name: 'test 1'
+              }]
+            }
+          )
+
+          assert_includes data_set.errors.attribute_names, :embedded_creative_work
+          assert_empty data_set.embedded_creative_work
         end
 
         # An APIv4 push writes the embedded content first and then re-sends it as a bare id, which
@@ -132,55 +133,54 @@ module DataCycleCore
         # A bare id skips the payload validation, so the slot's template restriction has to be
         # taken from the referenced record -- otherwise any existing thing could be attached, and
         # set_embedded destroys whatever a later push drops from the relation.
-        test 'reference a thing of a type the slot does not allow by id alone raises Error on validation' do
+        test 'reference a thing of a type the slot does not allow by id alone fails validation' do
           bild = DataCycleCore::TestPreparations.create_content(template_name: 'Bild', data_hash: { name: 'Bild ausserhalb' })
           data_set = DataCycleCore::TestPreparations.create_content(
             template_name: 'Embedded-Multiple-Templates-Entity-1',
             data_hash: { name: 'reference foreign type' }
           )
 
-          assert_raise(DataCycleCore::Error::TemplateNotAllowedError) do
-            data_set.set_data_hash(
-              data_hash: { embedded_creative_work: [{ id: bild.id }] },
-              current_user: tester
-            )
-          end
+          assert_not data_set.set_data_hash(
+            data_hash: { embedded_creative_work: [{ id: bild.id }] },
+            current_user: tester
+          )
+          assert_includes data_set.errors.attribute_names, :embedded_creative_work
 
           assert_empty data_set.reload.embedded_creative_work
         end
 
         # An unknown id used to pass validation and then fail on the content_contents foreign key.
-        test 'reference a thing that does not exist by id alone raises Error on validation' do
+        test 'reference a thing that does not exist by id alone fails validation' do
           data_set = DataCycleCore::TestPreparations.create_content(
             template_name: 'Embedded-Multiple-Templates-Entity-1',
             data_hash: { name: 'reference unknown id' }
           )
 
-          assert_raise(DataCycleCore::Error::TemplateNotAllowedError) do
-            data_set.set_data_hash(
-              data_hash: { embedded_creative_work: [{ id: SecureRandom.uuid }] },
-              current_user: tester
-            )
-          end
+          assert_not data_set.set_data_hash(
+            data_hash: { embedded_creative_work: [{ id: SecureRandom.uuid }] },
+            current_user: tester
+          )
+          assert_includes data_set.errors.attribute_names, :embedded_creative_work
 
           assert_empty data_set.reload.embedded_creative_work
         end
 
-        test 'insert multiple embedded of different types with wrong template_names raises Error on validation' do
-          assert_raise(DataCycleCore::Error::TemplateNotAllowedError) do
-            DataCycleCore::TestPreparations.create_content(
-              template_name: 'Embedded-Multiple-Templates-Entity-1',
-              data_hash: {
-                embedded_creative_work: [{
-                  name: 'test 1',
-                  template_name: 'Embedded-Creative-Work-2'
-                }, {
-                  name: 'test 1',
-                  template_name: 'Embedded-Creative-Work-2'
-                }]
-              }
-            )
-          end
+        test 'insert multiple embedded of different types with wrong template_names fails validation' do
+          data_set = DataCycleCore::TestPreparations.create_content(
+            template_name: 'Embedded-Multiple-Templates-Entity-1',
+            data_hash: {
+              embedded_creative_work: [{
+                name: 'test 1',
+                template_name: 'Embedded-Creative-Work-2'
+              }, {
+                name: 'test 1',
+                template_name: 'Embedded-Creative-Work-2'
+              }]
+            }
+          )
+
+          assert_includes data_set.errors.attribute_names, :embedded_creative_work
+          assert_empty data_set.embedded_creative_work
         end
       end
     end

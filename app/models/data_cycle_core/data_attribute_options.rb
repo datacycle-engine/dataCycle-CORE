@@ -141,6 +141,16 @@ module DataCycleCore
       definition.key?('virtual')
     end
 
+    # data_type and schema_types follow the template, which sets them on creation and rewrites them
+    # on a template conversion, so no editor offers them, whatever their concept scheme's visibility
+    # allows. #53645: with Inhaltstypen visible for `edit`, an editor could set a Strukturierter
+    # Artikel's data_type to POI, and a classification filter on POI then listed the article.
+    #
+    # @return [Boolean]
+    def content_type_classification?
+      DataCycleCore::Content::Extensions::DefaultValue::CONTENT_TYPE_CLASSIFICATION_KEYS.include?(attribute_name)
+    end
+
     def attribute_group?
       type?('attribute_group')
     end

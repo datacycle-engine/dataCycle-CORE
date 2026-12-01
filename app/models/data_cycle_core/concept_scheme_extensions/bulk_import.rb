@@ -46,6 +46,13 @@ module DataCycleCore
 
       private
 
+      # A batch whose `broader` links close a cycle - rows naming each other as parents, or a
+      # re-import moving a concept below one of its descendants - is rolled back as a whole: the cycle
+      # would have neither concept_paths nor collected_concept_contents (Redmine #52535). The tree lock
+      # keeps a move running at the same time from closing one together with the batch; the timeout is
+      # off before it, so the batch waits for as long as the lock's holder runs.
+      #
+      # @raise [DataCycleCore::Error::ConceptCycleError]
       def import_external_concepts(attributes, upsert: false, add_missing: false)
         raise ArgumentError, 'attributes must be an array' unless attributes.is_a?(Array)
         raise ArgumentError, 'a concept cannot be its own parent (external_key == parent_external_key)' if attributes.any? { |a| a[:external_key] == a[:parent_external_key] }
@@ -55,13 +62,16 @@ module DataCycleCore
 
         transaction(joinable: false, requires_new: true) do
           ActiveRecord::Base.connection.exec_query('SET LOCAL statement_timeout = 0;')
-          result = ActiveRecord::Base.connection.exec_query(query)
-          flagged = ->(flag) { result.filter_map { |row| row['child_id'] if row[flag] } }
-          moved = flagged.call('moved')
-          # a new parent writes no concepts row, and updated_at keys the concept's api fragment (skos:broader)
-          DataCycleCore::Concept.where(id: moved).update_all(updated_at: Time.zone.now) if moved.present?
-          concepts_changed(changed: flagged.call('changed'), renamed: flagged.call('renamed'), moved:)
-          result
+          DataCycleCore::Concept.one_tree_change_at_a_time do
+            result = ActiveRecord::Base.connection.exec_query(query)
+            flagged = ->(flag) { result.filter_map { |row| row['child_id'] if row[flag] } }
+            DataCycleCore::Concept.ensure_acyclic!(flagged.call('linked'))
+            moved = flagged.call('moved')
+            # a new parent writes no concepts row, and updated_at keys the concept's api fragment (skos:broader)
+            DataCycleCore::Concept.where(id: moved).update_all(updated_at: Time.zone.now) if moved.present?
+            concepts_changed(changed: flagged.call('changed'), renamed: flagged.call('renamed'), moved:)
+            result
+          end
         end
       end
 
@@ -174,30 +184,23 @@ module DataCycleCore
           ), parent_concepts AS (
             SELECT concepts.id, concepts.external_system_id, concepts.external_key
             FROM data
-            JOIN concepts
-              ON data.external_system_id IS NOT DISTINCT FROM concepts.external_system_id AND
-                data.parent_external_key IS NOT DISTINCT FROM concepts.external_key
+            JOIN concepts ON #{names_concept_sql(:parent_external_key, :concepts)}
             UNION
             SELECT inserted_concepts.id, inserted_concepts.external_system_id, inserted_concepts.external_key
             FROM data
-            JOIN inserted_concepts
-              ON data.external_system_id IS NOT DISTINCT FROM inserted_concepts.external_system_id AND
-                data.parent_external_key IS NOT DISTINCT FROM inserted_concepts.external_key
+            JOIN inserted_concepts ON #{names_concept_sql(:parent_external_key, :inserted_concepts)}
           ), all_concepts AS (
             SELECT concepts.id, concepts.external_system_id, concepts.external_key
             FROM data
-            JOIN concepts
-              ON data.external_system_id IS NOT DISTINCT FROM concepts.external_system_id AND
-                data.external_key IS NOT DISTINCT FROM concepts.external_key
+            JOIN concepts ON #{names_concept_sql(:external_key, :concepts)}
             UNION
             SELECT inserted_concepts.id, inserted_concepts.external_system_id, inserted_concepts.external_key
             FROM inserted_concepts
           ), concept_links_data AS (
             SELECT parent_concepts.id parent_id, all_concepts.id child_id
             FROM all_concepts
-            JOIN data ON data.external_system_id IS NOT DISTINCT FROM all_concepts.external_system_id AND data.external_key IS NOT DISTINCT FROM all_concepts.external_key
-            LEFT OUTER JOIN parent_concepts ON data.external_system_id IS NOT DISTINCT FROM parent_concepts.external_system_id AND
-              data.parent_external_key = parent_concepts.external_key
+            JOIN data ON #{names_concept_sql(:external_key, :all_concepts)}
+            LEFT OUTER JOIN parent_concepts ON #{names_concept_sql(:parent_external_key, :parent_concepts)}
           ), inserted_concept_links AS (
             INSERT INTO concept_links (parent_id, child_id, link_type)
             (SELECT concept_links_data.parent_id, concept_links_data.child_id, '#{DataCycleCore::ConceptLink::LINK_TYPE_BROADER}' FROM concept_links_data)
@@ -222,12 +225,26 @@ module DataCycleCore
           SELECT concept_links_data.*,
             COALESCE(changed_concepts.renamed, FALSE) AS renamed,
             COALESCE(changed_concepts.changed, FALSE) AS changed,
-            COALESCE(changed_concepts.moved, FALSE) OR moved_concepts.id IS NOT NULL AS moved
+            COALESCE(changed_concepts.moved, FALSE) OR moved_concepts.id IS NOT NULL AS moved,
+            inserted_concept_links.child_id IS NOT NULL AS linked
           FROM concept_links_data
           LEFT OUTER JOIN changed_concepts ON changed_concepts.id = concept_links_data.child_id
-          LEFT OUTER JOIN moved_concepts ON moved_concepts.id = concept_links_data.child_id;
+          LEFT OUTER JOIN moved_concepts ON moved_concepts.id = concept_links_data.child_id
+          LEFT OUTER JOIN inserted_concept_links ON inserted_concept_links.child_id = concept_links_data.child_id;
         SQL
           .then { |sql| ActiveRecord::Base.send(:sanitize_sql_array, [sql, *sql_values.flatten(1)]) }
+      end
+
+      # Joins a row of `data` to the concept its +data_key+ names. The key compares with `=`, which Postgres
+      # can hash, and a row without parent_external_key names no parent. The system compares NULL-safe, as a
+      # classifications.yml tree without external_source carries none: on the key as well, IS NOT DISTINCT FROM
+      # would compare every row with every concept, 1,190 s for 17,296 rows among 136,369 concepts (Redmine #53359).
+      #
+      # @param data_key [Symbol] :external_key or :parent_external_key
+      # @param concepts [Symbol] the relation of concepts to join
+      # @return [String] the join condition
+      def names_concept_sql(data_key, concepts)
+        "data.#{data_key} = #{concepts}.external_key AND data.external_system_id IS NOT DISTINCT FROM #{concepts}.external_system_id"
       end
     end
   end

@@ -3,6 +3,7 @@
 module DataCycleCore
   module FilterConcern
     extend ActiveSupport::Concern
+    include DataCycleCore::FilterTreeConcern
 
     DEFAULT_PAGE_SIZE = 25
     # Sentinel used in place of a concept scheme id (`ctl_id`) to render the
@@ -29,7 +30,8 @@ module DataCycleCore
       @language ||= Array(params.fetch(:language) { @stored_filter.language || [current_user.default_locale] })
       @stored_filter.language = @language
       @sort_params = @stored_filter.sort_parameters
-      @stored_filter.apply_user_filter(current_user, user_filter, filter_reset?(@stored_filter)) if user_filter.present?
+      @filter_reset = filter_reset?(@stored_filter)
+      @stored_filter.apply_user_filter(current_user, user_filter, @filter_reset) if user_filter.present?
       query = @stored_filter.apply(query: query&.dup, skip_ordering: @count_only, watch_list:)
 
       # dashboard chips: user filters live outside `parameters`, so include them via
@@ -82,62 +84,7 @@ module DataCycleCore
 
       case @mode
       when 'tree'
-        return set_external_system_tree_variables(query:, user_filter:) if mode_params[:ctl_id] == EXTERNAL_SYSTEM_TREE_ID
-
-        @concept_scheme = DataCycleCore::ConceptScheme.find_by(id: mode_params[:ctl_id])
-
-        # unresolvable tree context (e.g. a stale/blank ctl_id): fall back to the grid view
-        if @concept_scheme.nil?
-          @mode = 'grid'
-          return set_grid_variables(query:, user_filter:, watch_list:)
-        end
-
-        if mode_params[:con_id].present? && request.xhr?
-          @parent_concept = DataCycleCore::Concept.find(mode_params[:cpt_id])
-          @container = DataCycleCore::Thing.find(mode_params[:con_id])
-          @contents = get_filtered_results(query:, user_filter:)
-            .part_of(@container.id)
-          tmp_count = @contents.count
-          @contents = @contents.content_includes.page(page_params[:page])
-          preload_watch_lists(@contents)
-
-          @page = @contents.current_page
-          @total_count = @contents.instance_variable_set(:@total_count, tmp_count)
-          @total_pages = @contents.total_pages
-        elsif mode_params[:ct_id].present?
-          @concept = DataCycleCore::Concept.find(mode_params[:ct_id])
-          @concepts = tree_concepts(@concept.children)
-
-          filtered_results = get_filtered_results(query:, user_filter:)
-
-          @contents = filtered_results.concept_ids_without_subtree(@concept.id)
-          @contents_related = filtered_results.concept_ids_related(@concept.id)
-
-          total_count = @contents.count
-          total_count_related = @contents_related.count
-
-          @contents = @contents.content_includes.page(page_params[:page])
-          @contents = @contents.tap { |rel| rel.send(:load_records, []) } if total_count.zero?
-          preload_watch_lists(@contents)
-
-          @contents_related = @contents_related.content_includes.page(page_params[:page])
-          @contents_related = @contents_related.tap { |rel| rel.send(:load_records, []) } if total_count_related.zero?
-          preload_watch_lists(@contents_related)
-
-          @page_related = @contents_related.current_page
-          @total_count_related = @contents_related.instance_variable_set(:@total_count, total_count_related)
-          @total_pages_related = @contents_related.total_pages
-
-          @page = @contents.current_page
-          @total_count = @contents.instance_variable_set(:@total_count, total_count)
-          @total_pages = @contents.total_pages
-        else
-          @concepts = tree_concepts(@concept_scheme.concepts.roots)
-          get_filtered_results(query:, user_filter:) # set default parameters for filters
-        end
-
-        @tree_page = @concepts&.current_page
-        @tree_total_pages = @concepts&.total_pages
+        set_tree_variables(query:, user_filter:, watch_list:)
       when 'map'
         page_size = DataCycleCore.main_config.dig(:ui, :dashboard, :page, :size)&.to_i || DEFAULT_PAGE_SIZE
         @contents = get_filtered_results(query:, user_filter:, watch_list:)
@@ -180,67 +127,36 @@ module DataCycleCore
         .index_by(&:id)
     end
 
-    # One page of dashboard tree nodes. `Inhaltstypen` hides the content types that are excluded
-    # from filtering everywhere else (see DataCycleCore.excluded_filter_classifications).
-    def tree_concepts(concepts)
-      concepts = concepts.where.not(internal_name: DataCycleCore.excluded_filter_classifications) if @concept_scheme.name == 'Inhaltstypen'
-
-      concepts
-        .includes(:concept_path, :external_system, children: :concept_path)
-        .page(page_params[:tree_page])
-    end
-
     def concept_ids_in_filter_value?(filter)
       filter['t'] == 'concept_ids' ||
         (filter['t'] == 'geo_filter' && filter['q'] == 'geo_within_classification') ||
         (filter['t'] == 'advanced_attributes' && filter['q'] == 'concept_ids')
     end
 
-    # Builds the dashboard tree view grouped by external system (the "imported from" breakdown):
-    # lists the active import external systems as tree nodes. Each node's content count is loaded
-    # lazily via the `external_system` count mode (see #total_count). Clicking a node expands the
-    # contents imported from that system (loaded via xhr, see #set_external_system_contents).
-    def set_external_system_tree_variables(query:, user_filter:)
-      @external_system_tree = true
-      @external_system = DataCycleCore::ExternalSystem.find_by(id: mode_params[:es_id]) if mode_params[:es_id].present?
-
-      # an xhr request for a selected system is a drill-in (or load-more) that renders only the
-      # contents fragment; the full html page always renders the external-system node list
-      return set_external_system_contents(query:, user_filter:) if @external_system && request.xhr?
-
-      @external_systems = DataCycleCore::ExternalSystem.with_import_config.where(deactivated: false).order(:name)
-      get_filtered_results(query:, user_filter:) # set default parameters for filters
-    end
-
-    # Paged list of contents imported from a single external system (its primary source).
-    def set_external_system_contents(query:, user_filter:)
-      contents = get_filtered_results(query:, user_filter:).external_source([@external_system.id])
-      total_count = contents.count
-
-      @contents = contents.content_includes.page(page_params[:page])
-      @contents = @contents.tap { |rel| rel.send(:load_records, []) } if total_count.zero?
-      preload_watch_lists(@contents)
-
-      @page = @contents.current_page
-      @total_count = @contents.instance_variable_set(:@total_count, total_count)
-      @total_pages = @contents.total_pages
-    end
-
     def set_grid_variables(query:, user_filter:, watch_list: nil)
+      filtered_results = get_filtered_results(query:, user_filter:, watch_list:)
+      return defer_results if request.format.html?
+
       page_size = DataCycleCore.main_config.dig(:ui, :dashboard, :page, :size)&.to_i || DEFAULT_PAGE_SIZE
-      @contents = get_filtered_results(query:, user_filter:, watch_list:)
-      @contents = @contents.content_includes.page(page_params[:page]).per(page_size).without_count
-      preload_watch_lists(@contents)
+      @contents = filtered_results.content_includes.page(page_params[:page]).per(page_size).without_count
+      preload_watch_list_memberships(@contents)
     end
 
-    # The watch lists each tile marks its content in (application/_watch_lists), loaded for every
-    # tile at once and only from the lists the viewer may access - rendered per tile, each would ask
-    # on its own.
+    # An HTML page renders its filter at once and leaves the grid or list to a second request, so the
+    # page is usable before the content query and its tiles are done: search_results_loader.js posts
+    # the page's search back as JSON, which renders `_results_content` with the page given here.
+    def defer_results
+      @deferred_results_params = { page: page_params[:page] }.compact
+    end
+
+    # How each tile's watch-list icon marks its content (CollectionHelper#watch_list_link_icon), in one
+    # query for every tile - rendered per tile, each would ask on its own. Each call merges into what
+    # an earlier one preloaded, so the concept tree preloads both its contents and its related ones.
     #
     # @param contents [ActiveRecord::Relation, Array<DataCycleCore::Thing>] the contents of the tiles
     # @return [void]
-    def preload_watch_lists(contents)
-      DataCycleCore::PreloadService.preload(contents, :watch_lists, DataCycleCore::WatchList.accessible_by(current_ability).preload(:collection_shares))
+    def preload_watch_list_memberships(contents)
+      (@watch_list_memberships ||= {}).merge!(DataCycleCore::WatchList.memberships_for(contents.map(&:id), current_ability))
     end
 
     def linked_stored_filter(collection = nil)
@@ -269,10 +185,10 @@ module DataCycleCore
       filter.apply_user_filter(current_user, { scope: 'api' })
       filter.apply_sorting_from_api_parameters(permitted_params.to_h)
 
-      query = filter.cached.apply(watch_list: @watch_list)
-      query = query.watch_list_id(@watch_list.id) unless @watch_list.nil?
+      query = filter.cached.apply(watch_list: @watch_list) do |search|
+        apply_filters(search.watch_list_id(@watch_list&.id), permitted_params&.dig(:filter))
+      end
 
-      query = apply_filters(query, permitted_params&.dig(:filter))
       append_filters(query, permitted_params)
     end
 

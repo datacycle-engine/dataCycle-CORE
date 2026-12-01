@@ -1,9 +1,16 @@
 # frozen_string_literal: true
 
 module DataCycleCore
-  # The pixies' place in the attribute editor: which attribute gets a pixie's generate button, and
-  # where the annotationPixie renders classification editors of its own.
+  # Decides where the pixies appear in the attribute editor and the content header, so the
+  # partials ask one place instead of each feature's configuration.
   module PixieHelper
+    # A text pixie's icon in the aiLector's dropdown. The wand stands for the dataPixies as a whole
+    # (the dropdown's own button), so a pixie in its menu shows what it writes (#47876).
+    TEXT_PIXIE_ICONS = {
+      'description_pixie' => 'fa-file-text-o',
+      'image_description_pixie' => 'fa-picture-o'
+    }.freeze
+
     # The pixie feature, when it is allowed for this content -- memoized for the render.
     #
     # Feature::Base#configuration rebuilds its memoize key from content.schema and
@@ -78,6 +85,13 @@ module DataCycleCore
       "#{t("feature.#{feature}.title", locale: active_ui_locale)}: #{text}"
     end
 
+    # @param pixie [String] e.g. 'description_pixie'
+    # @return [String] its icon in the aiLector's dropdown (TEXT_PIXIE_ICONS), the wand for one
+    #   without an icon of its own
+    def text_pixie_icon(pixie)
+      TEXT_PIXIE_ICONS.fetch(pixie.to_s, 'fa-magic')
+    end
+
     # Whether this attribute may be filled from the image annotation, i.e. whether the
     # imageDescriptionPixie renders its generate button on the editor. The attribute opts in through
     # its own :features: block on the template (see Feature::ImageDescriptionPixie).
@@ -90,6 +104,70 @@ module DataCycleCore
       return false if pixie.source_for(contextual, key.to_s.attribute_name_from_key).blank?
 
       attribute_editable?(key, definition, options, content)
+    end
+
+    # The compliancePixie checks the text wand offers for this attribute, keyed by check id; {}
+    # where the attribute has none. Asked like AttributeEditorHelper#ai_lector_allowed?: the
+    # opt-in on the owner of the attribute (an embedded block or the content), the ability on the
+    # attribute as the form renders it. The check request is authorized again on its own.
+    #
+    # @return [Hash{String => Hash}]
+    def compliance_pixie_checks(key:, definition:, options:, content:, scope: :update, **args)
+      feature = DataCycleCore::Feature::CompliancePixie
+      return {} unless feature.enabled?
+
+      owner = compliance_owner(contextual_content(key:, definition:, options:, content:, **args))
+      local_key = compliance_local_key(owner, key)
+      return {} unless local_key && feature.allowed_attribute_key?(owner, local_key)
+      return {} unless attribute_editable?(key, definition, options, content, scope) &&
+                       can?(:compliance_pixie, DataCycleCore::DataAttribute.new(key, definition, options, content, scope))
+
+      feature.offered_checks(owner, local_key, I18n.locale)
+    end
+
+    # The compliancePixie checks the content header offers: the configured checks of which at
+    # least one discoverable field of this content, in the displayed locale, is offered. {} where
+    # the feature is unavailable or the content has nothing to check.
+    #
+    # @param content [DataCycleCore::Thing]
+    # @return [Hash{String => Hash}]
+    def compliance_pixie_content_checks(content)
+      feature = DataCycleCore::Feature::CompliancePixie
+      return {} unless feature.discovery_allowed?(content) && content&.persisted? && !content.embedded? && can?(:show, content)
+
+      fields = feature::FieldResolver.new(root: content, user: current_user, locale: I18n.locale, ui_locale: active_ui_locale).discover
+      fields.each_with_object({}) do |field, checks|
+        feature.offered_checks(field.owner, field.key, I18n.locale).each { |id, check| checks[id] ||= check }
+      end
+    end
+
+    # The thing that owns an attribute for the compliancePixie. A text field of an object attribute
+    # (thing[datahash][address][street]) renders with the object's OpenStructHash as parent, which
+    # has no schema of its own: its thing is the owner, and "address[street]" its key there. A
+    # nested object's OpenStructHash carries no parent, so it has no owner and no checks.
+    #
+    # @return [DataCycleCore::Thing, nil]
+    def compliance_owner(owner)
+      owner = owner.parent while owner.is_a?(DataCycleCore::OpenStructHash) && owner.parent
+      owner if owner.respond_to?(:properties_for)
+    end
+
+    # The owner-local key of a form key: thing[datahash][additional_information][0][datahash][description]
+    # on its block is "description", thing[datahash][address][description] on the content
+    # "address[description]".
+    #
+    # @return [String, nil]
+    def compliance_local_key(owner, key)
+      path = key.to_s.attribute_path_from_key
+
+      path.size.downto(1).each do |length|
+        suffix = path.last(length)
+        next unless owner&.properties_for(suffix)&.dig('type') == 'string'
+
+        return suffix.attribute_key_from_path
+      end
+
+      nil
     end
 
     # Whether the descriptionPixie renders its generate button on this text attribute: on a content

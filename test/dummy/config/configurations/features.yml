@@ -267,9 +267,10 @@
 :locale_inheritance:
   :enabled: true
 
-# [#47879/#47881] dataPixies. The two backend features are plugin gems that data-cycle-core's own
-# test environment does not load -- test/dummy/app/models/data_cycle_core/feature/{content_classifier,
-# embedding}.rb stand in for them, so :dependencies: resolve and the pixie routes are drawn at boot.
+# [#47879/#47881] dataPixies. The backend features are plugin gems that data-cycle-core's own test
+# environment does not load -- test/dummy/app/models/data_cycle_core/feature/{content_classifier,
+# embedding,ai_lector}.rb stand in for them, so :dependencies: resolve and the pixie routes are drawn
+# at boot.
 :content_classifier:
   :enabled: true
   :allowed: true
@@ -277,6 +278,12 @@
 :embedding:
   :enabled: true
   :allowed: true
+
+# [#47878] the language models' backend, datacycle-feature-ai_lector, which the image annotation asks
+# as well (#52851): enabled but never allowed, so core's ai_lector wands stay hidden, while the pixies
+# that only need it enabled (AiLector.dependency_check) get their routes drawn at boot
+:ai_lector:
+  :enabled: true
 
 :classification_pixie:
   :enabled: true
@@ -289,24 +296,25 @@
   :allowed: true
   :dependencies:
     - content_classifier
-    - embedding
+    - ai_lector
 
 :image_description_pixie:
   :enabled: true
   :allowed: true
   :dependencies:
-    - embedding
+    - ai_lector
+
+:compliance_pixie:
+  :enabled: true
+  :allowed: true
+  :dependencies:
+    - ai_lector
 
 :image_finder_pixie:
   :enabled: true
   :allowed: true
   :dependencies:
     - embedding
-
-# [#47878] the language model's backend is datacycle-feature-ai_lector, likewise stood in for by
-# test/dummy/app/models/data_cycle_core/feature/ai_lector.rb
-:ai_lector:
-  :enabled: true
 
 :description_pixie:
   :enabled: true

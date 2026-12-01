@@ -3,6 +3,7 @@
 module DataCycleCore
   class Thing < Content::DataHash
     include Content::ContentRelations
+    include Content::ContentTrees
     include Content::ContentLoader
     include Content::Extensions::OptimizedContentContents
     include Content::ExternalData
@@ -12,6 +13,7 @@ module DataCycleCore
 
     class History < Content::Content
       include Content::ContentRelations
+      include Content::ContentTrees
       include Content::ContentHistoryLoader
       include Content::Restorable
       prepend Content::ContentOverlay
@@ -83,16 +85,8 @@ module DataCycleCore
         unscope(where: :false_positive).where(false_positive: true)
       end
 
-      def self.without_fp
-        where(false_positive: false)
-      end
-
       def readonly?
         true
-      end
-
-      def duplicate_module
-        @duplicate_module ||= Utility::DuplicateCandidate::Base.by_identifier(duplicate_method)
       end
     end
 
@@ -182,6 +176,7 @@ module DataCycleCore
     has_many :geometries, class_name: 'DataCycleCore::Geometry', inverse_of: :thing, autosave: true
     # Delete, not nullify: embeddings.thing_id is NOT NULL.
     has_many :embeddings, class_name: 'DataCycleCore::Embedding', dependent: :delete_all, inverse_of: :thing
+    has_many :image_annotations, class_name: 'DataCycleCore::ImageAnnotation', dependent: :delete_all, inverse_of: :thing
     has_one :primary_geometry, -> { primary }, class_name: 'DataCycleCore::Geometry', inverse_of: false, foreign_key: :thing_id
 
     has_many :content_content_links_a, -> { with_relation }, class_name: 'DataCycleCore::ContentContent::Link', foreign_key: :content_a_id, inverse_of: :content_a

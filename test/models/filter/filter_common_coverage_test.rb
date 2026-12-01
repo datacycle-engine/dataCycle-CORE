@@ -116,8 +116,8 @@ module DataCycleCore
     test 'geo_filter and not_geo_filter dispatch by type and reject unknown filters' do
       assert_kind_of(Integer, search.geo_filter(['point'], 'geo_type').count)
       assert_kind_of(Integer, search.not_geo_filter(['point'], 'geo_type').count)
-      assert_raises(RuntimeError) { search.geo_filter(nil, 'definitely_not_a_filter') }
-      assert_raises(RuntimeError) { search.not_geo_filter(nil, 'definitely_not_a_filter') }
+      assert_raises(DataCycleCore::Error::Filter::UnknownFilterMethodError) { search.geo_filter(nil, 'definitely_not_a_filter') }
+      assert_raises(DataCycleCore::Error::Filter::UnknownFilterMethodError) { search.not_geo_filter(nil, 'definitely_not_a_filter') }
     end
 
     test 'geo_type and not_geo_type build queries per geometry type and for any' do

@@ -6,6 +6,7 @@ module DataCycleCore
     include ExternalSystemExtensions::Status
     include ExternalSystemExtensions::UrlTemplate
     include ExternalSystemExtensions::StepTimestamps
+    include ExternalSystemExtensions::Cache
 
     attribute :last_import_time, :interval
     attribute :last_successful_import_time, :interval
@@ -25,6 +26,7 @@ module DataCycleCore
     # rubocop:enable Rails/HasManyOrHasOneDependent
     has_many :embeddings, inverse_of: :external_system, dependent: :delete_all
     has_many :embedding_histories, inverse_of: :external_system, dependent: :delete_all
+    has_many :image_annotations, inverse_of: :external_system, dependent: :delete_all
 
     # relations as external_source
     # rubocop:disable Rails/HasManyOrHasOneDependent, Rails/InverseOf
@@ -34,38 +36,6 @@ module DataCycleCore
     has_many :thing_histories, foreign_key: :external_source_id, class_name: 'DataCycleCore::Thing::History', inverse_of: :external_source
     has_many :schedules, foreign_key: :external_source_id, inverse_of: :external_source
     # rubocop:enable Rails/HasManyOrHasOneDependent, Rails/InverseOf
-
-    # The set of external systems is small and effectively static, but imports resolve them for
-    # every content record (by id via the belongs_to, and by name/identifier when attaching sync
-    # data). Cache the whole set indexed both ways to avoid a query per record. Invalidated on any
-    # write; ExternalSystem is only ever created/updated through model callbacks (no bulk upserts).
-    after_commit { DataCycleCore::ExternalSystem.reset_cache! }
-
-    def self.cached_index
-      @cached_index ||= begin
-        systems = unscoped.to_a
-        {
-          by_id: systems.index_by(&:id).freeze,
-          by_key: systems.index_by(&:identifier).merge(systems.index_by(&:name)).freeze
-        }.freeze
-      end
-    end
-
-    def self.cached_by_id(id)
-      return if id.blank?
-
-      cached_index[:by_id][id]
-    end
-
-    # Hash of { identifier/name => ExternalSystem } across all systems (name wins on collision,
-    # matching the previous by_names_or_identifiers.index_by(&:identifier).merge(index_by(&:name))).
-    def self.cached_by_key
-      cached_index[:by_key]
-    end
-
-    def self.reset_cache!
-      @cached_index = nil
-    end
 
     scope :by_names_or_identifiers, ->(value) { value.blank? ? none : where(identifier: value).or(where(name: value)) }
     scope :by_names_identifiers_or_ids, lambda { |value|

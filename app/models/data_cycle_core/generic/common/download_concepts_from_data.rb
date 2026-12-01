@@ -27,10 +27,13 @@ module DataCycleCore
       #   priority: 5
       #   # data_uri_path defines the path to the uri of the data in the document. The default value is 'uri'.
       #   data_uri_path: 'custom_uri'
-      #   # data_id_prefix defines the prefix to be added to the id of the data. It is used to avoid conflicts with other data. The default value is nil. Cannot be used with data_external_id_prefix.
+      #   # data_id_prefix is prepended to the id, so the Mongo document and the concept's external_key both carry it.
+      #   # Steps that write values of different trees into the same source_type collection need it: without it the tag "Rathaus"
+      #   # and an account "Rathaus" share one document. The default value is nil.
       #   data_id_prefix: 'prefix_'
-      #   # data_external_id_prefix defines the prefix to be added to the external id of the data. It is used to avoid conflicts with other data. The default value is nil.
-      #   data_external_id_prefix: 'prefix_'
+      #   # external_id_prefix (no data_/concept_ variant) only prefixes the concept's external_key on import; the
+      #   # document keeps the bare id. Cannot be used with data_id_prefix. The default value is nil.
+      #   external_id_prefix: 'prefix_'
       # ```
       module DownloadConceptsFromData
         extend Extensions::DownloadFromData

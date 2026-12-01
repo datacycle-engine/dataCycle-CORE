@@ -5,21 +5,6 @@ class CollectionOrderButton {
 	constructor(button) {
 		this.item = button;
 		this.itemWrapper = this.item.closest(".collection-manual-order-container ");
-		this.sortableList = document
-			.getElementById("search-results")
-			.querySelector("ul");
-
-		if (!this.sortableList) return;
-
-		this.sortable = new Sortable(this.sortableList, {
-			forceAutoScrollFallback: true,
-			scrollSpeed: 50,
-			group: "manual-collection-order",
-			handle: ".draggable-handle",
-			draggable: "li.list-item",
-			disabled: true,
-			onEnd: this.updateOrder.bind(this),
-		});
 		this.handleHtml =
 			'<span class="draggable-handle"><i class="fa fa-bars" aria-hidden="true"></i></span>';
 		this.newButtonObserver = new MutationObserver(
@@ -45,12 +30,35 @@ class CollectionOrderButton {
 		if (this.itemWrapper.classList.contains("active")) this.disableSortable();
 		else this.enableSortable();
 	}
+	// The list can arrive after the page (search_results_loader.js), so it is looked up on the
+	// first click.
+	initSortable() {
+		this.sortableList = document
+			.getElementById("search-results")
+			?.querySelector("ul");
+
+		if (!this.sortableList) return false;
+
+		this.sortable = new Sortable(this.sortableList, {
+			forceAutoScrollFallback: true,
+			scrollSpeed: 50,
+			group: "manual-collection-order",
+			handle: ".draggable-handle",
+			draggable: "li.list-item",
+			disabled: true,
+			onEnd: this.updateOrder.bind(this),
+		});
+
+		return true;
+	}
 	addDraggableHandle(item) {
 		item
 			.querySelector(":scope > .inner-item")
 			.insertAdjacentHTML("afterbegin", this.handleHtml);
 	}
 	enableSortable() {
+		if (!(this.sortable || this.initSortable())) return;
+
 		this.itemWrapper.classList.add("active");
 
 		for (const item of this.sortableList.querySelectorAll("li.list-item"))

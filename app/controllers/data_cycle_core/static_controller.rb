@@ -2,21 +2,7 @@
 
 module DataCycleCore
   class StaticController < ApplicationController
-    ROOT_PATHS = [Rails.root, DataCycleCore::Engine.root].freeze
     AUTHORIZED_FOLDERS = ['docs', 'guides', 'static'].freeze
-
-    HTML_OPTIONS = {
-      with_toc_data: true,
-      hard_wrap: true
-    }.freeze
-
-    MARKDOWN_OPTIONS = {
-      no_intra_emphasis: true,
-      fenced_code_blocks: true,
-      lax_spacing: true,
-      autolink: true,
-      tables: true
-    }.freeze
 
     def show
       @root_path = params[:root_path] || 'docs'
@@ -25,21 +11,24 @@ module DataCycleCore
       @markdown = render_markdown
     end
 
+    private
+
     def render_markdown
-      full_paths = ROOT_PATHS.map { |p| p.join(@root_path, "#{sanitized_path}.{md,md.erb}") }
+      full_paths = DataCycleCore.root_paths.map { |p| p.join(@root_path, "#{sanitized_path}.{md,md.erb}") }
       markdown_path = Dir.glob(full_paths).first
       raise ActiveRecord::RecordNotFound if markdown_path.nil?
 
-      raw_payload = render_to_string(inline: File.read(markdown_path))
-      renderer = Redcarpet::Markdown.new(
-        DataCycleCore::Static::MarkdownHtmlRenderer.new(**HTML_OPTIONS),
-        **MARKDOWN_OPTIONS
-      )
-
-      renderer.render(raw_payload)
+      DataCycleCore::Static::Markdown.to_html(payload_for(markdown_path))
     end
 
-    private
+    # The .md.erb extension is what declares a page a template; a plain .md is served literally.
+    # Every page used to be ERB-evaluated, so a doc that merely mentioned `<%` in prose would
+    # raise ActionView::SyntaxErrorInTemplate rather than render it.
+    def payload_for(markdown_path)
+      payload = File.read(markdown_path)
+
+      markdown_path.end_with?('.erb') ? render_to_string(inline: payload) : payload
+    end
 
     def sanitized_path
       return 'overview' if params['path'].blank?

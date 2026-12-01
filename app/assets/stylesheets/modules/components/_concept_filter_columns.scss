@@ -1,0 +1,121 @@
+#search-form #primary_nav_wrap .concept-filter-columns {
+  display: flex;
+  overflow-x: auto;
+  padding: 1rem;
+
+  >ul {
+    display: block;
+    flex: none;
+    width: 18rem;
+    max-height: var(--dc-concept-filter-column-max-height, 70vh);
+    margin: 0;
+    overflow-y: auto;
+    border-radius: $global-radius;
+
+    li {
+      position: relative;
+      width: auto;
+    }
+
+    li.open {
+      background: lighten($light-gray, 4%);
+    }
+
+    li[data-children]>label {
+      padding-right: 2.25rem;
+    }
+  }
+
+  >ul:not(.split-list) label .title {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .concept-filter-column-toggle {
+    display: flex;
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    align-items: center;
+    justify-content: center;
+    width: 2.25rem;
+    color: inherit;
+    font-size: 1.2rem;
+    cursor: pointer;
+    transition: $global-transition;
+
+    &::before {
+      width: 1.6rem;
+      border-radius: 50%;
+      line-height: 1.6rem;
+      text-align: center;
+      content: '\f105';
+      font-family: FontAwesome;
+    }
+
+    &[aria-expanded="true"]::before {
+      content: '\f104';
+    }
+
+    &:hover {
+      background: rgba($black, 0.08);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    >ul>li:not(.open):hover>.concept-filter-column-toggle::before {
+      animation: concept-filter-column-toggle-hint 0.7s ease-in-out 2s 2;
+    }
+  }
+
+  @keyframes concept-filter-column-toggle-hint {
+    50% {
+      background: rgba($black, 0.12);
+      transform: scale(1.4);
+    }
+  }
+
+  input:checked~.concept-filter-column-toggle,
+  label.has-color+.concept-filter-column-toggle {
+    color: var(--white);
+  }
+
+  >ul.split-list {
+    flex: auto;
+  }
+
+  >ul.sub-classifications {
+    display: none;
+    background: lighten($light-gray, 4%);
+    border-left: 1px solid $light-gray;
+
+    &.open {
+      display: block;
+    }
+
+    li:hover,
+    li.open {
+      background: lighten($light-gray, 7%);
+    }
+  }
+
+  // Overrides the hover and open backgrounds of the root column and of .sub-classifications above.
+  >ul>li.has-checked-descendants,
+  >ul.sub-classifications>li.has-checked-descendants {
+    $checked-path-tint: color-mix(in srgb, var(--primary-color) 15%, var(--white));
+
+    background: $checked-path-tint;
+
+    &:hover {
+      background: color-mix(in srgb, var(--primary-color) 25%, var(--white));
+    }
+
+    // The label of a colored concept covers that background.
+    >label.has-color {
+      box-shadow: inset 0 0 0 3px $checked-path-tint;
+    }
+  }
+}

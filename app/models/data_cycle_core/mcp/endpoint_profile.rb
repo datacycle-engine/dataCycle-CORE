@@ -68,16 +68,16 @@ module DataCycleCore
         end
       end
 
-      # @param stored_filter [DataCycleCore::StoredFilter, nil] nil = the instance-wide result space
+      # @param collection [DataCycleCore::Collection, nil] nil = the instance-wide result space
       # @param base_query [DataCycleCore::Filter::Search] result space of the described endpoint
       # @param tool_names [Array<String>] the tools of THIS mount (Servers::Base puts them into the
-      #   context) -- not every tool of the gem: download exists only on the endpoint mount,
-      #   list_endpoints only instance-wide, and the writing ones only under write_enabled.
+      #   context) -- not every tool of the gem: list_endpoints exists only instance-wide, and the
+      #   writing ones only under write_enabled.
       # @param queryable_here [Boolean] whether the described endpoint is the result space of THIS
       #   mount (see #endpoint)
       # @param locale [Symbol] language of the label for the instance-wide result space
-      def initialize(stored_filter:, base_query:, tool_names:, queryable_here:, locale:)
-        @stored_filter = stored_filter
+      def initialize(collection:, base_query:, tool_names:, queryable_here:, locale:)
+        @collection = collection
         @base_query = base_query
         @tool_names = tool_names
         @queryable_here = queryable_here
@@ -108,20 +108,19 @@ module DataCycleCore
       # endpoint, and an invented name ("Alle Inhalte") would be indistinguishable from a real
       # endpoint name. Instead scope: 'global' plus a description of that scope (mcp.scope.global).
       def endpoint
-        return { scope: 'global', description: DataCycleCore::Mcp::Translations.t('scope.global', locale: @locale), queryable_here: @queryable_here } if @stored_filter.nil?
+        return { scope: 'global', description: DataCycleCore::Mcp::Translations.t('scope.global', locale: @locale), queryable_here: @queryable_here } if @collection.nil?
 
         {
-          id: @stored_filter.id,
-          name: @stored_filter.name,
-          description: DataCycleCore::Utility::Sanitize::String.plain_text(@stored_filter.description),
+          id: @collection.id,
+          name: @collection.name,
+          description: DataCycleCore::Utility::Sanitize::String.plain_text(@collection.description),
           # The maintained language from the DATABASE, not from the object: building the result space
-          # sets `filter.language` to Mcp::QUERY_LANGUAGE ('all') -- in the controller on the endpoint
-          # mount (FilterConcern#build_search_query), in Mcp::ApiScope for a foreign endpoint_id --
-          # and both happen before this line. Read from the object, describe_endpoint therefore
-          # reported 'all' for EVERY endpoint and contradicted list_endpoints, which reads the same
-          # value from an untouched record (measured: 'TEST - Sennerei' is maintained as ['de'] and
-          # was reported as ['all']).
-          language: @stored_filter.language_in_database.presence,
+          # sets `filter.language` to Mcp::QUERY_LANGUAGE ('all') in Mcp::BackendScope -- for the
+          # endpoint mount's own endpoint as for a foreign endpoint_id -- and that happens before this
+          # line. Read from the object, describe_endpoint therefore reported 'all' for EVERY endpoint
+          # and contradicted list_endpoints, which reads the same value from an untouched record
+          # (measured: 'TEST - Sennerei' is maintained as ['de'] and was reported as ['all']).
+          language: @collection.language_in_database.presence,
           queryable_here: @queryable_here
         }.compact
       end

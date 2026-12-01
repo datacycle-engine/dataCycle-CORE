@@ -192,6 +192,18 @@ module DataCycleCore
       assert_equal "collection not found!\n", err
     end
 
+    test 'dc:sync:switch_primary_source clears the mongo document of the previous primary source' do
+      remote_system = DataCycleCore::ExternalSystem.find_by(identifier: 'remote-system')
+      content = DataCycleCore::TestPreparations.create_content(template_name: 'Artikel', data_hash: { 'name' => 'switch_primary_source', 'dc_mongo_collection' => 'places', 'dc_mongo_key' => 'doc-1' })
+      content.update_columns(external_source_id: remote_system.id, external_key: 'old-primary')
+      content.external_system_syncs.create!(external_system: @external_system, external_key: 'new-primary', sync_type: 'import')
+
+      capture_subprocess_io { DataCycleCore::RakeTaskService.invoke('dc:sync:switch_primary_source', [remote_system.id, @external_system.id]) }
+
+      assert_equal 'new-primary', content.reload.external_key
+      assert_nil content.dc_mongo_key
+    end
+
     test 'external source to external systems sync' do
       external_source_id = DataCycleCore::ExternalSystem.first.id
       external_key = '1234'

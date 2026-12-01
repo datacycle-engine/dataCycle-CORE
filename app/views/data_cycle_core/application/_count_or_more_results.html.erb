@@ -32,7 +32,10 @@
     <ul class="contents no-bullet">
       <%= render 'data_cycle_core/contents/tree/contents', contents: @contents, concept_scheme: @concept_scheme, container: @container, parent_concept: @parent_concept, language: @language,  page: @page, total_pages: @total_pages %>
     </ul>
-  <% else %>
+  <% elsif params[:direction].present? %>
     <%= render "data_cycle_core/application/presentation/#{valid_mode(@mode)}", contents: @contents, direction: params[:direction] %>
+  <% else %>
+    <%# a page's deferred results, see FilterConcern#defer_results %>
+    <%= render 'data_cycle_core/application/results_content', contents: @contents %>
   <% end %>
 <% end %>

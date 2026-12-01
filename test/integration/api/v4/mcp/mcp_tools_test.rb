@@ -157,13 +157,12 @@ module DataCycleCore
             assert_equal ['Bild'], result['templates'].pluck('template_name')
           end
 
-          # Only what the user would be allowed to query is describable (the same scope as
-          # list_endpoints). An unreleased endpoint becomes an error response and not, silently, the
-          # profile of its own mount -- that would look like an answer to the question asked.
+          # Only what the user would be allowed to query is describable (the gate of the endpoint
+          # mount). A saved search the user may not open becomes an error response and not, silently,
+          # the profile of its own mount -- that would look like an answer to the question asked.
           test 'describe_endpoint rejects an endpoint the user may not query' do
-            private_endpoint = DataCycleCore::StoredFilter.create!(name: 'mcp describe endpoint private', user_id: @creator.id, api: false)
-
-            body = call_tool_raw('describe_endpoint', { 'endpoint_id' => private_endpoint.id })
+            foreign = DataCycleCore::StoredFilter.create!(name: 'mcp describe endpoint private', user_id: @creator.id, api: false)
+            body = without_permission(@creator, :show, DataCycleCore::StoredFilter, id: foreign.id) { call_tool_raw('describe_endpoint', { 'endpoint_id' => foreign.id }) }
 
             assert body.dig('result', 'isError')
           end

@@ -53,6 +53,7 @@ de:
       view_mode: Anzeigemodus für Listen
       object_browser: Objectbrowser
       user_api: User-API
+      user_api_users: Benutzer (User-API)
       classification_tree: Klassifizierungsübersicht
       publications: Publikationskalender
       publication: Publikationskalender
@@ -67,6 +68,7 @@ de:
       grafana_dashboards: Grafana-Dashboards
       openwebui_chat: Chat-Oberfläche (Open WebUI)
       n8n_workflows: Workflows (n8n)
+      user_api_create_user: Benutzer erstellen (User-API)
     actions:
       index: anzeigen (Liste)
       show: anzeigen
@@ -155,7 +157,8 @@ de:
       download_user_info_activity: "Nutzerinformationen und API-Aktivität herunterladen"
       copy_to_clipboard: in die Zwischenablage kopieren
       api_translate_text: Texte per API übersetzen
-      ai_lector: data.pixies verwenden
+      ai_lector: dataPixies verwenden
+      compliance_pixie: compliancePixie verwenden
       show_description: Beschreibung anzeigen
       update_description: Beschreibung bearbeiten
       authenticate_with: authentifizieren

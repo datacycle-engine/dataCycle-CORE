@@ -1,0 +1,144 @@
+.compliance-review {
+  min-width: 0;
+  overflow-wrap: break-word;
+
+  // Foundation's tabs (_base.scss), a size down for a modal
+  .tabs-title > a {
+    padding: 0.6rem 1rem;
+    font-size: 0.9rem;
+  }
+
+  .tabs-content {
+    margin-bottom: 1rem;
+  }
+
+  .tabs-panel {
+    padding: 1rem 0 0;
+  }
+
+  .compliance-review-marked {
+    margin-bottom: 1rem;
+    padding: 0.75rem;
+    border: 1px solid var(--light-gray, #e6e6e6);
+
+    // a plain string keeps its line breaks; rich HTML lays out by its tags
+    &.plain {
+      white-space: pre-wrap;
+    }
+
+    .dc-compliance-finding {
+      background: rgb(255 214 0 / 35%);
+      border-bottom: 2px solid #e0a800;
+
+      &.selected {
+        background: color-mix(in srgb, var(--compliance-accent) 18%, transparent);
+        border-bottom-color: var(--compliance-accent);
+      }
+    }
+  }
+
+  .compliance-review-finding {
+    margin-bottom: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border-left: 3px solid var(--compliance-accent);
+
+    .compliance-review-finding-quote {
+      display: flex;
+      gap: 0.5rem;
+      align-items: baseline;
+      font-weight: bold;
+    }
+
+    .compliance-review-rule,
+    .compliance-review-manual {
+      font-size: 0.875rem;
+      opacity: 0.8;
+    }
+
+    .compliance-review-evidence {
+      color: #b35900;
+      font-size: 0.875rem;
+    }
+
+    .compliance-review-suggestion {
+      font-style: italic;
+    }
+  }
+
+  // the diff reuses ai_lector's ins/del styling, but not its width of 75vw, which pushes the
+  // content check's review column past the modal
+  .compliance-review-diff {
+    width: auto;
+  }
+
+  // below the final text's editor, which ends without a margin of its own
+  .compliance-review-reset {
+    margin-top: 1rem;
+  }
+
+  .compliance-review-frozen {
+    color: #b35900;
+  }
+
+  .compliance-review-disclaimer {
+    margin: 0;
+    font-size: 0.875rem;
+    opacity: 0.8;
+  }
+
+  .compliance-review-footer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+
+.compliance-pixie-content {
+  .compliance-content-layout {
+    display: grid;
+    grid-template-columns: minmax(12rem, 1fr) 3fr;
+    gap: 1rem;
+
+    > * {
+      min-width: 0;
+    }
+
+    @include breakpoint(small only) {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .compliance-content-fields li {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    padding: 0.25rem 0;
+
+    .compliance-content-field {
+      text-align: start;
+    }
+
+    &.active .compliance-content-field {
+      font-weight: bold;
+    }
+
+    // a field being checked animates its dots (.ellipsis-loading), a queued one keeps them still
+    &[data-state='pending'] .compliance-content-status::after {
+      content: '...';
+    }
+
+    &[data-state='failed'] .compliance-content-field {
+      color: #cc4b37;
+    }
+
+    &[data-state='findings'] .compliance-content-status {
+      padding: 0 0.4rem;
+      border-radius: 1rem;
+      background: var(--warning-color);
+      color: var(--black);
+      font-size: 0.75rem;
+    }
+  }
+}

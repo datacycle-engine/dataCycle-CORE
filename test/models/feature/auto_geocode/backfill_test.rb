@@ -26,6 +26,24 @@ module DataCycleCore
       assert_includes DataCycleCore::Feature::AutoGeocode.backfill_summary(stats), '3 contents checked'
     end
 
+    test 'backfill leaves the contents of an excluded external source to it and counts them apart' do
+      excluded = imported_content('Backfill Excluded Source', 'remote-system')
+      needed = create_content(GEOCODE_TEMPLATE, { name: 'Backfill Beside Excluded Source', address: ADDRESS })
+
+      stats = nil
+      enqueued = with_excluded_external_sources(['remote-system']) do
+        capture_perform_later do
+          stats = DataCycleCore::Feature::AutoGeocode.backfill(DataCycleCore::Thing.where(id: [excluded.id, needed.id]))
+        end
+      end
+      summary = DataCycleCore::Feature::AutoGeocode.backfill_summary(stats)
+
+      assert_equal [[needed.id]], enqueued
+      assert_equal 1, stats[:excluded_external_source]
+      assert_includes summary, '2 contents checked: 1 enqueued'
+      assert_includes summary, '1 from an excluded external source'
+    end
+
     test 'backfill does not re-enqueue content it already geocoded, but the hook still refreshes it' do
       create_geocoded_concept
       content = create_content(GEOCODE_TEMPLATE, { name: 'Backfill Already Geocoded', address: ADDRESS })

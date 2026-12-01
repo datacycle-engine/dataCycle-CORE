@@ -152,9 +152,9 @@
         <% end %>
       </div>
 
-      <div class="special-dates daterange single_occurrence daily weekly monthly yearly">
-        <%= hidden_field_tag "#{embedded_prefix}[rtimes]", value&.dig(:rtimes)&.map{ |t| l(t[:time]&.in_time_zone, format: :edit, locale: active_ui_locale) }&.join(', ') %>
+      <%= hidden_field_tag "#{embedded_prefix}[rtimes]", value&.dig(:rtimes)&.map{ |t| l(t[:time]&.in_time_zone, format: :edit, locale: active_ui_locale) }&.join(', ') %>
 
+      <div class="special-dates daterange <%= 'single_occurrence' if value&.dig(:extimes).present? %> daily weekly monthly yearly">
         <div class="form-element exdate">
           <%= label_tag "#{local_assigns.dig(:options, :prefix)}#{sanitize_to_id("#{embedded_prefix}[extimes]")}" do %>
             <%= content_tag(:i, nil, class: 'fa fa-ban', aria_hidden: true) if readonly %>

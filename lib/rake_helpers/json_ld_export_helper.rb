@@ -205,18 +205,18 @@ class JsonLdExportHelper
   # The keys carry a namespace and the node shape, because the value here is the {json, refs} envelope
   # while every view caching through api_v4_cache_key stores a bare rendered node under the same key.
   #
-  # The linked stored filter enters with its updated_at, not by id alone: it decides which linked things
-  # a node references, so an edit to it has to miss the cache, or the rerun the fingerprint correctly
+  # The linked stored filter enters with its edits, not by id alone: it decides which linked things a
+  # node references, so an edit to it has to miss the cache, or the rerun the fingerprint correctly
   # triggers would rewrite the previous document.
   #
   # @return [Hash{String => String}] cache key per id, for the ids that still have a row
   def cache_keys(bucket, id_slice)
-    linked_stored_filter_key = "#{@linked_stored_filter.id}_#{@linked_stored_filter.updated_at&.iso8601(3)}" if bucket == :things && @linked_stored_filter.present?
+    linked_stored_filter = @linked_stored_filter if bucket == :things
 
     model = node_renderer.model_for(bucket)
 
     model.where(id: id_slice).select(model.column_names & KEY_COLUMNS).to_h do |item|
-      [item.id, "jsonld_node/#{JsonLdNodeRenderer::NODE_SHAPE}/#{@helpers.api_v4_cache_key(item, @locales, JsonLdNodeRenderer::INCLUDE_PARAMETERS, [], nil, nil, linked_stored_filter_key)}"]
+      [item.id, "jsonld_node/#{JsonLdNodeRenderer::NODE_SHAPE}/#{@helpers.api_v4_cache_key(item, @locales, JsonLdNodeRenderer::INCLUDE_PARAMETERS, [], nil, nil, linked_stored_filter)}"]
     end
   end
 

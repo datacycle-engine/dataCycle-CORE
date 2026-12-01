@@ -17,16 +17,23 @@
   <section class="ac-workflow-group" aria-labelledby="ac-workflows-<%= group.kind %>">
     <h3 id="ac-workflows-<%= group.kind %>" class="ac-workflow-group__title"><%= t("data_cycle_core.ai_cockpit.workflows.groups.#{group.kind}") %></h3>
 
-    <div class="ac-workflow-grid">
+    <%# the head of the list, which the tiles hide (_workflows_list.scss) %>
+    <div class="ac-workflow-list-head" aria-hidden="true">
+      <% [:workflow, :status, :actions].each do |column| %>
+        <span><%= t("data_cycle_core.ai_cockpit.workflows.list_head.#{column}") %></span>
+      <% end %>
+    </div>
+
+    <div class="ac-workflow-grid" data-ai-cockpit-workflow-grid>
       <% group.shown_cards.each do |card| %>
         <%= render 'data_cycle_core/ai_cockpit/workflow_card', card:, own: group.own, stale: workflows.stale %>
       <% end %>
 
       <% if group.own %>
-        <%= render 'data_cycle_core/ai_cockpit/workflow_new' %>
+        <%= render 'data_cycle_core/ai_cockpit/workflow_new', placement: :tile %>
       <% end %>
     </div>
   </section>
 <% end %>
 
-<a href="<%= new_n8n_session_path %>" class="ac-link ac-workflows-all ac-mobile-only"><%= t('data_cycle_core.ai_cockpit.workflows.all_mobile') %></a>
+<a href="<%= new_n8n_session_path %>" class="ac-link ac-workflows-all ac-mobile-only"><%= t('data_cycle_core.ai_cockpit.workflows.open_n8n') %></a>

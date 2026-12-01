@@ -19,7 +19,7 @@ module DataCycleCore
     end
 
     def listed_ids
-      css_select('#search-results li.grid-item').pluck('id')
+      deferred_results.css('li.grid-item').pluck('id')
     end
 
     def with_user_filter(definition, force: true)
@@ -54,43 +54,57 @@ module DataCycleCore
     test 'a copy of the forced union as the search form posts it stands in for it' do
       with_user_filter({ 'union' => { 'name' => 'forced_union', 'stored_filter' => [{ 'content_ids' => [@shared.id] }] } }) do
         search(forced_union)
-      end
 
-      assert_equal [@shared.id], listed_ids
-      assert_select '.tag-group.forced_union', count: 1
+        assert_select '.tag-group.forced_union', count: 1
+        assert_equal [@shared.id], listed_ids
+      end
     end
 
     test 'a negated copy of a forced filter does not replace it' do
       with_user_filter({ 'content_ids' => [@shared.id] }) do
         search(forced_content.merge('m' => 'e'))
-      end
 
-      assert_empty listed_ids
+        assert_empty listed_ids
+      end
     end
 
     test 'a negated copy of a forced union does not replace it' do
       with_user_filter({ 'union' => { 'name' => 'forced_union', 'stored_filter' => [{ 'content_ids' => [@shared.id] }] } }) do
         search(forced_union.merge('m' => 'e'))
-      end
 
-      assert_equal [@shared.id], listed_ids
+        assert_equal [@shared.id], listed_ids
+      end
     end
 
     test 'a copy of a forced union with a negated branch does not replace it' do
       with_user_filter({ 'union' => { 'name' => 'forced_union', 'stored_filter' => [{ 'content_ids' => [@shared.id] }] } }) do
         search(forced_union.merge('v' => [forced_content.merge('m' => 'e')]))
-      end
 
-      assert_empty listed_ids
+        assert_empty listed_ids
+      end
     end
 
     test 'a plain user filter is turned around by its copy with another method' do
       with_user_filter({ 'content_ids' => [@shared.id] }, force: false) do
         search(forced_content.merge('c' => 'u', 'm' => 'e'))
-      end
+        ids = listed_ids
 
-      assert_includes listed_ids, @other.id
-      assert_not_includes listed_ids, @shared.id
+        assert_includes ids, @other.id
+        assert_not_includes ids, @shared.id
+      end
+    end
+
+    # The error redirects to a reset, which drops the request's filters but not this one (#53706)
+    test 'a forced filter naming no filter method answers the reset with a bad request instead of redirecting again' do
+      with_user_filter({ 'no_such_filter' => ['x'] }) do
+        get root_path
+
+        assert_redirected_to root_path(reset: true)
+
+        get root_path(reset: true)
+
+        assert_response :bad_request
+      end
     end
   end
 end

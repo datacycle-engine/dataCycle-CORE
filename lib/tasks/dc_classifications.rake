@@ -262,10 +262,10 @@ namespace :dc do
 
         begin
           new_ca = from_ca.move_to_path(to_path, destroy_children:)
-        rescue DataCycleCore::Error::AmbiguousClassificationExternalSystemError => e
+        rescue DataCycleCore::Error::AmbiguousConceptExternalSystemError, DataCycleCore::Error::ConceptCycleError => e
           # destroy_children merges every descendant into the target, so a child whose external
-          # identity the target cannot answer to refuses -- the transaction is already rolled back,
-          # only the message is missing
+          # identity the target cannot answer to refuses, and so does a to_path at or below the
+          # concept itself -- the transaction is already rolled back, only the message is missing
           abort("ERROR: #{e.message}")
         end
 

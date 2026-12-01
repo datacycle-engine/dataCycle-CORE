@@ -104,7 +104,7 @@ module DataCycleCore
 
         # Routes +filter+ (and +conceptFilter+ on facets) to the action-appropriate per-action contracts
         # (see #api_filter_contracts) instead of the single default +ApiFilterContract+. The rest of the
-        # params validation stays in +ApiService#validate_api_params+.
+        # params validation stays in +ApiService::FilterValidation#validate_api_params+.
         def validate_api_filter_params(validation_params)
           api_filter_contracts.each_with_object([]) do |(filter_key, contract_class), errors|
             next if validation_params&.dig(filter_key).blank?
@@ -129,7 +129,9 @@ module DataCycleCore
           params.permit(:external_key, :external_source_id)
         end
 
-        def apply_filters(query, filter)
+        # On facets the content filter applies, and it calls this method again with a key path for
+        # every filter nested in graph, linked, union or intersection.
+        def apply_filters(query, filter, key_path = [:filter])
           return super if action_name == 'facets'
 
           apply_concept_attribute_filters(query, filter)

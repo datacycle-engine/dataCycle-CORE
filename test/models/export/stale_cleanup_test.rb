@@ -8,6 +8,8 @@ module DataCycleCore
     # operator and a mass delete.
     class StaleCleanupTest < DataCycleCore::TestCases::ActiveSupportTestCase
       SUBJECT = DataCycleCore::Export::StaleCleanup
+      ENGLISH_TERM = { 'c' => 'a', 'n' => 'Suchbegriff', 't' => 'fulltext_search', 'v' => 'Lakeside' }.freeze
+      TITLE_WITHOUT_TERM = { 'c' => 'a', 'm' => 'u', 'n' => 'translated_name', 'q' => 'string', 't' => 'advanced_attributes', 'v' => { 'text' => 'Lakeside' } }.freeze
 
       before(:all) do
         @admin = DataCycleCore::User.find_by(email: 'admin@datacycle.at')
@@ -49,6 +51,20 @@ module DataCycleCore
         ids
       end
 
+      # Asserts that a German endpoint exports a POI whose English name alone contains "Lakeside", and
+      # that the cleanup leaves the POI alone.
+      # @param parameters [Array<Hash>] the parameters of the endpoint
+      def assert_exported_and_not_stale(parameters)
+        poi = create_content('POI', { 'name' => 'Seehütte am Lenkersee' })
+        I18n.with_locale(:en) { update_content(poi, { 'name' => 'Lakeside cabin' }) }
+        endpoint = DataCycleCore::StoredFilter.create!(name: 'Stale Cleanup Lakeside Endpoint', user_id: @admin.id, language: ['de'], parameters:)
+        system = DataCycleCore::ExternalSystem.create!(name: 'Stale Cleanup Lakeside ES', config: @external_system.config.deep_merge('export_config' => { 'filter' => { 'endpoints' => [endpoint.id] } }))
+        DataCycleCore::ExternalSystemSync.create!(syncable: poi, external_system: system, external_key: poi.id, sync_type: 'export')
+
+        assert DataCycleCore::Export::Generic::Filter.endpoints_contain?([endpoint], poi.id)
+        assert_empty cleanup(external_system: system).stale.ids
+      end
+
       test 'only the exported contents no endpoint contains are stale' do
         assert_equal [@image.id], cleanup.stale.ids
       end
@@ -61,6 +77,18 @@ module DataCycleCore
       # legitimately contain nothing of
       test 'a template_names restriction may match only stale contents' do
         assert_equal [@image.id], cleanup(template_names: ['Bild']).stale.ids
+      end
+
+      # A negated condition drops a content in every locale as soon as one translation matches what it
+      # negates, while the export still delivers the content in the endpoint's language (#52660).
+      test 'a content the export delivers is not stale, though a filter its endpoint excludes matches another translation' do
+        lakeside = DataCycleCore::StoredFilter.create!(name: 'Stale Cleanup Lakeside', user_id: @admin.id, language: ['de'], parameters: [ENGLISH_TERM])
+
+        assert_exported_and_not_stale([{ 'c' => 'a', 'm' => 'e', 'n' => 'Inhalte', 't' => 'union_filter_ids', 'v' => [lakeside.id] }])
+      end
+
+      test 'a content the export delivers is not stale, though another translation fails a negated condition of its endpoint' do
+        assert_exported_and_not_stale([TITLE_WITHOUT_TERM])
       end
 
       test 'an export that never reached the receiver is not stale' do

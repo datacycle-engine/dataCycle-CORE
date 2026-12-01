@@ -4,7 +4,14 @@ module DataCycleCore
   module ErrorHandler
     extend ActiveSupport::Concern
 
+    DATABASE_UNAVAILABLE_RETRY_AFTER = 30
+
     included do
+      # Rails tries the handlers last declared first and looks at an exception's cause only when none
+      # matches the exception itself: declared first, this fallback leaves every StatementInvalid
+      # subclass handled below - RecordNotUnique, QueryCanceled - to its own handler.
+      rescue_from ActiveRecord::StatementInvalid, with: :statement_invalid if self <= ActionController::API
+
       unless Rails.env.development?
         rescue_from CanCan::AccessDenied, with: :unauthorized
         rescue_from ActiveRecord::RecordNotFound, with: :not_found
@@ -14,15 +21,15 @@ module DataCycleCore
         rescue_from ActiveRecord::RecordNotUnique, with: :conflict
         rescue_from DataCycleCore::Error::Filter::DateFilterRangeError, with: :stored_filter_error
         rescue_from DataCycleCore::Error::Filter::FilterRecursionError, with: :stored_filter_error
+        rescue_from DataCycleCore::Error::Filter::UnknownFilterMethodError, with: :stored_filter_error
         rescue_from PG::StatementTooComplex, with: :bad_request
       end
 
       rescue_from DataCycleCore::Error::Api::TimeOutError, with: :too_many_requests
-      rescue_from PG::QueryCanceled, with: :too_many_requests
+      rescue_from ActiveRecord::QueryCanceled, PG::QueryCanceled, with: :too_many_requests
       rescue_from DataCycleCore::Error::Api::InvalidArgumentError, with: :bad_request
       rescue_from DataCycleCore::Error::Api::BadRequestError, with: :bad_request_api_error
       rescue_from DataCycleCore::Error::BadRequestError, with: :bad_request_error
-      rescue_from ActiveRecord::StatementInvalid, with: :statement_invalid if self <= ActionController::API
       rescue_from DataCycleCore::Error::Api::ExpiredContentError, with: :expired_content_api_error
       rescue_from DataCycleCore::Error::ExternalSystemDeactivatedError, with: :conflict
 
@@ -142,18 +149,26 @@ module DataCycleCore
       head :too_many_requests, { 'Retry-After': 60 }
     end
 
-    # A column a deploy dropped or renamed reaches an API controller as StatementInvalid, where
-    # :bad_request would blame the caller for a schema this process can no longer read.
+    # Two failures reach an API controller as StatementInvalid where :bad_request would blame the
+    # caller: a database that cannot run any statement (out of disk or memory, restarting), and a
+    # column a deploy dropped or renamed under this process. The outage is checked first, as stale?
+    # queries the database that just failed. Rescued here, the outage reaches AppSignal only through
+    # the report.
     def statement_invalid(exception)
-      return service_unavailable if DataCycleCore::StaleProcess.stale?
+      if DataCycleCore::Error.database_unavailable?(exception)
+        Rails.error.report(exception, handled: true)
+        return service_unavailable(retry_after: DATABASE_UNAVAILABLE_RETRY_AFTER)
+      end
+
+      return service_unavailable(retry_after: DataCycleCore::StaleProcess::RETRY_AFTER) if DataCycleCore::StaleProcess.stale?
 
       bad_request(exception)
     end
 
-    def service_unavailable
+    def service_unavailable(retry_after:)
       return if performed?
 
-      head :service_unavailable, { 'Retry-After': DataCycleCore::StaleProcess::RETRY_AFTER }
+      head :service_unavailable, { 'Retry-After': retry_after }
     end
 
     def not_found(exception)
@@ -189,7 +204,12 @@ module DataCycleCore
       end
     end
 
+    # The redirect resets the request's filters, so a filter failing on the redirect's own target comes
+    # from elsewhere - a forced user filter (user_filters.yml) naming no filter method, say - and a
+    # second redirect would only loop.
     def stored_filter_error(exception)
+      return bad_request(exception) if is_a?(ApplicationController) && request.fullpath == authorized_root_path(nil, { reset: true })
+
       redirect_to_root_with_error(exception, :bad_request, { reset: true })
     end
 

@@ -6,14 +6,14 @@ Die Implementierung basiert auf [Doorkeeper](https://doorkeeper.gitbook.io/) und
 
 Alle Endpunkte und Beispiele beziehen sich auf die Basis-URL dieser dataCycle-Instanz (```<%= base %>```).
 
-_Hinweis: Die über diesen Weg ausgestellten Access Tokens dienen der Anmeldung und dem Abruf von Identitätsinformationen (OpenID Connect). Der Zugriff auf die [Datenschnittstelle](/docs/api) erfolgt über eigene Authentifizierungs-Mechanismen (API-Token bzw. JWT, siehe [Authentifizierung der Datenschnittstelle](/docs/api#authentifizierung)) und ist von diesem OAuth-Flow unabhängig.<%= ' Einzige Ausnahme sind die MCP-Endpunkte, siehe [MCP-Zugang mit dem Access Token](#mcp-zugang-mit-dem-access-token).' if ai_cockpit %>_
+_Hinweis: Die über diesen Weg ausgestellten Access Tokens dienen der Anmeldung und dem Abruf von Identitätsinformationen (OpenID Connect). Der Zugriff auf die [Datenschnittstelle](/docs/api) erfolgt über eigene Authentifizierungs-Mechanismen (API-Token bzw. JWT, siehe [Authentifizierung der Datenschnittstelle](/docs/api#authentifizierung)) und ist von diesem OAuth-Flow unabhängig.<%= ' Ausnahmen sind die MCP-Endpunkte, die Kacheln des KI-Cockpits und das Anlegen von Benutzern, siehe [MCP-Zugang mit dem Access Token](#mcp-zugang-mit-dem-access-token) und [KI-Cockpit mit dem Access Token](#ki-cockpit-mit-dem-access-token).' if ai_cockpit %>_
 
 
 ## Registrieren einer Anwendung (Client)
 
 Bevor eine externe Anwendung dataCycle als Provider nutzen kann, muss sie als OAuth-Anwendung (Client) registriert werden.
 
-Die Verwaltung erfolgt in der Benutzeroberfläche unter **Administration → OAuth-Anwendungen** (```<%= base %>/oauth/applications```). Dafür ist die Berechtigung zum Verwalten von OAuth-Anwendungen erforderlich (in der Regel Super-Administratoren).
+Die Verwaltung erfolgt in der Benutzeroberfläche unter **Administration → OAuth-Anwendungen** (```<%= base %>/oauth/applications```). Dafür ist die Berechtigung zum Verwalten von OAuth-Anwendungen erforderlich (in der Regel System-Administratoren).
 
 Beim Anlegen einer Anwendung werden folgende Angaben benötigt:
 
@@ -35,6 +35,7 @@ Nach dem Speichern erhält die Anwendung eine **Client-ID (UID)** und ein **Clie
 * **```roles```** (optional): Ergänzt den Claim ```roles``` (Rollen des Benutzers).
 * **```groups```** (optional): Ergänzt den Claim ```groups``` (Benutzergruppen).
 <% if ai_cockpit %>* **```mcp```** (optional): Zugang zu den MCP-Endpunkten, siehe [MCP-Zugang mit dem Access Token](#mcp-zugang-mit-dem-access-token).
+* **```ai_cockpit```** (optional): Zugang zu den Kacheln der Startseite des KI-Cockpits, siehe [KI-Cockpit mit dem Access Token](#ki-cockpit-mit-dem-access-token).
 <% end %>
 
 
@@ -156,7 +157,7 @@ Ein bereits angemeldeter Benutzer muss sich nicht erneut anmelden, und einer Anw
 <% if ai_cockpit %>| Open WebUI | Chat-Oberfläche verwenden (```openwebui_chat```) | ```https://<OPENWEBUI_HOST>/oauth/oidc/callback``` |
 <% end %>| KI-Plattform | keine, offen für jeden angemeldeten Benutzer | ```https://ai-platform.datacycle.cloud/sso/callback``` |
 
-Dieselbe Berechtigung steuert auch, wo dataCycle auf den Dienst verweist: bei Grafana den Menüpunkt<%= ', bei Open WebUI den Chat auf der Startseite des KI-Cockpits' if ai_cockpit %>. So laufen Link und Anmeldung nicht auseinander. Eine von Hand unter ```<%= base %>/oauth/applications``` registrierte Anwendung steht jedem angemeldeten Benutzer offen und zeigt den Zustimmungs-Dialog, außer sie ist als **Vertrauenswürdig** markiert. Die Einträge der mitgebrachten Dienste legt dataCycle selbst fest: Name, Weiterleitungs-URI, Scopes, **Vertraulich** und **Vertrauenswürdig** setzt es bei jedem Abgleich zurück, für Grafana<%= ' und Open WebUI' if ai_cockpit %> also bei jedem Start.
+Dieselbe Berechtigung steuert auch, wo dataCycle auf den Dienst verweist: bei Grafana den Menüpunkt<%= ', bei Open WebUI den Chat auf der Startseite des KI-Cockpits' if ai_cockpit %>. So laufen Link und Anmeldung nicht auseinander. Eine von Hand unter ```<%= base %>/oauth/applications``` registrierte Anwendung steht jedem angemeldeten Benutzer offen und zeigt den Zustimmungs-Dialog, außer sie ist als **Vertrauenswürdig** markiert. Die Einträge der mitgebrachten Dienste legt dataCycle selbst fest: Name, Weiterleitungs-URI, Scopes, **Vertraulich** und **Vertrauenswürdig** setzt es bei jedem Abgleich zurück, für Grafana<%= ', Open WebUI' if ai_cockpit %> und die KI-Plattform also bei jedem Start.
 
 <% if ai_cockpit %>
 Die Berechtigungen des KI-Cockpits, **Chat-Oberfläche (Open WebUI)** und **Workflows (n8n)**, erhält ein Benutzer gleich welcher Rolle über eine Benutzergruppe, die sie unter **Berechtigungen** vergibt. System-Administratoren geben einer Gruppe diese Berechtigungen und ändern die Mitglieder einer solchen Gruppe, auch ohne sie selbst zu haben. Andere Benutzer, die Benutzergruppen bearbeiten dürfen, etwa Administratoren und Super-Administratoren, vergeben von diesen Berechtigungen nur jene, die sie selbst über eine ihrer Benutzergruppen haben: Wer nur die **Chat-Oberfläche (Open WebUI)** hat, gibt keiner Gruppe die **Workflows (n8n)** und ändert keine Gruppe, die sie vergibt, auch nicht deren Mitglieder.
@@ -171,6 +172,25 @@ Auf dieser Instanz läuft das KI-Cockpit (Feature ```ai_cockpit```: Open WebUI u
 * Zu einem solchen Access Token wird ein **Refresh Token** ausgestellt, damit der Zugang die Anmeldung überdauert.
 * Jedes **ID Token** ist so lange gültig wie sein Access Token, weil Open WebUI seine Sitzung nicht länger gelten lässt als das ID Token.
 * Die MCP-Endpunkte prüfen die Berechtigung der Anwendung (siehe [Zugriffssteuerung](#zugriffssteuerung)) bei jeder Anfrage erneut: Wer sie verliert, verliert damit auch den Zugang über ein bereits ausgestelltes Token.
+
+## KI-Cockpit mit dem Access Token
+
+Für Anwendungen, die die Startseite des KI-Cockpits an anderer Stelle zeigen, etwa das Kundenportal der KI-Plattform, bietet dataCycle den Scope ```ai_cockpit``` an. Ein Access Token mit diesem Scope gilt für die Kacheln der Startseite und für das Anlegen von Benutzern und handelt dort im Namen des Benutzers, mit dessen Berechtigungen. Die Anfragen tragen das Token als ```Authorization: Bearer …``` und verlangen ```Accept: application/json```:
+
+* ```GET /ai_cockpit/chats```: die letzten Chats des Benutzers in Open WebUI (```chats``` mit ```id```, ```title```, ```snippet```, ```updated_at``` und ```url```), dazu ```url```, die Adresse von Open WebUI.
+* ```GET /ai_cockpit/workflows```: seine eigenen und die gemeinsamen Workflows in n8n, in ```groups``` je mit ```kind``` (```own``` oder ```shared```), ```own``` (der Benutzer schaltet und öffnet sie) und ```cards```. Eine Karte nennt ```id```, ```name```, ```description```, ```trigger```, ```active``` (```null``` ohne Auslöser zum Schalten), ```runnable```, ```scheduled_at``` und ```last_execution```. ```stale``` zeigt, dass n8n gerade nicht antwortet und die Workflows vom Stand ```fetched_at``` sind; dann schaltet und startet nichts.
+* ```PATCH /ai_cockpit/workflows/:id/active``` mit ```active``` (und ```version_id``` aus der Antwort eines Ausschaltens, zum Rückgängigmachen) schaltet die Auslöser eines eigenen Workflows. ```POST /ai_cockpit/workflows/:id/run``` führt einen Workflow aus, dessen Stand ```poll_url``` liefert.
+* ```POST /api/v4/users/create``` legt einen Benutzer an, wenn der Benutzer die Berechtigung **Benutzer erstellen (User-API)** über eine Benutzergruppe hat, auch als Administrator. Das KI-Cockpit schaltet dafür die User-API (Feature ```user_api```) mit ein. Das neue Konto bekommt keinen höheren Rang als den des Benutzers, und die Antwort enthält kein Token: Der neue Benutzer bekommt eine E-Mail, über die er sein Passwort festlegt und die auch die Bestätigungs-E-Mail ersetzt.
+
+Links in den Antworten führen zu dieser Instanz; Seiten von n8n öffnen sich nach einer Anmeldung bei dataCycle.
+
+* Der Scope wirkt nur für eine Anwendung, die mit ```ai_cockpit``` registriert ist; ein leeres Scope-Feld genügt nicht.
+* Zu einem solchen Access Token wird ein **Refresh Token** ausgestellt.
+* Andere Seiten nehmen das Token nicht an, auch nicht die Startseite selbst, die Anmeldung bei n8n und die übrigen Endpunkte der User-API.
+* Ohne gültiges Token antworten alle diese Endpunkte, auch ```poll_url```, mit ```401```, ohne die nötige Berechtigung mit ```403```.
+* Solange Open WebUI oder n8n nicht antworten, antworten Chats und Workflows mit ```503```, Schalten, Ausführen und ```poll_url``` mit ```502```.
+* Einen Workflow, den der Benutzer nicht schalten oder ausführen darf, lehnen Schalten, Ausführen und ```poll_url``` mit ```404``` ab; läuft er bereits, antwortet das Ausführen mit ```409```.
+* Ein mitgeschicktes ```password```, einen nicht erlaubten Rang, auch einen über dem eigenen, und ungültige Angaben wie eine schon vergebene E-Mail-Adresse lehnt das Anlegen von Benutzern mit ```422``` ab.
 
 <% end %>
 

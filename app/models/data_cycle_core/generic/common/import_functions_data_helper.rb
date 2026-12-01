@@ -56,7 +56,7 @@ module DataCycleCore
           # parent that came first rather than last, and dc_mongo_collection, which follows the
           # step's source_type rather than anything the payload carries, keeps its old value when
           # that source_type is renamed - Content::ExternalData#mongo_raw_data then answers nil for
-          # the admin raw-data panel until some other change re-saves the content.
+          # the admin raw-data panel until a real change re-saves the content (Content::DataHash#no_content_change?).
           transformation_hash = Digest::SHA256.hexdigest(data.to_json)
 
           data = add_mongo_infos(data:, raw_data:, utility_object:)
@@ -160,7 +160,7 @@ module DataCycleCore
           content.webhook_source = utility_object&.external_source&.name
           external_key = data['external_key']
           current_user = User.find_by(id: data['updated_by']) if data['updated_by'].present?
-          invalidate_related_cache = step_config['invalidate_related_cache'] != false
+          invalidate_related_cache = DataCycleCore::Generic::ImportObject.invalidate_related_cache?(step_config)
           global_data = nil
           valid = false
 
@@ -290,6 +290,7 @@ module DataCycleCore
           add_imported_flags!(content, data_hash)
           content.set_data_hash(data_hash:, prevent_history: !utility_object.history)
           content.save!
+          content.clear_mongo_source
           true
         end
 

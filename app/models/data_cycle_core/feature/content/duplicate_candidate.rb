@@ -4,8 +4,6 @@ module DataCycleCore
   module Feature
     module Content
       module DuplicateCandidate
-        include Comparable
-
         def duplicate_candidates_allowed?
           DataCycleCore::Feature::DuplicateCandidate.allowed?(self)
         end
@@ -17,7 +15,9 @@ module DataCycleCore
         # The duplicate candidates of this content, prepared for the APIv4 duplicates endpoint. A pair
         # can have one candidate row per detection method (unique index on thing_ids + method), so the
         # rows of a pair are collapsed into a single entry carrying the highest score and every method
-        # - the way the backend presents them, too (DuplicateCandidateHelper#duplicate_score_tag).
+        # - the way the backend presents them, too (DuplicateCandidateHelper#duplicate_score_tag). A
+        # pair a language model confirmed carries the reason of the rule that asked, on that rule's row
+        # (DuplicateJudgement).
         #
         # The locale is resolved per duplicate rather than taken from the ambient one, so a title does
         # not come back empty for a duplicate that has no translation in the requested language.
@@ -35,7 +35,7 @@ module DataCycleCore
             duplicate = rows.first.duplicate
             next if duplicate.nil?
 
-            I18n.with_locale(duplicate.first_available_locale(languages) || I18n.locale) do
+            entry = I18n.with_locale(duplicate.first_available_locale(languages) || I18n.locale) do
               {
                 '@id' => duplicate.id,
                 '@type' => duplicate.api_type,
@@ -46,6 +46,9 @@ module DataCycleCore
                 'dc:falsePositive' => rows.any?(&:false_positive)
               }
             end
+            reason = rows.filter_map(&:reason).first
+            entry['dc:reason'] = reason if reason.present?
+            entry
           }.sort_by { |entry| [-entry['dc:score'].to_f, entry['@id']] }
         end
 
@@ -84,24 +87,6 @@ module DataCycleCore
             .limit(limit)
             .offset(offset)
             .pluck(:duplicate_id)
-        end
-
-        def <=>(other)
-          # nativ > imported
-          return 1 if external_source_id.blank? && other.external_source_id.present?
-          return -1 if other.external_source_id.blank? && external_source_id.present?
-
-          # assets are sorted by size
-          if try(:width) && try(:height) && other.try(:width) && other.try(:height)
-            return 1 if width * height > other.width * other.height
-            return -1 if other.width * other.height > width * height
-          end
-
-          # more connections are better
-          return 1 if linked_contents.size > other.linked_contents.size
-          return -1 if linked_contents.size < other.linked_contents.size
-
-          0 # equivalent
         end
 
         def original

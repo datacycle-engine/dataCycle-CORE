@@ -51,7 +51,7 @@ module DataCycleCore
     end
 
     def listed_ids
-      css_select('#search-results li.grid-item').pluck('id')
+      deferred_results.css('li.grid-item').pluck('id')
     end
 
     def with_image_space(&)
@@ -109,29 +109,31 @@ module DataCycleCore
       get root_path, params: similarity_params({ 'thing' => @source.id, 'external_system' => @space.id })
 
       assert_response :success
-      assert_equal [@nearer.id, @farther.id], listed_ids
       assert_select '.tag-group.similar_to', text: /#{Regexp.escape(@source.title)}/
+      assert_equal [@nearer.id, @farther.id], listed_ids
     end
 
     # Refused, the filter stays - its chip names no image - and finds nothing, as the API answers.
     test 'the dashboard finds nothing for an image the viewer may not see' do
       with_hidden_source do
         get root_path, params: similarity_params({ 'thing' => @source.id, 'external_system' => @space.id })
-      end
 
-      assert_response :success
-      assert_empty listed_ids
-      assert_select '.tag-group.similar_to', text: /#{I18n.t('filter.similar_to_unavailable', locale: :de)}/
-      assert_select '.tag-group.similar_to', text: /#{Regexp.escape(@source.title)}/, count: 0
+        assert_response :success
+        assert_select '.tag-group.similar_to', text: /#{I18n.t('filter.similar_to_unavailable', locale: :de)}/
+        assert_select '.tag-group.similar_to', text: /#{Regexp.escape(@source.title)}/, count: 0
+        assert_empty listed_ids
+      end
     end
 
     test 'the dashboard finds nothing for an image the viewer may not see in a union' do
       union = { 'c' => 'a', 'n' => 'Union', 't' => 'union', 'v' => [{ 'similar_to' => { 'thing' => @source.id, 'external_system' => @space.id } }] }
 
-      with_hidden_source { get root_path, params: { f: { '0' => union }, language: ['all'] } }
+      with_hidden_source do
+        get root_path, params: { f: { '0' => union }, language: ['all'] }
 
-      assert_response :success
-      assert_empty listed_ids
+        assert_response :success
+        assert_empty listed_ids
+      end
     end
 
     test 'the filter menu offers images like an image and images for a term' do
@@ -171,13 +173,17 @@ module DataCycleCore
       assert_select similarity_row, "option[value='#{@source.id}']", 0
       row = submitted_row
 
-      with_image_space { get root_path, params: { f: { '0' => row }, language: ['all'] } }
+      with_image_space do
+        get root_path, params: { f: { '0' => row }, language: ['all'] }
 
-      assert_empty listed_ids
+        assert_empty listed_ids
+      end
 
-      with_image_space { get root_path, params: { f: { '0' => row.deep_merge('v' => { 'thing' => '' }) }, language: ['all'] } }
+      with_image_space do
+        get root_path, params: { f: { '0' => row.deep_merge('v' => { 'thing' => '' }) }, language: ['all'] }
 
-      assert_not_empty listed_ids, 'a cleared picker leaves no filter'
+        assert_not_empty listed_ids, 'a cleared picker leaves no filter'
+      end
     end
 
     # The picker offers images only: the bounds are the image space's.
@@ -220,23 +226,29 @@ module DataCycleCore
         sort_parameters: [{ 'm' => 'similarity_semantic', 'o' => 'ASC', 'v' => value }]
       )
 
-      with_hidden_source { get root_path, params: { stored_filter: stored_filter.id } }
+      with_hidden_source do
+        get root_path, params: { stored_filter: stored_filter.id }
 
-      assert_response :success
-      assert_empty listed_ids
-      assert_select '.tag-group.similar_to', text: /#{Regexp.escape(@source.title)}/, count: 0
-      assert_select similarity_row, 'select[name$="[v][thing]"] option[selected]', count: 1, text: unavailable
-      assert_select similarity_row, "option[value='#{@source.id}']", 0
+        assert_response :success
+        assert_select '.tag-group.similar_to', text: /#{Regexp.escape(@source.title)}/, count: 0
+        assert_select similarity_row, 'select[name$="[v][thing]"] option[selected]', count: 1, text: unavailable
+        assert_select similarity_row, "option[value='#{@source.id}']", 0
+        assert_empty listed_ids
+      end
     end
 
     # The term is compared with the pictures, not looked for in the images' texts, which none of
     # them contains - nearest first, within the image space's bound for a term.
     test 'the dashboard lists the images nearest to a term, within its bound' do
-      with_image_space { with_term_vector { get root_path, params: term_params({ 'query' => 'Parkplatz', 'external_system' => @space.id, 'max_distance' => '0.09' }) } }
+      with_image_space do
+        with_term_vector do
+          get root_path, params: term_params({ 'query' => 'Parkplatz', 'external_system' => @space.id, 'max_distance' => '0.09' })
 
-      assert_response :success
-      assert_equal [@source.id, @nearer.id], listed_ids
-      assert_select '.tag-group.similar_to_query', text: /Parkplatz/
+          assert_response :success
+          assert_select '.tag-group.similar_to_query', text: /Parkplatz/
+          assert_equal [@source.id, @nearer.id], listed_ids
+        end
+      end
     end
 
     test 'a term row names its term, which an editor can change, and keeps its bound' do

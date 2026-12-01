@@ -14,6 +14,10 @@ module DataCycleCore
     def build_api_user(role_name, **)
       build_throwaway_user(role_id: DataCycleCore::Role.find_by(name: role_name).id, access_token: SecureRandom.hex, **)
     end
+
+    def build_user_with_pixelpoint_login(role_name, **)
+      build_throwaway_user(role_id: DataCycleCore::Role.find_by(name: role_name).id, providers: { 'pixelpoint_aad_v2' => SecureRandom.uuid }, **)
+    end
   end
 end
 

@@ -6,7 +6,10 @@
       "../../app/assets/{images,fonts}/**/*"
     ],
     "watchAdditionalPaths": [
-      "../../app/assets"
+      "../../app/assets/**/*",
+      "../../vite.config.js",
+      "../../package.json",
+      "../../pnpm-lock.yaml"
     ],
     "publicOutputDir": "assets/build",
     "assetsDir": ""

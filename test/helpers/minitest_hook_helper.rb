@@ -79,11 +79,16 @@ module DataCycleCore
         # class would be stale for the content those blocks build. Reset before setup.
         DataCycleCore::ThingTemplate.reset_template_caches!
 
+        # Rolled back once the class's tests are done. Raised from an ensure, the Rollback would
+        # replace an exception that escaped a test, and the transaction would swallow the Rollback:
+        # minitest-hooks would report nothing and the run would pass. A failed assertion or a skip
+        # in an around hook ends the whole test process, not only its class: minitest-hooks rescues
+        # only a StandardError, and neither is one.
         ActiveRecord::Base.transaction(joinable: false, requires_new: true) do
           super(&block)
+          raise ActiveRecord::Rollback
         ensure
           DataCycleCore::MinitestHookHelper.warn_on_feature_drift(self.class.name) if ENV['DC_TEST_FEATURE_GUARD']
-          raise ActiveRecord::Rollback
         end
       end
 

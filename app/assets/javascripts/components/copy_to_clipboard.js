@@ -1,10 +1,47 @@
 import {
-	computePosition,
 	autoPlacement,
+	computePosition,
 	offset,
 	shift,
 } from "@floating-ui/dom";
-import { inputFieldSelectors } from "../helpers/dom_element_helpers";
+
+// Writes text to the clipboard, and +html+ beside it where given, so a rich editor pastes the
+// formatting and a plain field the text. The async Clipboard API needs a secure context
+// (HTTPS/localhost); over plain HTTP navigator.clipboard is undefined, so fall back to a hidden
+// textarea + execCommand, which carries the text only.
+export async function writeToClipboard(text, html) {
+	try {
+		if (html && navigator.clipboard?.write && window.ClipboardItem) {
+			await navigator.clipboard.write([
+				new ClipboardItem({
+					"text/plain": new Blob([text], { type: "text/plain" }),
+					"text/html": new Blob([html], { type: "text/html" }),
+				}),
+			]);
+			return true;
+		}
+		if (navigator.clipboard?.writeText) {
+			await navigator.clipboard.writeText(text);
+			return true;
+		}
+	} catch {
+		// fall through to the legacy path
+	}
+	try {
+		const textarea = document.createElement("textarea");
+		textarea.value = text;
+		textarea.setAttribute("readonly", "");
+		textarea.style.position = "fixed";
+		textarea.style.top = "-9999px";
+		document.body.appendChild(textarea);
+		textarea.select();
+		const copied = document.execCommand("copy");
+		textarea.remove();
+		return copied;
+	} catch {
+		return false;
+	}
+}
 
 class CopyToClipboard {
 	constructor(item) {
@@ -76,32 +113,8 @@ class CopyToClipboard {
 			)
 			.catch((error) => console.error(error));
 	}
-	// Writes text to the clipboard. The async Clipboard API needs a secure context
-	// (HTTPS/localhost); over plain HTTP navigator.clipboard is undefined, so fall
-	// back to a hidden textarea + execCommand.
-	async writeText(text) {
-		try {
-			if (navigator.clipboard?.writeText) {
-				await navigator.clipboard.writeText(text);
-				return true;
-			}
-		} catch {
-			// fall through to the legacy path
-		}
-		try {
-			const textarea = document.createElement("textarea");
-			textarea.value = text;
-			textarea.setAttribute("readonly", "");
-			textarea.style.position = "fixed";
-			textarea.style.top = "-9999px";
-			document.body.appendChild(textarea);
-			textarea.select();
-			const copied = document.execCommand("copy");
-			textarea.remove();
-			return copied;
-		} catch {
-			return false;
-		}
+	writeText(text) {
+		return writeToClipboard(text);
 	}
 	async showTooltip() {
 		const tooltip = document.createElement("span");

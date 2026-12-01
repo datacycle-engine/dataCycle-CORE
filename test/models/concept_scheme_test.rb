@@ -62,6 +62,23 @@ module DataCycleCore
       assert_kind_of Array, ConceptScheme.to_sync_data
     end
 
+    # Redmine #52971: the dC-Sync creates schemes this way, and a keyless one got a copy per import run
+    test 'a scheme of an external system gets its name as key unless it names one' do
+      synced = ConceptScheme.find_or_create_by('name' => 'CST Synced', 'external_system_id' => @es_id)
+
+      assert_equal 'CST Synced', synced.external_key
+      assert_equal 'given', ConceptScheme.create!(name: 'CST Given', external_system_id: @es_id, external_key: 'given').external_key
+      assert_nil ConceptScheme.create!(name: 'CST Without System').external_key
+    end
+
+    test 'a scheme of an external system fails to create when its name is taken as key' do
+      ConceptScheme.create!(name: 'CST Renamed', external_system_id: @es_id, external_key: 'CST Taken')
+      scheme = ConceptScheme.create(name: 'CST Taken', external_system_id: @es_id)
+
+      assert_not scheme.persisted?
+      assert scheme.errors.added?(:external_key, :blank)
+    end
+
     test 'the description is translated, and a deleted scheme keeps it' do
       scheme = ConceptScheme.new(name: 'Described Scheme')
       I18n.with_locale(:de) { scheme.description = 'Beschreibung' }

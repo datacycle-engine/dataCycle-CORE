@@ -1,0 +1,32 @@
+<% breadcrumb :release_notes, autoroot: false %>
+
+<main role="main" class="release-notes">
+  <h1><%= t('data_cycle_core.release_notes.root', locale: active_ui_locale) %></h1>
+
+  <% if @release_notes.blank? %>
+    <p><%= t('data_cycle_core.release_notes.none', locale: active_ui_locale) %></p>
+  <% else %>
+    <ul class="release-notes-overview accordion" data-accordion data-allow-all-closed="true" data-multi-expand="true">
+      <% @release_notes.each do |notes| %>
+        <% unread_releases = @unread_releases_by_slug[notes.slug] %>
+        <li class="accordion-item<%= ' is-active' if unread_releases.any? %>" data-accordion-item>
+          <a href="#" class="accordion-title">
+            <%= notes.title %>
+            <% if notes.version.present? %>
+              <span class="version"><%= notes.version %></span>
+            <% end %>
+            <% if unread_releases.any? %>
+              <span class="release-notes-unread"><%= t('data_cycle_core.release_notes.unread_count', count: unread_releases.size, locale: active_ui_locale) %></span>
+            <% end %>
+          </a>
+          <%# Foundation's accordion toggles on every direct child <a> of an item, so the permalink sits one level down. %>
+          <span><%= link_to tag.i(class: 'fa fa-link', aria_hidden: true), release_notes_module_path(notes.slug), class: 'permalink', data: { dc_tooltip: t('data_cycle_core.release_notes.permalink', locale: active_ui_locale) } %></span>
+
+          <div class="accordion-content" data-tab-content>
+            <%= render 'data_cycle_core/release_notes/releases', notes:, unread_releases: %>
+          </div>
+        </li>
+      <% end %>
+    </ul>
+  <% end %>
+</main>

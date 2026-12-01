@@ -45,14 +45,15 @@ module DataCycleCore
     end
 
     # The permissions the current user may give the members of a user group: those of the
-    # UserGroupPermission feature and those the AI cockpit lets a user group grant.
+    # UserGroupPermission feature and those the AI cockpit and the user API let a user group grant.
     #
     # @return [Array<Array(String, String)>] label and permission key
     def user_group_permission_options
       options = DataCycleCore::Feature::UserGroupPermission.enabled? ? DataCycleCore::Feature::UserGroupPermission.ability_selection(self) : []
-      return options unless DataCycleCore::Feature::AiCockpit.enabled?
 
-      options + DataCycleCore::Feature::AiCockpit.user_group_permissions
+      options + [DataCycleCore::Feature::AiCockpit, DataCycleCore::Feature::UserApi]
+        .select(&:enabled?)
+        .flat_map(&:user_group_permissions)
         .select { |key| current_ability.can_grant_user_group_permissions?([key]) }
         .map { |key| [t("abilities.model_names.#{key}", locale: active_ui_locale), key] }
     end

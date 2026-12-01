@@ -41,6 +41,7 @@ namespace :dc do
 
           thing.update!(external_key: external_system_sync.external_key,
                         external_source_id: external_system_sync.external_system_id)
+          thing.clear_mongo_source
 
           external_system_sync.destroy!
 
@@ -133,8 +134,7 @@ namespace :dc do
       puts 'Re-run with execute=true to send the delete webhooks.' unless execute
     end
 
-    desc 'remove duplicate syncs that repeat the primary source or an import sync of their content, optionally only for the contents of a stored filter or watch list; ' \
-         'a primary source deleting with Generic::Common::DeleteContents then destroys a content left without duplicate syncs instead of handing it over'
+    desc 'remove duplicate syncs that repeat the primary source or an import sync of their content, optionally only for the contents of a stored filter or watch list'
     task :cleanup_duplicates, [:collection_id_or_slug, :execute] => :environment do |_, args|
       execute = args.execute.to_s == 'true'
       syncs = DataCycleCore::ExternalSystemSync.redundant_duplicates.where(syncable_type: 'DataCycleCore::Thing')

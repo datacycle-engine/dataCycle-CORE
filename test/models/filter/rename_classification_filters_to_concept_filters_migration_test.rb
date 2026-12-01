@@ -62,14 +62,12 @@ module DataCycleCore
     end
 
     test 'every name the rename produces is answered by the query, in both polarities' do
-      # apply_single_filter! is a `return unless query.respond_to?(t)`, so a name that lands here
-      # without a method behind it costs the stored filter its predicate rather than raising, and
-      # `m` turns the same `t` into its not_ form on the way in
-      query = DataCycleCore::Filter::Search.new(locale: ['de'])
-
+      # apply_single_filter! raises for a name that is no filter method, so a name that lands here
+      # without one behind it breaks every stored filter carrying it, and `m` turns the same `t`
+      # into its not_ form on the way in
       RenameClassificationFiltersToConceptFilters::FILTER_RENAMES.each_value do |name|
-        assert_respond_to query, name
-        assert_respond_to query, "not_#{name}"
+        assert DataCycleCore::Filter::Search.filter_method?(name), "#{name} is a filter method"
+        assert DataCycleCore::Filter::Search.filter_method?("not_#{name}"), "not_#{name} is a filter method"
       end
     end
 

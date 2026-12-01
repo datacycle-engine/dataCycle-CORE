@@ -130,7 +130,8 @@ module DataCycleCore
       test 'resolve searches all trees sharing the configured name' do
         shared_name = SecureRandom.hex(10)
         DataCycleCore::ConceptScheme.create!(name: shared_name, external_system_id: DataCycleCore::ExternalSystem.first.id)
-        filled_tree = DataCycleCore::ConceptScheme.create!(name: shared_name, external_system_id: DataCycleCore::ExternalSystem.first.id)
+        # its own key: the first tree took the name as key (ConceptScheme#default_external_key)
+        filled_tree = DataCycleCore::ConceptScheme.create!(name: shared_name, external_system_id: DataCycleCore::ExternalSystem.first.id, external_key: "#{shared_name} twin")
         anchor = create_concept(filled_tree, ['Doppelort'])
 
         stub_geo_scope_feature(resolution_trees: [shared_name], geo_region_trees: [])

@@ -11,80 +11,140 @@
   }
 }
 
-// the brand on the left, the links and the theme switch on the right
+// As the demo's since 16.11.2026, as the website's and the portal's: below 768 px all centered one
+// below the other, from 768 px the brand on the left and the rest on the right. On a phone the bottom
+// keeps 40 px visible above the dock, which stands at the page's end (17.11.).
 .ac-footer {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   align-items: center;
-  gap: 12px 20px;
+  gap: 24px;
   margin-top: 72px;
-  padding-top: 24px;
+  padding: 40px 0;
   border-top: 1px solid var(--color-line);
-  font-size: var(--text-meta);
-  line-height: 1.4;
-  color: var(--color-subtle);
+  font-size: 14px;
+  line-height: 20px;
+  text-align: center;
+  color: var(--color-muted);
 
-  @include sm {
-    padding-bottom: 24px;
+  @include mobile {
+    padding-bottom: calc(40px + 54px);
+  }
+
+  @include md {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 16px 24px;
+    padding: 24px 0;
+    text-align: left;
   }
 }
 
+// the logo 179 px wide, as the aiHangar's in its footer, the line below it as wide as the name
 .ac-footer__brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-right: auto;
+  display: inline-flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 179px;
+  color: var(--color-subtle);
 
-  .ac-by {
-    gap: 5px;
-    padding-top: 2px;
-    font-size: var(--text-badge);
-
-    svg {
-      height: 10px;
-    }
-  }
-
-  @include mobile {
-    flex-basis: 100%;
+  @include md {
+    margin-right: auto;
   }
 }
 
 .ac-footer__logo {
-  width: auto;
-  height: 18px;
+  display: block;
+  width: 100%;
+  height: auto;
   fill: currentColor;
   stroke: currentColor;
 }
 
-// on a phone brand, links and theme switch take a row each
 .ac-footer__links {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
-  gap: 12px 20px;
+  gap: 8px 24px;
 
-  @include mobile {
-    flex-basis: 100%;
+  @media (pointer: coarse) {
+    row-gap: 0;
   }
 }
 
-// the padding raises a link's target to 24 px without moving the layout (WCAG 2.5.8), a phone's to 44 px
+// the padding raises a link's target to 24 px without moving the layout (WCAG 2.5.8), a touch's to 44 px
 .ac-footer__link {
-  margin-block: -3px;
-  padding-block: 3px;
+  margin-block: -2px;
+  padding-block: 2px;
+  color: var(--color-muted);
   transition: color 150ms;
 
   &:hover {
-    color: var(--color-ink);
+    color: var(--color-accent-text);
   }
 
-  @include mobile {
+  &:focus-visible {
+    outline: 2px solid var(--color-accent-text);
+    outline-offset: 3px;
+    border-radius: 4px;
+  }
+
+  @media (pointer: coarse) {
     display: inline-flex;
     align-items: center;
     min-height: 44px;
     margin-block: 0;
     padding-block: 0;
+  }
+}
+
+// the aiHangar's portal as a button behind its mark, which a coral glow lifts
+.ac-footer__portal {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 14px 0 8px;
+  border-radius: var(--radius-chip);
+  background: var(--color-portal);
+  box-shadow: var(--shadow-portal);
+  font-weight: 600;
+  color: var(--color-ink);
+  transition:
+    translate 150ms,
+    box-shadow 200ms;
+
+  &:hover {
+    translate: 0 -1px;
+    box-shadow: var(--shadow-portal-hover);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-accent-text);
+    outline-offset: 2px;
+  }
+
+  @media (max-width: 767.98px) {
+    min-height: 44px;
+  }
+}
+
+.ac-footer__portal-mark {
+  flex: none;
+  padding: 4px;
+  border-radius: 50%;
+  background: #0b0a10;
+}
+
+.ac-footer__portal-go {
+  flex: none;
+  color: var(--color-accent-text);
+  transition: translate 300ms var(--ease-arrive);
+
+  .ac-footer__portal:hover & {
+    translate: 3px 0;
   }
 }
 
@@ -120,8 +180,8 @@
   }
 
   @media (pointer: coarse) {
-    width: 36px;
-    height: 36px;
+    width: 44px;
+    height: 44px;
   }
 }
 

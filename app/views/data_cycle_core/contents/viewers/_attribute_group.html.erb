@@ -1,16 +1,24 @@
 <% content_for :attribute_group, flush: true do %>
   <% validation_properties = ordered_validation_properties(validation: definition, scope: :show) %>
   <% validation_properties.presence&.each do |o_key, prop| %>
-    <%= render_attribute_viewer key: key.gsub(key.attribute_name_from_key, o_key),
-                                definition: prop,
-                                parameters: {
-                                  options: object_viewer_history_options(**local_assigns.merge({
-                                    object: contextual_content(local_assigns),
-                                    key: o_key
-                                  })),
-                                  parent: local_assigns[:parent]
-                                },
-                                content: content %>
+    <% if local_assigns.key?(:diff_schema) %>
+      <%= render_diff_attribute_viewer key: key.gsub(key.attribute_name_from_key, o_key),
+                                       definition: prop,
+                                       content: content,
+                                       diff_target: local_assigns[:diff_target],
+                                       diff_schema: local_assigns[:diff_schema] %>
+    <% else %>
+      <%= render_attribute_viewer key: key.gsub(key.attribute_name_from_key, o_key),
+                                  definition: prop,
+                                  parameters: {
+                                    options: object_viewer_history_options(**local_assigns.merge({
+                                      object: contextual_content(local_assigns),
+                                      key: o_key
+                                    })),
+                                    parent: local_assigns[:parent]
+                                  },
+                                  content: content %>
+    <% end %>
   <% end %>
 <% end -%>
 

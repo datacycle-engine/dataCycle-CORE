@@ -1,0 +1,198 @@
+@use "sass:math";
+@use "mixins" as *;
+
+// The demo's Skala (AiCockpitHelper#ai_cockpit_gauge_ticks): ticks on a half circle, lit up to the
+// value, the zones of the budget inside them and a pointer on the current tick. Settled, the ticks but
+// the current one are dots; javascripts/ai_cockpit/gauge_sweep.js raises them for its sweep
+// (.ac-gauge--raised), and a pointer over the gauge does so as well.
+.ac-gauge {
+  position: relative;
+  flex: none;
+  width: 144px;
+  height: 104px;
+
+  @include lg {
+    width: 240px;
+    height: 173px;
+  }
+}
+
+.ac-gauge__scale {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+// a tick in the color of where it stands, mixed through the hues in oklch, as the demo's tint(): green
+// up to 45 %, to yellow by 68 %, yellow up to 78 %, to red by 91 %, red beyond
+@function tick-color($at) {
+  $ok: var(--color-gauge-ok);
+  $warn: var(--color-gauge-warn);
+  $bad: var(--color-gauge-bad);
+
+  @if $at < 0.45 {
+    @return $ok;
+  }
+  @if $at < 0.68 {
+    @return unquote("color-mix(in oklch, #{$warn} #{math.round(math.div($at - 0.45, 0.23) * 100)}%, #{$ok})");
+  }
+  @if $at < 0.78 {
+    @return $warn;
+  }
+  @if $at < 0.91 {
+    @return unquote("color-mix(in oklch, #{$bad} #{math.round(math.div($at - 0.78, 0.13) * 100)}%, #{$warn})");
+  }
+  @return $bad;
+}
+
+// 32: AiCockpitHelper::GAUGE_TICKS
+@for $tick from 1 through 32 {
+  .ac-gauge__tick:nth-of-type(#{$tick}) {
+    --i: #{$tick - 1};
+    --c: #{tick-color(math.div($tick - 0.5, 32))};
+  }
+}
+
+// the lit ticks run from the track's gray to their full color at the current one (--m, set by the
+// script); the default lights them fully
+.ac-gauge__tick {
+  stroke: var(--color-gauge-track);
+  stroke-width: 4.2;
+  stroke-linecap: round;
+  stroke-dasharray: 18 40;
+  transition:
+    stroke 120ms ease,
+    opacity 250ms ease;
+}
+
+.ac-gauge__tick--on {
+  stroke: color-mix(in oklab, var(--c) var(--m, 100%), var(--color-gauge-track));
+}
+
+.ac-gauge:not(.ac-gauge--raised) .ac-gauge__tick:not(.ac-gauge__tick--current) {
+  stroke: var(--color-gauge-track);
+  opacity: 0.5;
+  stroke-dasharray: 0.001 40;
+  transition:
+    stroke 500ms ease,
+    opacity 900ms cubic-bezier(0.25, 1, 0.5, 1),
+    stroke-dasharray 900ms cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+// a pointer over the gauge raises the settled ticks one after another, the lit ones in their colors
+.ac-glance__usage:is(:hover, :focus-visible) .ac-gauge:not(.ac-gauge--raised) .ac-gauge__tick:not(.ac-gauge__tick--current) {
+  opacity: 1;
+  stroke-dasharray: 18 40;
+  transition:
+    stroke 300ms ease calc(var(--i) * 12ms),
+    opacity 350ms ease calc(var(--i) * 12ms),
+    stroke-dasharray 450ms cubic-bezier(0.25, 1, 0.5, 1) calc(var(--i) * 12ms);
+
+  &.ac-gauge__tick--on {
+    stroke: color-mix(in oklab, var(--c) var(--m, 100%), var(--color-gauge-track));
+  }
+}
+
+.ac-gauge__zone {
+  fill: none;
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+
+.ac-gauge__zone--ok {
+  stroke: var(--color-gauge-ok);
+}
+
+.ac-gauge__zone--warn {
+  stroke: var(--color-gauge-warn);
+}
+
+.ac-gauge__zone--bad {
+  stroke: var(--color-gauge-bad);
+}
+
+// drawn at the top, turned onto the current tick; none while no tick is lit
+.ac-gauge__pointer {
+  fill: var(--color-ink);
+  stroke: var(--color-ink);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  transition: opacity 200ms ease;
+
+  &:not([transform]) {
+    opacity: 0;
+  }
+}
+
+.ac-gauge__value {
+  position: absolute;
+  inset-inline: 0;
+  top: 52px;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 30px;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  color: var(--color-ink);
+
+  @include lg {
+    top: 88px;
+    font-size: 44px;
+    line-height: 48px;
+  }
+}
+
+// the dollars a key without a limit spent, which take more digits than a percent
+.ac-gauge--amount .ac-gauge__value {
+  top: 56px;
+  font-size: 18px;
+  line-height: 22px;
+
+  @include lg {
+    top: 94px;
+    font-size: 30px;
+    line-height: 36px;
+  }
+}
+
+// A gauge the script sweeps (data-ai-cockpit-gauge) waits for its sweep with its ticks raised and
+// unlit, its zones and pointer hidden, and its value hidden until the script sets it to 0
+// (.ac-gauge--primed), so that the value does not flash; the gauge and its label stay for assistive
+// technology meanwhile. Its zones fade in just before the sweep (.ac-gauge--zoned). With reduced
+// motion the layout leaves .ac-sweep off, which shows the settled gauge straight away.
+.ac-sweep .ac-gauge[data-ai-cockpit-gauge]:not(.ac-gauge--sweeping, .ac-gauge--swept) {
+  .ac-gauge__tick {
+    stroke: var(--color-gauge-track);
+    opacity: 1;
+    stroke-dasharray: 18 40;
+  }
+
+  .ac-gauge__zone {
+    opacity: 0;
+  }
+
+  .ac-gauge__pointer,
+  &:not(.ac-gauge--primed) .ac-gauge__value {
+    visibility: hidden;
+  }
+}
+
+.ac-sweep .ac-gauge--zoned .ac-gauge__zone {
+  animation: ac-gauge-zone-in 200ms ease-out forwards;
+
+  &.ac-gauge__zone--warn {
+    animation-delay: 60ms;
+  }
+
+  &.ac-gauge__zone--bad {
+    animation-delay: 120ms;
+  }
+}
+
+@keyframes ac-gauge-zone-in {
+  to {
+    opacity: 1;
+  }
+}

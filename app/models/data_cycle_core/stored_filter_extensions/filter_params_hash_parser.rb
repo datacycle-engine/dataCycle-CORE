@@ -74,6 +74,7 @@ module DataCycleCore
         DataCycleCore.user_filters&.each_value do |f|
           next if f.blank?
           next unless Array.wrap(f['scope']).intersect?(filter_options[:scope])
+          next if filter_options[:forced_only] && !f['force']
           next if Array.wrap(f['segments']).none? { |s| s['name'].safe_constantize.new(*Array.wrap(s['parameters'])).include?(user) }
 
           next if filter_options[:scope].intersect?(['object_browser', 'object_browser_embedded']) && !relevant_for_object_browser?(f, filter_options)

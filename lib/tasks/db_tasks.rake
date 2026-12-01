@@ -151,6 +151,38 @@ namespace :db do
       Rake::Task['db:maintenance:vacuum'].reenable
       puts "VACUUM FULL schedules...done (#{(Time.zone.now - tmp).round}s)"
     end
+
+    # [#28634] The editor and the schema.org import stored a yearly series as the day of the year of
+    # its start, which slips by one in a leap year (the [#28634] regression test in
+    # test/models/schedule_test.rb shows how). Rewrites each such rule to the month and day of its
+    # start, which is what both writers store now. A series from 29.02. recurs in leap years only
+    # from then on. A day of the year that differs from the start's is left to the next save.
+    #
+    # Saving through the model recomputes dtend, which moves with the last occurrence of a
+    # terminating series. Rewrite and cache invalidation share one transaction: a retry would not
+    # find the rows a crashed run already rewrote, and their contents would keep a stale API cache.
+    desc 'move yearly schedules from the day of the year to the month and day of their start'
+    task repair_yearly_schedules: :environment do
+      rewritten = 0
+      thing_ids = []
+
+      ActiveRecord::Base.transaction do
+        DataCycleCore::Schedule.where.not(dtstart: nil).where("rrule LIKE '%FREQ=YEARLY%' AND rrule LIKE '%BYYEARDAY=%'").find_each do |schedule|
+          rule = IceCube::Rule.from_ical(schedule.rrule).to_hash
+          next unless rule.dig(:validations, :day_of_year) == [schedule.dtstart.yday]
+
+          rule[:validations].delete(:day_of_year)
+          rule[:validations].merge!(month_of_year: [schedule.dtstart.month], day_of_month: [schedule.dtstart.day])
+          schedule.update!(rrule: IceCube::Rule.from_hash(rule).to_ical)
+          rewritten += 1
+          thing_ids << schedule.thing_id
+        end
+
+        DataCycleCore::Thing.where(id: thing_ids).with_cached_related_contents.invalidate_all
+      end
+
+      puts "Rewrote #{rewritten} yearly schedule(s) to the month and day of their start"
+    end
   end
 
   desc 'Show the existing database backups'

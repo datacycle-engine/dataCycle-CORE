@@ -36,9 +36,8 @@ module DataCycleCore
           preloaded = preload_sync_data(linked_stored_filter:) if preloaded.blank?
 
           data = languages.index_with do |lang|
-            # the linked stored filter decides which relations are serialized, so its edits must expire the entry -
-            # cache_version keeps updated_at's microseconds, two edits within one second still differ
-            cache_key = "sync_api_v1_show/#{model_name.param_key}/#{id}/#{lang}/#{linked_stored_filter&.id}/#{linked_stored_filter&.cache_version}/#{cache_valid_since.to_i}"
+            # the linked stored filter decides which relations are serialized, so its edits must expire the entry
+            cache_key = "sync_api_v1_show/#{model_name.param_key}/#{id}/#{lang}/#{linked_stored_filter&.linked_contents_cache_key}/#{cache_valid_since.to_i}"
             Rails.cache.fetch(cache_key, expires_in: 1.year + Random.rand(7.days)) do
               I18n.with_locale(lang) do
                 to_sync_h(preloaded:, ancestor_ids: new_ancestor_ids, included:, classifications:, linked_stored_filter:)

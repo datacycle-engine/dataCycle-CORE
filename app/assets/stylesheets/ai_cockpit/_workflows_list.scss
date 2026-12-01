@@ -1,0 +1,95 @@
+@use "mixins" as *;
+
+// The workflows as a list from 768 px, where the user chose one (html[data-ac-workflows-view=list],
+// javascripts/ai_cockpit/workflows_view.js): a row per card, its title above its description, then
+// the status and the buttons, below a head that names the three columns; the glow sits under the row.
+$columns: minmax(0, 1fr) 250px 136px;
+
+.ac-workflow-list-head {
+  display: none;
+}
+
+@include md {
+  :root[data-ac-workflows-view="list"] {
+    .ac-workflow-list-head {
+      display: grid;
+      grid-template-columns: $columns;
+      column-gap: 24px;
+      margin-bottom: 6px;
+      padding: 2px 16px 0 22px;
+      font-size: var(--text-badge);
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--color-subtle);
+    }
+
+    .ac-workflow-grid {
+      grid-template-columns: minmax(0, 1fr);
+      grid-auto-rows: auto;
+      gap: 14px;
+    }
+
+    .ac-workflow {
+      position: relative;
+      display: grid;
+      grid-template-areas:
+        "title state actions"
+        "text state actions";
+      grid-template-columns: $columns;
+      align-items: center;
+      gap: 2px 24px;
+      padding: 14px 16px 14px 22px;
+      box-shadow: var(--shadow-workflow-row);
+
+      // the glow below the row, a line of its status's color fading to both sides
+      &::after {
+        content: "";
+        position: absolute;
+        inset: 100% 6% auto;
+        height: 15px;
+        background: radial-gradient(50% 100% at 50% 0%, rgb(var(--ac-glow) / var(--glow-row-alpha)), rgb(var(--ac-glow) / 0) 100%);
+        pointer-events: none;
+        transition: height 300ms var(--ease-arrive);
+      }
+
+      &:hover::after {
+        height: 19px;
+      }
+    }
+
+    .ac-workflow--stale::after {
+      content: none;
+    }
+
+    .ac-workflow__title {
+      grid-area: title;
+      align-self: end;
+    }
+
+    .ac-workflow__text {
+      grid-area: text;
+      align-self: start;
+      margin: 0;
+    }
+
+    // in the row the result follows the description on its line
+    .ac-workflow__result {
+      display: inline-flex;
+      margin: 0;
+    }
+
+    .ac-workflow__state {
+      grid-area: state;
+      margin: 0;
+    }
+
+    .ac-workflow__actions {
+      grid-area: actions;
+    }
+
+    .ac-workflow-new--tile {
+      min-height: 64px;
+    }
+  }
+}

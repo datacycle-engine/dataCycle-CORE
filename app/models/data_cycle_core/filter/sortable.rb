@@ -5,6 +5,7 @@ module DataCycleCore
     module Sortable
       include Proximity
       include Semantic
+      include Translated
 
       def reset_sort
         reflect(query_without_order)
@@ -92,55 +93,6 @@ module DataCycleCore
         )
       end
       alias sort_dct_created sort_created_at
-
-      def sort_translated_name(ordering)
-        reflect(
-          query_without_order
-            .joins(locale_join('thing_translations', 'thing_id', 'content'))
-            .order(
-              sanitized_order_string("thing_translations.content ->> 'name'", ordering, true),
-              thing[:id].desc
-            )
-        )
-      end
-      alias sort_name sort_translated_name
-
-      def sort_advanced_attribute(ordering, attribute_path)
-        reflect(
-          query_without_order
-            .joins(locale_join('searches', 'content_data_id', 'advanced_attributes'))
-            .order(
-              sanitized_order_string("searches.advanced_attributes -> '#{attribute_path}'", ordering, true),
-              thing[:id].desc
-            )
-        )
-      end
-
-      # Sorts by a numeric advanced_search attribute. The values sit in searches.advanced_attributes
-      # as a JSON ARRAY (walk_advanced collects the occurrences from embedded contents too), which is
-      # why sort_advanced_attribute -- which orders by the array itself -- is no good here: jsonb
-      # compares arrays by LENGTH first, so [1,2] would come before [9].
-      # Hence a reduction to a scalar per direction: DESC by the largest, ASC by the smallest
-      # element, so that "the longest" and "the shortest" both have the extreme value at the front.
-      def sort_advanced_attribute_numeric(ordering, attribute_path)
-        return self if attribute_path.blank?
-
-        # sanitized_ordering raises on anything but asc/desc, which covers the interpolation.
-        aggregate = sanitized_ordering(ordering) == 'desc' ? 'MAX' : 'MIN'
-        order_string = sanitize_sql([
-                                      "(SELECT #{aggregate}((e)::decimal) FROM jsonb_array_elements(searches.advanced_attributes -> ?) e WHERE jsonb_typeof(e) = 'number')",
-                                      attribute_path
-                                    ])
-
-        reflect(
-          query_without_order
-            .joins(locale_join('searches', 'content_data_id', 'advanced_attributes'))
-            .order(
-              sanitized_order_string(order_string, ordering, true),
-              thing[:id].desc
-            )
-        )
-      end
 
       def sort_legacy_fulltext_search(ordering, value)
         return self if value.blank?
@@ -320,35 +272,6 @@ module DataCycleCore
           type: 'invalid_parameter',
           detail:
         }), "sort: #{detail}, got: #{value.inspect}"
-      end
-
-      # Join onto a translated table (thing_translations, searches) as the sort source.
-      #
-      # With a requested language: exactly that language's row, as before.
-      #
-      # WITHOUT a requested language (`locale: nil`, which `language: ['all']` produces -- how MCP
-      # queries, so that counts cover every translation) it must NOT be pinned silently to the
-      # default locale: contents without a row in that one language would get a NULL sort key and
-      # could never appear in a desc top-N although they count towards `count` and an unsorted
-      # search returns them (measured in vcloud-dev: 114,698 things have an en but no de searches
-      # row). Instead a LATERAL that yields EXACTLY ONE row per thing -- the default locale
-      # preferred, otherwise the alphabetically first one present. A LATERAL rather than a join
-      # without a locale condition, because the latter would produce one result row per translation
-      # and thereby multiply contents.
-      #
-      # The alias stays the table name, so the callers' ORDER BY expressions are unchanged.
-      def locale_join(table, thing_key, column)
-        return sanitize_sql(["LEFT OUTER JOIN #{table} ON #{table}.#{thing_key} = things.id AND #{table}.locale = ?", @locale.first]) if @locale&.first.present?
-
-        sanitize_sql([<<~SQL.squish, I18n.default_locale.to_s])
-          LEFT OUTER JOIN LATERAL (
-            SELECT t.#{column}
-            FROM #{table} t
-            WHERE t.#{thing_key} = things.id
-            ORDER BY (t.locale = ?) DESC, t.locale
-            LIMIT 1
-          ) #{table} ON TRUE
-        SQL
       end
 
       def query_without_order

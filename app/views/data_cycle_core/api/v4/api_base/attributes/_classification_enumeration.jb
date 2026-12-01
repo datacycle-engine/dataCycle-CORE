@@ -8,7 +8,7 @@ concepts = content.send(:"#{key}_overlay")
 enumerations = concepts.presence.map do |concept|
   {
     '@type' => api_property_definition['type'] || 'Enumeration',
-    'name' => concept.uri || concept.name || concept.internal_name
+    'name' => concept.api_value
   }
 end
 

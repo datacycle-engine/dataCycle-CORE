@@ -100,9 +100,10 @@ module DataCycleCore
     #
     # Which features declare dependencies at all depends on the configuration loaded -- core's
     # defaults name auto_geocode and generated_translation, test/dummy adds idea_collection -- so
-    # what is pinned is the intersection rather than either list. Only the pixies declare both -
-    # imageFinderPixie (#47880) arrived after the fold with its dependency on the embedding
-    # feature - and this fails the day an existing feature gains the second half.
+    # what is pinned is the intersection rather than either list. Only the pixies declare both.
+    # The imageFinderPixie (#47880), the descriptionPixie (#47878), the stockPixie (#47882) and the
+    # compliancePixie (#52109) arrived after the fold, with their dependencies on embedding or
+    # ai_lector. This fails the day an existing feature gains the second half.
     #
     # download is in neither list: its :dependencies: sits inside :downloader:, one level below
     # what #dependencies reads, so as far as Base is concerned it declares none. Naming it at the
@@ -114,7 +115,7 @@ module DataCycleCore
 
       assert_includes declared.keys.map(&:to_s), 'auto_geocode'
       assert_includes declared.keys.map(&:to_s), 'generated_translation'
-      assert_equal ['annotation_pixie', 'classification_pixie', 'description_pixie', 'image_description_pixie', 'image_finder_pixie', 'stock_pixie'], gated.sort
+      assert_equal ['annotation_pixie', 'classification_pixie', 'compliance_pixie', 'description_pixie', 'image_description_pixie', 'image_finder_pixie', 'stock_pixie'], gated.sort
       assert_empty DataCycleCore::Feature::Download.dependencies
     end
   end

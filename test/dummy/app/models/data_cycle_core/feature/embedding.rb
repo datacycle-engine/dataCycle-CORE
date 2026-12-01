@@ -6,21 +6,12 @@ module DataCycleCore
     # is not loaded in data-cycle-core's standalone test environment. See ContentClassifier for why
     # the stand-in has to be a boot-time constant rather than a definition inside a test file.
     #
-    # Only the surface core calls is declared: .annotate and .stored_annotation for the pixies'
-    # suggestion endpoints, .embed_text, .external_source and .image_external_source for the
-    # similarity filter and the imageFinderPixie. Each answers an empty annotation or nil rather
-    # than reaching for a network, so an unstubbed call stays harmless; a test stubs what its case
-    # needs.
+    # Only the surface core calls is declared: .embed_text, .external_source and
+    # .image_external_source for the similarity filter and the imageFinderPixie. Each answers nil
+    # rather than reaching for a network, so an unstubbed call stays harmless; a test stubs what its
+    # case needs.
     class Embedding < Base
       class << self
-        # @param image_url [String, nil] publicly reachable image URL
-        # @return [Hash, nil] normalized annotation payload, shaped like the real feature's
-        def annotate(image_url: nil, **)
-          return if image_url.blank?
-
-          { 'embedding' => [], 'dimensions' => 0, 'data' => {} }
-        end
-
         # The freetext half of the provider interface, which EmbeddingSimilarity asks for
         # filter[similarTo][query] (#49844). Declared here because Minitest#stub replaces an
         # existing method and cannot add one, and answering nil keeps an unstubbed call from
@@ -50,15 +41,6 @@ module DataCycleCore
         #
         # @return [DataCycleCore::ExternalSystem, nil]
         def image_external_source
-          nil
-        end
-
-        # The annotation kept on a content's embedding row, which the suggestion endpoints read
-        # before asking the service. Nothing is stored in this environment, so the default answer
-        # is none and a test that needs one stubs this.
-        #
-        # @return [Hash, nil]
-        def stored_annotation(_content)
           nil
         end
       end

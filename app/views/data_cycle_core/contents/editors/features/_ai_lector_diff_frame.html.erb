@@ -24,7 +24,7 @@
                      class: 'button primary hollow ai-lector-finetune-button',
                      data: { disable: true },
                      type: :button if local_assigns[:allow_feedback_loop] %>
-      <%= button_tag safe_join([t('feature.ai_lector.diff.accept_changes', locale: active_ui_locale), tag.i(class: 'fa fa-check')]),
+      <%= button_tag safe_join([t(local_assigns[:as_new_block] ? 'feature.ai_lector.diff.accept_as_new_block' : 'feature.ai_lector.diff.accept_changes', locale: active_ui_locale), tag.i(class: 'fa fa-check')]),
                      class: 'button success',
                      data: { disable: true },
                      type: :submit %>

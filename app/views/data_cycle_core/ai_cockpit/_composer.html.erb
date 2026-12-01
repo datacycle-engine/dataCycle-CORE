@@ -1,7 +1,10 @@
 <% models = ai_cockpit_config_list(:models) %>
+<% model = ai_cockpit_default_model(models) %>
+<% suggestions = ai_cockpit_config_list(:suggestions) %>
 <% sources = ai_cockpit_config_list(:data_sources) %>
 
-<%# javascripts/ai_cockpit/composer.js hands the question over to Open WebUI as ?q=…&model=…&tools=… %>
+<%# javascripts/ai_cockpit/composer.js hands the question over to Open WebUI as ?q=…&model=…&tools=…, %>
+<%# javascripts/ai_cockpit/composer_focus.js lets the rest of the page recede while the field has the focus %>
 <form class="ac-composer"
       action="<%= ai_cockpit_openwebui_url %>"
       method="get"
@@ -20,50 +23,95 @@
   <p id="ac-prompt-too-long" class="ac-composer__too-long" role="alert" hidden><%= t('data_cycle_core.ai_cockpit.composer.too_long') %></p>
 
   <div class="ac-composer__actions">
-    <% if models.any? %>
-      <%# the empty first option leaves the model to Open WebUI's own default, which an instance sets there (DEFAULT_MODELS) %>
-      <label class="ac-model ac-desktop-only">
-        <%= t('data_cycle_core.ai_cockpit.composer.model') %>
-        <select name="model" class="ac-model__select" data-ai-cockpit-model>
-          <option value=""><%= t('data_cycle_core.ai_cockpit.composer.model_default') %></option>
-          <% models.each do |model| %>
-            <option value="<%= model[:id] %>"><%= ai_cockpit_config_text(model[:label]) %></option>
-          <% end %>
-        </select>
-      </label>
-      <label class="ac-model ac-model--compact ac-mobile-only">
-        <span class="ac-sr-only"><%= t('data_cycle_core.ai_cockpit.composer.model') %></span>
-        <select class="ac-model__select" data-ai-cockpit-model>
-          <option value=""><%= t('data_cycle_core.ai_cockpit.composer.model_default') %></option>
-          <% models.each do |model| %>
-            <option value="<%= model[:id] %>"><%= ai_cockpit_config_text(model[:short_label]) %></option>
-          <% end %>
-        </select>
-      </label>
+    <% if suggestions.any? %>
+      <%# a suggestion fills the field without sending it (javascripts/ai_cockpit/composer.js) %>
+      <div class="ac-menu" data-ai-cockpit-menu>
+        <button type="button" class="ac-tool ac-tool--suggestions" aria-haspopup="menu" aria-expanded="false" aria-controls="ac-suggestions-menu" aria-label="<%= t('data_cycle_core.ai_cockpit.composer.suggestions') %>">
+          <%= ai_cockpit_icon(:sparkle, size: 16, stroke_width: 2.2, class: 'ac-tool__spark') %>
+          <span class="ac-desktop-only"><%= t('data_cycle_core.ai_cockpit.composer.suggestions') %></span>
+          <%= ai_cockpit_icon(:chevron_down, size: 14, stroke_width: 2.4, class: 'ac-tool__chevron ac-desktop-only') %>
+        </button>
+
+        <div id="ac-suggestions-menu" class="ac-popover" hidden>
+          <p class="ac-popover__heading" aria-hidden="true"><%= t('data_cycle_core.ai_cockpit.composer.suggestions_title') %></p>
+          <div role="menu" aria-label="<%= t('data_cycle_core.ai_cockpit.composer.suggestions') %>">
+            <% suggestions.each do |suggestion| %>
+              <% prompt = ai_cockpit_config_text(suggestion[:prompt]) %>
+              <button type="button" class="ac-popover__item" role="menuitem" tabindex="-1" data-ai-cockpit-prompt="<%= prompt %>">
+                <span class="ac-popover__icon"><%= ai_cockpit_icon(:sparkle, size: 16, stroke_width: 2.2) %></span>
+                <b><%= ai_cockpit_config_text(suggestion[:label]) %></b>
+                <small class="ac-popover__clamp"><%= prompt %></small>
+              </button>
+            <% end %>
+          </div>
+        </div>
+      </div>
+    <% end %>
+
+    <% if model %>
+      <% label = ai_cockpit_config_text(model[:label]) %>
+      <%# the model goes into the address as ?model=, which the hidden field carries for a form sent without the script %>
+      <input type="hidden" name="model" value="<%= model[:id] %>" data-ai-cockpit-model>
+      <% if models.size > DataCycleCore::AiCockpitHelper::MODEL_MENU_SIZE %>
+        <%= render 'data_cycle_core/ai_cockpit/model_select', models:, model: %>
+      <% else %>
+        <div class="ac-menu" data-ai-cockpit-menu>
+          <%# on a phone the route stays and the chevron goes, as the sheet shows what opens (_sheet.scss) %>
+          <button type="button" class="ac-tool ac-tool--model" aria-haspopup="menu" aria-expanded="false" aria-controls="ac-model-menu" aria-label="<%= t('data_cycle_core.ai_cockpit.composer.model_button', model: label) %>" data-ai-cockpit-model-button>
+            <%= render 'data_cycle_core/ai_cockpit/route', route: model[:route] %>
+            <span class="ac-tool__key ac-desktop-only"><%= t('data_cycle_core.ai_cockpit.composer.model') %></span>
+            <span class="ac-tool__label" data-ai-cockpit-model-label><%= label %></span>
+            <%= ai_cockpit_icon(:chevron_down, size: 14, class: 'ac-tool__chevron ac-desktop-only') %>
+          </button>
+
+          <div id="ac-model-menu" class="ac-popover" hidden>
+            <p class="ac-popover__heading" aria-hidden="true">
+              <b><%= t('data_cycle_core.ai_cockpit.composer.model_menu') %></b>
+              <span><%= t('data_cycle_core.ai_cockpit.composer.model_question') %></span>
+            </p>
+            <div role="menu" aria-label="<%= t('data_cycle_core.ai_cockpit.composer.model_menu') %>">
+              <% models.each do |choice| %>
+                <% choice_label = ai_cockpit_config_text(choice[:label]) %>
+                <%= tag.button type: 'button',
+                               class: 'ac-popover__item',
+                               role: 'menuitemradio',
+                               tabindex: -1,
+                               aria: { checked: choice.equal?(model) },
+                               data: { ai_cockpit_model_choice: choice[:id], label: choice_label, button_label: t('data_cycle_core.ai_cockpit.composer.model_button', model: choice_label) } do %>
+                  <%= render 'data_cycle_core/ai_cockpit/route', route: choice[:route] %>
+                  <b><%= choice_label %></b>
+                  <% if choice[:description].present? %>
+                    <small><%= ai_cockpit_config_text(choice[:description]) %></small>
+                  <% end %>
+                  <%= ai_cockpit_icon(:check, size: 18, stroke_width: 2.6, class: 'ac-popover__check') %>
+                <% end %>
+              <% end %>
+            </div>
+          </div>
+        </div>
+      <% end %>
     <% end %>
 
     <button type="submit" class="ac-composer__start" disabled>
       <span class="ac-desktop-only"><%= t('data_cycle_core.ai_cockpit.composer.start') %></span>
       <span class="ac-mobile-only"><%= t('data_cycle_core.ai_cockpit.composer.start_mobile') %></span>
-      <%= ai_cockpit_icon(:arrow_right, size: 18, stroke_width: 2.4) %>
+      <%= ai_cockpit_icon(:plane_takeoff, size: 22, class: 'ac-composer__start-icon') %>
     </button>
   </div>
 
   <% if sources.any? %>
     <div class="ac-composer__sources">
-      <span class="ac-composer__sources-label ac-desktop-only"><%= t('data_cycle_core.ai_cockpit.composer.sources') %></span>
-      <% sources.each do |source| %>
-        <button type="button" class="ac-chip" aria-pressed="<%= source[:default_on] == true %>" data-ai-cockpit-tool="<%= source[:tool_id] %>">
-          <%= ai_cockpit_icon(:check, size: 14, stroke_width: 3, class: 'ac-chip__check') %>
-          <%= tag.span(class: ['ac-chip__dot', "ac-chip__dot--#{source[:dot_color]}"]) %>
-          <%= ai_cockpit_config_text(source[:label]) %>
-        </button>
-      <% end %>
+      <span class="ac-composer__sources-label"><%= t('data_cycle_core.ai_cockpit.composer.sources') %></span>
+      <div class="ac-composer__chips">
+        <% sources.each do |source| %>
+          <%= tag.button type: 'button', class: ['ac-source', ("ac-source--#{source[:dot_color]}" if source[:dot_color])], aria: { pressed: source[:default_on] == true }, data: { ai_cockpit_tool: source[:tool_id] } do %>
+            <%= ai_cockpit_icon(:database, size: 16, class: 'ac-source__icon') %>
+            <%= ai_cockpit_config_text(source[:label]) %>
+          <% end %>
+        <% end %>
+      </div>
     </div>
   <% end %>
 </form>
 
-<p class="ac-composer-hint">
-  <span class="ac-desktop-only"><%= t('data_cycle_core.ai_cockpit.composer.hint') %></span>
-  <span class="ac-mobile-only"><%= t('data_cycle_core.ai_cockpit.composer.hint_mobile') %></span>
-</p>
+<p class="ac-composer-hint"><%= t('data_cycle_core.ai_cockpit.composer.hint') %></p>

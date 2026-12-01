@@ -116,9 +116,10 @@ module DataCycleCore
         #   (:refreshable and :imprecise, see Thing#auto_geocode_needed?), to apply the current rules to
         #   existing coordinates: coordinates the provider no longer finds, or which an address without
         #   house number gave, are removed (Thing#auto_geocode!).
-        #   An editor who moves a pin takes it over (Thing#auto_geocoded_location_replaced?), but a
-        #   pin moved before that rule existed (#45442) still counts as this feature's, so a
-        #   re-validation re-derives it, or removes it when its address has no house number: on
+        #   An editor who moves a pin takes it over (Thing#auto_geocoding_ownership_ends?), but a pin
+        #   moved before that rule applied to the instance still counts as this feature's, and no
+        #   cleanup tells it apart, as the editor rounds to the same 5 decimals as the geocoder: a
+        #   re-validation re-derives it, or removes it when its address has no house number. On
         #   contents created in the editor, re-validate knowingly.
         # @param logger [Logger] receives one line per failed content, defaults to Rails.logger so a
         #   swallowed error is never invisible (the data migration passes none)
@@ -172,6 +173,7 @@ module DataCycleCore
                     "#{stats[:has_coordinates]} already have coordinates, #{stats[:refreshable]} already auto-geocoded, " \
                     "#{stats[:imprecise]} auto-geocoded from an imprecise address, " \
                     "#{stats[:no_address]} without address, #{stats[:insufficient_address]} with insufficient address, " \
+                    "#{stats[:excluded_external_source]} from an excluded external source, " \
                     "#{stats[:not_allowed]} not auto-geocodable, #{stats[:errors]} errors."
 
           duplicates.positive? ? "#{summary} #{duplicates} already had a job queued." : summary
@@ -188,6 +190,16 @@ module DataCycleCore
 
           property_names = Array(content.try(:property_names))
           attribute_keys(content).intersect?(property_names) && property_names.include?(target_key(content))
+        end
+
+        # the external systems, by name or identifier, whose contents this instance leaves to them
+        # (:excluded_external_sources:, see DataHash::AutoGeocode#excluded_external_source?), downcased
+        # for a case-insensitive match
+        #
+        # @param content [DataCycleCore::Thing, nil] for its template's own setting
+        # @return [Array<String>]
+        def excluded_external_sources(content = nil)
+          Array.wrap(configuration(content)['excluded_external_sources']).map { |source| source.to_s.downcase }
         end
       end
     end

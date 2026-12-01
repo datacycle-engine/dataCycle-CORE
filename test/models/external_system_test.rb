@@ -135,6 +135,23 @@ module DataCycleCore
       assert_equal(DataCycleCore::ExternalSystem.unscoped.count, DataCycleCore::ExternalSystem.cached_index[:by_id].size)
     end
 
+    test 'current_instance_identifiers collects the names the import options give this instance, past malformed rows' do
+      ActiveRecord::Base.transaction(requires_new: true) do
+        DataCycleCore::ExternalSystem.create!(name: 'Instance Names Root', identifier: 'instance-names-root', default_options: { 'current_instance_identifiers' => ['this-instance'] })
+        DataCycleCore::ExternalSystem.create!(name: 'Instance Names Import', identifier: 'instance-names-import', default_options: { 'import' => { 'current_instance_identifiers' => 'this-instance-elsewhere' } })
+        DataCycleCore::ExternalSystem.create!(name: 'Instance Names Twice', identifier: 'instance-names-twice', default_options: { 'current_instance_identifiers' => ['this-instance'] })
+        DataCycleCore::ExternalSystem.create!(name: 'Instance Names Array', identifier: 'instance-names-array', default_options: ['not-a-hash'])
+        DataCycleCore::ExternalSystem.create!(name: 'Instance Names Import String', identifier: 'instance-names-import-string', default_options: { 'import' => 'not-a-hash' })
+        DataCycleCore::ExternalSystem.reset_cache!
+
+        assert_equal(['this-instance', 'this-instance-elsewhere'], DataCycleCore::ExternalSystem.current_instance_identifiers.sort)
+
+        raise ActiveRecord::Rollback
+      end
+    ensure
+      DataCycleCore::ExternalSystem.reset_cache!
+    end
+
     # Returns the payload of the notification the call emitted, or nil if it emitted none.
     def notified_repeated_failure(type, exception)
       events = capture_repeated_failures(type) do
@@ -384,7 +401,7 @@ module DataCycleCore
     test 'import_one merges the external key into a source filter and imports' do
       captured = nil
 
-      @external_system.stub(:import_single, lambda { |name, options|
+      @external_system.stub(:import_step, lambda { |name, options, _config, **|
         captured = [name, options]
         true
       }) do

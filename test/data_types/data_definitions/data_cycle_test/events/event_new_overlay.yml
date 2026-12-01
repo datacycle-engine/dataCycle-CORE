@@ -162,6 +162,7 @@
       :event_schedule:
         :label: Termine
         :type: schedule
+        :overlay: true
         :api:
           :disabled: true
           :v4:

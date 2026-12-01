@@ -4,13 +4,9 @@ require 'test_helper'
 
 module DataCycleCore
   class TransitiveClassificationSearchTest < DataCycleCore::TestCases::ActiveSupportTestCase
-    before(:all) do
-      @before_state = DataCycleCore.features[:transitive_classification_path][:enabled]
-      DataCycleCore.features[:transitive_classification_path][:enabled] = true
-      DataCycleCore::Feature::TransitiveClassificationPath.reload
-      DataCycleCore::Feature::TransitiveClassificationPath.update_triggers(false)
-      DataCycleCore::Feature::TransitiveClassificationPath.rebuild_transitive_tables!
+    include TransitiveClassificationPathTestHelper
 
+    before(:all) do
       @tags = DataCycleCore::ConceptScheme.find_by!(name: 'Tags')
       @content = DataCycleCore::TestPreparations.create_content(template_name: 'Artikel', data_hash: { name: 'TEST 1 ARTIKEL', tags: DataCycleCore::Concept.ids_for_tree_with_name(@tags.name, 'Tag 1') })
 
@@ -33,13 +29,6 @@ module DataCycleCore
       mapped1.update!(mapped_concept_ids: [tag1.id, dummy.id])
       @mapped12.update!(mapped_concept_ids: [tag2.id])
       mapped2.update!(mapped_concept_ids: [parent1.id])
-    end
-
-    after(:all) do
-      DataCycleCore.features[:transitive_classification_path][:enabled] = @before_state
-      DataCycleCore::Feature::TransitiveClassificationPath.reload
-      DataCycleCore::Feature::TransitiveClassificationPath.update_triggers(false)
-      DataCycleCore::Feature::TransitiveClassificationPath.rebuild_transitive_tables!
     end
 
     test 'recursion in mappings works without infinite loop' do

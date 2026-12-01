@@ -216,7 +216,7 @@ module DataCycleCore
     test 'a user without the right to have the model write gets no wand and no text' do
       model = AiLectorDouble.new(answer: ANSWER)
 
-      # the aiLector's right, which projects grant to few roles (data.pixies verwenden)
+      # the aiLector's right, which projects grant to few roles (dataPixies verwenden)
       with_opted_in(['description']) do
         DataCycleCore::Feature::DescriptionPixie.stub(:model_allowed?, ->(*) { false }) do
           get edit_thing_path(@content)
@@ -263,7 +263,6 @@ module DataCycleCore
       build_ability = DataCycleCore::Ability.method(:new)
       ability = lambda { |*args|
         build_ability.call(*args).tap do |built|
-          # by id: Thing#== is DuplicateCandidate#<=>, which holds a block and its POI equal
           built.define_singleton_method(:can?) { |action, subject, *rest| action == :update && subject.try(:id) == poi.id ? false : super(action, subject, *rest) }
         end
       }
@@ -364,9 +363,20 @@ module DataCycleCore
 
       assert_response :success
       # one wand per attribute: the aiLector's, with the descriptionPixie among its rows
-      assert_select '.ai-lector-dropdown .ai-lector-section-header.text-pixie .ai-lector-section-title', 'Description Pixie'
+      assert_select '.ai-lector-dropdown .ai-lector-section-header.text-pixie .ai-lector-section-title', 'descriptionPixie'
       assert_select '.ai-lector-dropdown .ai-lector-row button.description-pixie-button[data-attribute-key=?]', 'description', 1
       assert_select 'button.description-pixie-button[data-attribute-key=?]', 'description', 1
+      # the wand is the dropdown's own button; in its menu the pixie shows what it writes (#47876)
+      assert_select '.ai-lector-dropdown .ai-lector-section-header.text-pixie .fa-file-text-o', 1
+      assert_select '.ai-lector-dropdown button.description-pixie-button .fa-file-text-o', 1
+      assert_select '.ai-lector-dropdown .text-pixie .fa-magic', 0
+    end
+
+    test 'without the aiLector the wand stays beside the field' do
+      with_opted_in(['description']) { get edit_thing_path(@content) }
+
+      assert_response :success
+      assert_select 'button.description-pixie-button[data-attribute-key=?] .fa-magic', 'description', 1
     end
 
     test 'the edit form renders a generate button on every opted-in attribute' do

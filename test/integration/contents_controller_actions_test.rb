@@ -128,6 +128,17 @@ module DataCycleCore
       assert_select '.has-changes.remove', count: 0
     end
 
+    # Redmine #26450
+    test 'compare marks an attribute whose diff raises as not comparable' do
+      with_diff_raising_for('tags') do
+        assert_error_reported(RuntimeError) { get compare_things_path, params: { id: @content.id, source_id: @source.id } }
+      end
+
+      assert_response :success
+      assert_select '.detail-type.name.has-changes.edit', text: /ContentsControllerSource/
+      assert_select '.detail-type.tags.has-changes.not-comparable', text: /#{I18n.t('history.not_comparable', locale: DataCycleCore.ui_locales.first)}/
+    end
+
     test 'remove_locks destroys existing content lock' do
       @lock_content.create_lock(user: User.find_by(email: 'tester@datacycle.at'))
 

@@ -2,7 +2,7 @@
 
 module DataCycleCore
   module HistoryHelper
-    INDICATOR_CLASSES = { '+' => 'has-changes new', '-' => 'has-changes remove', '~' => 'has-changes edit', '0' => 'has-changes irrelevant' }.freeze
+    INDICATOR_CLASSES = { '+' => 'has-changes new', '-' => 'has-changes remove', '~' => 'has-changes edit', '0' => 'has-changes irrelevant', '!' => 'has-changes not-comparable' }.freeze
 
     def attribute_changes(content, diff, key)
       return diff unless diff.present? && content.respond_to?(key)

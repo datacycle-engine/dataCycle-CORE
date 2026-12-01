@@ -11,9 +11,15 @@ module DataCycleCore
         PARAMETERS = [].freeze
         # the pg_trgm setting `%` compares against, written through set_config (see write_setting)
         SIMILARITY_SETTING = 'pg_trgm.similarity_threshold'
+        # the setting that lets Postgres plan a query with parallel workers (see similar_name_rows)
+        PARALLEL_WORKERS_SETTING = 'max_parallel_workers_per_gather'
         # trigram similarity a name comparison has to reach; also the fallback for a template that
         # configures something SIMILARITY_SETTING cannot take (see supported_threshold)
         DEFAULT_SIMILARITY_THRESHOLD = 0.8
+        # The highest score dc:duplicates:merge_duplicates[100,...] leaves alone, for a rule that pairs
+        # contents by likeness rather than identity: a similar name (NameSimilarityAndClassification),
+        # a near vector (EmbeddingDistance in datacycle-feature-embedding).
+        MAX_INEXACT_SCORE = 99
 
         class << self
           # def duplicates(content:, **)
@@ -32,8 +38,29 @@ module DataCycleCore
             self::FEATURE
           end
 
+          # The constant lookup reaches Ruby's own classes through the namespace -
+          # Utility::DuplicateCandidate::Hash is ::Hash - so only a subclass of this one counts.
+          #
+          # @param identifier [String] a duplicate method as candidate rows and saved searches store
+          #   it, e.g. 'only_title'
+          # @return [Class, nil] its rule, nil for a method no loaded rule defines (see .human_name)
           def by_identifier(identifier)
-            DataCycleCore::ModuleService.load_module(identifier.classify, 'Utility::DuplicateCandidate')
+            return unless identifier.to_s.match?(/\A[a-z][a-z0-9_]*\z/)
+
+            rule = DataCycleCore::ModuleService.safe_load_module(identifier.to_s.classify, 'Utility::DuplicateCandidate')
+            rule if rule.is_a?(::Class) && rule < Base
+          end
+
+          # The name the editor shows for a duplicate method. A candidate row or a saved search can
+          # name one no loaded rule defines - one a gem renamed, from the restart until the data
+          # migration renames its rows (#47886), or one of a gem the project dropped - and the page
+          # listing it shows the identifier rather than failing.
+          #
+          # @param identifier [String]
+          # @param locale [Symbol, String]
+          # @return [String]
+          def human_name(identifier, locale:)
+            by_identifier(identifier)&.model_name&.human(count: 1, locale:) || identifier.to_s
           end
 
           def to_select_option(locale = DataCycleCore.ui_locales.first)
@@ -107,8 +134,9 @@ module DataCycleCore
           end
 
           # The contents whose name is within +threshold+ trigram similarity of this one, as
-          # [id, name, similarity] triples. Both NameSimilarity and NameSimilarityAndClassification
-          # ask this; a block narrows the scope further (the latter adds its concept restriction).
+          # [id, name, similarity] triples. NameSimilarity, NameSimilarityAndClassification and
+          # DataMetricHamming ask this; a block narrows the scope further (the concept restriction
+          # of NameSimilarityAndClassification, the place of DataMetricHamming).
           #
           # `%` rather than `similarity(...) >= ?`, because only the operator reaches
           # thing_translations_name_gin_idx, and these rules run for every saved content. What `%`
@@ -118,7 +146,14 @@ module DataCycleCore
           # already hold a transaction: `requires_new: true` makes this a savepoint in that case,
           # and only rolling a savepoint back undoes a transaction local setting - releasing one
           # does not. Hence the Rollback rather than falling out of the block; nothing but the
-          # setting is written inside it.
+          # settings is written inside it.
+          #
+          # Without parallel workers, because the planner guesses how many names `%` matches from the
+          # most common ones: 'N.N.' is a tenth of all names of one instance, and an Organization of
+          # that name drew Gather + Parallel Hash Right Anti Join over every primary geometry. A
+          # parallel plan takes dynamic shared memory, which dc:duplicates:create_duplicates ran out
+          # of (`PG::DiskFull: could not resize shared memory segment`), and one name gains nothing
+          # from it.
           #
           # @param content [DataCycleCore::Thing] the content candidates are computed for
           # @param threshold [Numeric, String, nil] minimum trigram similarity; anything outside
@@ -130,6 +165,7 @@ module DataCycleCore
 
             ActiveRecord::Base.transaction(requires_new: true) do
               write_setting(SIMILARITY_SETTING, supported_threshold(threshold))
+              write_setting(PARALLEL_WORKERS_SETTING, 0)
 
               scope = same_locale_scope(content).where(name_matches(content.name))
               scope = yield(scope) if block_given?
@@ -204,9 +240,10 @@ module DataCycleCore
 
           # SIMILARITY_SETTING takes a 0 .. 1 setting and Postgres raises outside that, which would
           # abort the transaction the candidates are computed in - so a value pg_trgm cannot take
-          # falls back here rather than failing every save of the template. The template author
-          # hears about it at import instead: MasterData::Templates::TemplateHeaderContract rejects
-          # a `similarity_min_score` outside that domain, and this is the guard behind it.
+          # falls back here rather than failing every save of the template. This is the guard behind
+          # Feature::DuplicateCandidate.parameter_errors, which rejects a `similarity_min_score` or a
+          # `name_min_score` outside that domain: at import for a template (TemplateHeaderContract),
+          # and by `dc:features:validate` for features.yml.
           #
           # @param threshold [Numeric, String, nil] whatever the template configured
           # @return [Float] +threshold+ when pg_trgm can take it, DEFAULT_SIMILARITY_THRESHOLD

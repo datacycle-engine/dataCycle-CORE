@@ -52,7 +52,8 @@ module DataCycleCore
       assert_select 'button#ac-run-own1.ac-run[data-ai-cockpit-run=?][data-toast-started=?][data-toast-success=?]', ai_cockpit_workflow_run_path('own1'), 'Wochenbericht gestartet', 'Wochenbericht abgeschlossen' do
         assert_select '[data-ai-cockpit-run-label]', text: 'Ausführen'
       end
-      assert_select 'button#ac-run-own1 + a.ac-workflow__action', text: 'Bearbeiten'
+      # run, the switch of its schedule and edit, in that order, as buttons with an icon each
+      assert_select 'button#ac-run-own1 ~ a.ac-workflow__action', text: 'Bearbeiten'
       assert_select 'button#ac-run-shared1:not([aria-disabled])'
       assert_select 'button#ac-run-shared1 + a', false
       assert_select 'button#ac-run-scheduled', false
@@ -65,7 +66,7 @@ module DataCycleCore
       get_workflows_frame(apis(running: [Fake.execution('8', 'shared1', 'running', 2.minutes.ago)]))
 
       assert_select 'article.ac-workflow--running' do
-        assert_select 'button#ac-run-shared1.ac-run--running[aria-disabled=true][aria-busy=true]', text: 'Läuft …'
+        assert_select 'button#ac-run-shared1.ac-run--running[aria-disabled=true][aria-busy=true][title=?]', 'Läuft …', text: 'Läuft …'
         assert_select 'a', false
       end
     end
@@ -88,7 +89,7 @@ module DataCycleCore
       post_run('own1', apis)
 
       assert_response :accepted
-      assert_equal({ 'status' => 'running', 'poll_url' => ai_cockpit_workflow_execution_path('own1', '42'), 'log_url' => new_n8n_session_path(return_to: '/n8n/workflow/own1/executions/42') }, response.parsed_body)
+      assert_equal({ 'status' => 'running', 'poll_url' => ai_cockpit_workflow_execution_url('own1', '42'), 'log_url' => new_n8n_session_url(return_to: '/n8n/workflow/own1/executions/42') }, response.parsed_body)
 
       post_run('shared1', apis)
 
@@ -102,7 +103,7 @@ module DataCycleCore
 
       post_run('own1', apis)
 
-      assert_response :unauthorized
+      assert_response :forbidden
 
       grant(@tester, 'n8n_workflows')
 
@@ -123,13 +124,34 @@ module DataCycleCore
       grant_ai_cockpit(@tester)
       sign_in(@tester)
       own = apis
-      own['jane@example.com'] = Fake.new(workflows: [runnable('own1', 'project-jane@example.com')], executions: { 'own1' => Fake.execution('42', 'own1', 'success', 1.minute.ago) })
+      own['jane@example.com'] = Fake.new(
+        workflows: [runnable('own1', 'project-jane@example.com'), runnable('own2', 'project-jane@example.com')],
+        executions: { 'own1' => Fake.execution('42', 'own1', 'success', 1.minute.ago), 'own2' => Fake.execution('43', 'own2', 'success', 1.minute.ago) },
+        custom_data: { '42' => { 'resultUrl' => 'https://example.com/drafts/42' }, '43' => { 'resultUrl' => 'https://example.com/posts/43', 'resultLabel' => 'Post öffnen' } }
+      )
 
       with_n8n_logins(own) { get(ai_cockpit_workflow_execution_path('own1', '42'), headers: { 'Accept' => 'application/json' }) }
 
       assert_response :success
       assert_equal 'success', response.parsed_body['status']
-      assert_equal new_n8n_session_path(return_to: '/n8n/workflow/own1/executions/42'), response.parsed_body['log_url']
+      assert_equal new_n8n_session_url(return_to: '/n8n/workflow/own1/executions/42'), response.parsed_body['log_url']
+      # the result the run set, which the toast links rather than the log, with the label it set or else ours
+      assert_equal ['https://example.com/drafts/42', 'Ergebnis öffnen'], response.parsed_body.values_at('result_url', 'result_label')
+
+      with_n8n_logins(own) { get(ai_cockpit_workflow_execution_path('own2', '43'), headers: { 'Accept' => 'application/json' }) }
+
+      assert_equal ['https://example.com/posts/43', 'Post öffnen'], response.parsed_body.values_at('result_url', 'result_label')
+
+      # a result link n8n fails to hand out leaves the run's success to say, without the link
+      own['jane@example.com'] = Fake.new(
+        workflows: [runnable('own3', 'project-jane@example.com')],
+        executions: { 'own3' => Fake.execution('44', 'own3', 'success', 1.minute.ago) },
+        custom_data: { '44' => -> { raise DataCycleCore::N8nService::Error, 'n8n is unreachable: execution expired' } }
+      )
+      with_n8n_logins(own) { get(ai_cockpit_workflow_execution_path('own3', '44'), headers: { 'Accept' => 'application/json' }) }
+
+      assert_response :success
+      assert_equal ['success', false], [response.parsed_body['status'], response.parsed_body.key?('result_url')]
 
       with_n8n_logins(own) { get(ai_cockpit_workflow_execution_path('shared1', '42'), headers: { 'Accept' => 'application/json' }) }
 

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require 'minitest/mock'
 
 module DataCycleCore
   class ClassificationsControllerTest < DataCycleCore::TestCases::ActionDispatchIntegrationTest
@@ -42,6 +43,17 @@ module DataCycleCore
         child: build_concept(@tags_label, name),
         link_type: DataCycleCore::ConceptLink::LINK_TYPE_RELATED
       )
+    end
+
+    # Concept.one_tree_change_at_a_time while another write holds the lock: a caller with a
+    # lock_timeout gives up, any other one gets the lock once the holder is done - so only an action
+    # that caps its lock waits answers with the try-again message.
+    def busy_tree_lock
+      lambda do |&block|
+        raise ActiveRecord::LockWaitTimeout, 'canceling statement due to lock timeout' unless ActiveRecord::Base.connection.select_value('SHOW lock_timeout') == '0'
+
+        block.call
+      end
     end
 
     # ---------- index (json) ----------
@@ -291,6 +303,26 @@ module DataCycleCore
       assert response.parsed_body['deleted']
     end
 
+    # Redmine #52535: a destroy takes the concept's whole subtree along, so the destroy permission
+    # looks at all of it, not only at the children.
+    test 'destroy is not permitted for a concept with an imported or internal concept anywhere below it' do
+      label = DataCycleCore::ConceptScheme.create!(name: 'COV DESTROY DEEP', visibility: ['classification_administration'])
+      root = build_concept(label, 'Cov Deep Root')
+      child = build_concept(label, 'Cov Deep Child', parent_concept: root)
+      grandchild = build_concept(label, 'Cov Deep Grandchild', parent_concept: child)
+
+      assert DataCycleCore::Ability.new(@admin).can?(:destroy, root)
+
+      grandchild.update!(external_system_id: DataCycleCore::ExternalSystem.first.id, external_key: 'COV-DEEP-GRANDCHILD')
+
+      assert_not DataCycleCore::Ability.new(@admin).can?(:destroy, root.reload)
+
+      grandchild.update!(external_system_id: nil, external_key: nil, internal: true)
+
+      assert_not DataCycleCore::Ability.new(@admin).can?(:destroy, root.reload)
+      assert DataCycleCore::Ability.new(@admin).can?(:destroy, build_concept(label, 'Cov Deep Sibling', parent_concept: root))
+    end
+
     test 'destroy without identifying param raises' do
       assert_raises(RuntimeError) do
         delete classifications_path, xhr: true, params: {}
@@ -360,6 +392,37 @@ module DataCycleCore
       assert_equal [child], parent.children.reload.to_a
     end
 
+    # Redmine #52535: a concept moved below its own descendant would leave a cycle without a root.
+    test 'move below an own descendant responds with an error message' do
+      label = DataCycleCore::ConceptScheme.create!(name: 'COV MOVE CYCLE', visibility: ['classification_administration'])
+      parent = build_concept(label, 'Cov Cycle Parent')
+      child = build_concept(label, 'Cov Cycle Child', parent_concept: parent)
+
+      patch move_classifications_path, xhr: true, params: {
+        conceptSchemeId: label.id,
+        conceptId: parent.id,
+        newParentConceptId: child.id
+      }
+
+      assert_response :success
+      assert_predicate response.parsed_body['error'], :present?
+      assert_nil parent.reload.parent
+    end
+
+    test 'move while another write holds the tree lock responds with a try-again message' do
+      label = DataCycleCore::ConceptScheme.create!(name: 'COV MOVE BUSY', visibility: ['classification_administration'])
+      concept = build_concept(label, 'Cov Busy Concept')
+      new_parent = build_concept(label, 'Cov Busy Parent')
+
+      DataCycleCore::Concept.stub(:one_tree_change_at_a_time, busy_tree_lock) do
+        patch move_classifications_path, xhr: true, params: { conceptSchemeId: label.id, conceptId: concept.id, newParentConceptId: new_parent.id }
+      end
+
+      assert_response :success
+      assert_includes [:de, :en].map { |locale| I18n.t('classification_administration.move.busy', locale:) }, response.parsed_body['error']
+      assert_nil concept.reload.parent
+    end
+
     test 'move without a concept id responds not found' do
       label = DataCycleCore::ConceptScheme.create!(name: 'COV MOVE MISSING', visibility: ['classification_administration'])
 
@@ -427,6 +490,36 @@ module DataCycleCore
       assert_predicate response.parsed_body['error'], :present?
       assert_not source.reload.destroyed?
       assert_equal 'COV MERGE CFG > Cov Cfg Target', target.reload.external_key
+    end
+
+    test 'merge into an own descendant responds with an error message' do
+      label = DataCycleCore::ConceptScheme.create!(name: 'COV MERGE CYCLE', visibility: ['classification_administration'])
+      parent = build_concept(label, 'Cov Cycle Parent')
+      child = build_concept(label, 'Cov Cycle Child', parent_concept: parent)
+
+      patch merge_classifications_path, xhr: true, params: {
+        sourceConceptId: parent.id,
+        targetConceptId: child.id
+      }
+
+      assert_response :success
+      assert_predicate response.parsed_body['error'], :present?
+      assert DataCycleCore::Concept.exists?(parent.id)
+      assert_equal parent.id, child.reload.parent_id
+    end
+
+    test 'merge while another write holds the tree lock responds with a try-again message' do
+      label = DataCycleCore::ConceptScheme.create!(name: 'COV MERGE BUSY', visibility: ['classification_administration'])
+      source = build_concept(label, 'Cov Busy Source')
+      target = build_concept(label, 'Cov Busy Target')
+
+      DataCycleCore::Concept.stub(:one_tree_change_at_a_time, busy_tree_lock) do
+        patch merge_classifications_path, xhr: true, params: { sourceConceptId: source.id, targetConceptId: target.id }
+      end
+
+      assert_response :success
+      assert_includes [:de, :en].map { |locale| I18n.t('classification_administration.merge.busy', locale:) }, response.parsed_body['error']
+      assert DataCycleCore::Concept.exists?(source.id)
     end
 
     test 'merge with a missing concept responds not found' do

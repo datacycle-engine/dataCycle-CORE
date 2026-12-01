@@ -1824,6 +1824,16 @@ body .v-select {
   grid-column: 1 / -1;
 }
 
+.search-results-loader {
+  padding: 2rem 0;
+  text-align: center;
+
+  .fa {
+    font-size: 3rem;
+    color: var(--light-gray);
+  }
+}
+
 .overflow-hidden {
   overflow: hidden;
 }

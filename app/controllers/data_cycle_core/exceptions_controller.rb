@@ -60,6 +60,27 @@ module DataCycleCore
 
     private
 
+    def process_action(*)
+      drop_unparsable_params
+      super
+    end
+
+    # The error page renders from action_dispatch.exception, never from the failed request's own
+    # params: ShowExceptions hands over its query string and body, so for GET /nowhere?a=1&a[b]=2
+    # parsing them again here would raise, and ShowExceptions would answer its bare failsafe 500.
+    # Rails has no writer for the query parameters, so they are set under the key it caches them in.
+    def drop_unparsable_params
+      request.request_parameters = {}.with_indifferent_access unless parsable? { request.request_parameters }
+      request.set_header('action_dispatch.request.query_parameters', {}.with_indifferent_access) unless parsable? { request.query_parameters }
+    end
+
+    def parsable?
+      yield
+      true
+    rescue ActionController::BadRequest, ActionDispatch::Http::Parameters::ParseError
+      false
+    end
+
     # Decides once per request, and answers false afterwards: rescue_from StandardError sends
     # a failure inside service_unavailable_exception back to internal_server_error_exception,
     # which would otherwise hand it straight back to the action that just raised.

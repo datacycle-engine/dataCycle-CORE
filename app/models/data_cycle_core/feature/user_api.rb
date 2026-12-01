@@ -171,6 +171,15 @@ module DataCycleCore
       end
 
       class << self
+        # The user API is on where features.yml switches it on, and wherever the AI cockpit runs: the
+        # KI-Plattform's portal creates the users of such an instance through it
+        # (Api::V4::UsersController#create).
+        #
+        # @return [Boolean]
+        def enabled?
+          super || DataCycleCore::Feature::AiCockpit.enabled?
+        end
+
         # global-only allowlist check (no issuer context, e.g. PasswordsController web flow)
         def redirect_url_allowed?(url)
           url_allowed?(url, configuration[:allowed_redirect_hosts])

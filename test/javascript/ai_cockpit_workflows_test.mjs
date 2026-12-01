@@ -26,12 +26,20 @@ test("answerOf: switched on 200 alone, with the version a pause took offline", a
 		);
 });
 
-test("mayReload only a visible, loaded tile while nothing switches or starts", () => {
-	const idle = { visible: true, loaded: true, switching: false, starting: false };
+test("mayReload only a visible, loaded tile while nothing switches, starts or has a menu open", () => {
+	const idle = {
+		visible: true,
+		loaded: true,
+		switching: false,
+		starting: false,
+		menuOpen: false,
+	};
 
 	assert.equal(mayReload(idle), true);
 	assert.equal(mayReload({ ...idle, visible: false }), false);
 	assert.equal(mayReload({ ...idle, loaded: false }), false);
 	assert.equal(mayReload({ ...idle, switching: true }), false);
 	assert.equal(mayReload({ ...idle, starting: true }), false);
+	// a reload would morph the open "Neuer Workflow" menu shut under the pointer
+	assert.equal(mayReload({ ...idle, menuOpen: true }), false);
 });

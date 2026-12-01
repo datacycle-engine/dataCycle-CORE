@@ -126,6 +126,87 @@ module DataCycleCore
       assert_not content.auto_geocode_needed?
     end
 
+    # --- excluded external sources: another instance geocodes their contents itself (#45442) ---
+
+    test 'a content from an excluded external source is left to it, matched by identifier or name case-insensitively' do
+      # the system's identifier (remote-system-2) and name (Remote-System 2) differ even downcased
+      content = imported_content('Excluded Source', 'remote-system-2')
+
+      assert_equal :needed, content.auto_geocode_status, 'unlisted, it is geocoded like any other content'
+
+      { 'identifier' => 'remote-system-2', 'name' => 'Remote-System 2', 'upper-case identifier' => 'REMOTE-SYSTEM-2' }.each do |match, source|
+        with_excluded_external_sources([source]) do
+          assert_equal :excluded_external_source, content.auto_geocode_status, match
+          assert_not content.auto_geocode_needed?, match
+        end
+      end
+
+      with_excluded_external_sources(['remote-system']) do
+        assert_equal :needed, content.auto_geocode_status, 'a listed identifier must match in full, not as a prefix'
+      end
+    end
+
+    test 'an excluded external source is matched also by a process whose cache of external systems predates it' do
+      content = imported_content('Excluded Source Not Cached', 'remote-system-2')
+
+      with_excluded_external_sources(['remote-system-2']) do
+        DataCycleCore::ExternalSystem.stub(:cached_by_id, nil) do
+          assert_equal :excluded_external_source, content.reload.auto_geocode_status
+        end
+      end
+    end
+
+    test 'an excluded external source leaves the contents of other sources and of the editor to the feature' do
+      other_source = imported_content('Other Source', 'local-system')
+      editor_content = create_content(GEOCODE_TEMPLATE, { name: 'Editor Content', address: ADDRESS })
+
+      with_excluded_external_sources(['remote-system']) do
+        assert_equal :needed, other_source.auto_geocode_status
+        assert_equal :needed, editor_content.auto_geocode_status
+      end
+    end
+
+    test 'an excluded external source leaves no coordinates to this feature, not even those it set before the source was listed' do
+      create_geocoded_concept
+      content = imported_content('Excluded Source Geocoded Before', 'remote-system')
+      stub_geocode_address(sample_point) { content.auto_geocode! }
+      content.reload
+
+      assert_equal :refreshable, content.auto_geocode_status
+
+      with_excluded_external_sources(['remote-system']) do
+        assert_equal :excluded_external_source, content.reload.auto_geocode_status
+      end
+    end
+
+    test 'a content stays with this instance when its external system is the instance itself, which a shared list names too' do
+      content = imported_content('Excluded Source Own Instance', 'remote-system-2')
+
+      with_excluded_external_sources(['remote-system-2']) do
+        { 'upper-case identifier' => 'REMOTE-SYSTEM-2', 'name' => 'Remote-System 2' }.each do |match, own_name|
+          DataCycleCore::ExternalSystem.stub(:current_instance_identifiers, [own_name]) do
+            assert_equal :needed, content.auto_geocode_status, "the imports declare this instance as #{own_name} (#{match})"
+          end
+        end
+
+        DataCycleCore::ExternalSystem.stub(:current_instance_identifiers, ['remote-system']) do
+          assert_equal :excluded_external_source, content.auto_geocode_status, 'an own name must match in full, not as a prefix'
+        end
+      end
+    end
+
+    test 'a template can list excluded external sources of its own' do
+      template = DataCycleCore::ThingTemplate.find_by(template_name: GEOCODE_TEMPLATE)
+      schema = template.schema.deep_merge('features' => { 'auto_geocode' => { 'excluded_external_sources' => ['remote-system'] } })
+      source_id = DataCycleCore::ExternalSystem.find_by(identifier: 'remote-system').id
+
+      listing = DataCycleCore::Thing.new(thing_template: DataCycleCore::ThingTemplate.new(template_name: GEOCODE_TEMPLATE, schema:), external_source_id: source_id)
+      unlisted = DataCycleCore::Thing.new(thing_template: template, external_source_id: source_id)
+
+      assert_equal :excluded_external_source, listing.auto_geocode_status
+      assert_equal :no_address, unlisted.auto_geocode_status, 'the feature-wide list is empty'
+    end
+
     # --- scope of auto-geocodable content (used by the backfill task / data migration) -------
 
     test 'allowed_template_names lists the opted-in templates and auto_geocodable_things scopes to them' do

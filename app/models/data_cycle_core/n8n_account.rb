@@ -6,7 +6,13 @@ module DataCycleCore
   # no way into n8n but through dataCycle. The account's MCP key is what reaches its workflows from
   # Open WebUI's chats (DataCycleCore::N8nMcpController).
   class N8nAccount < ApplicationRecord
+    include Common::SecretKeyBaseEncryption
+
     belongs_to :user
+
+    # Once secret_key_base changes, dataCycle can no longer sign anyone in to n8n, and their n8n
+    # accounts have to be deleted on both sides to be created anew.
+    encrypts_with_secret_key_base :password, :mcp_api_key
 
     class << self
       # Signs the user in to n8n, creating their n8n account on the first call.
@@ -51,26 +57,6 @@ module DataCycleCore
       end
     end
 
-    # @return [String]
-    def password
-      encryptor(:password).decrypt_and_verify(password_ciphertext)
-    end
-
-    # @param value [String] stored encrypted only
-    def password=(value)
-      self.password_ciphertext = encryptor(:password).encrypt_and_sign(value)
-    end
-
-    # @return [String, nil] the key n8n's MCP server knows the account by, nil before the first #call_mcp
-    def mcp_api_key
-      encryptor(:mcp_api_key).decrypt_and_verify(mcp_api_key_ciphertext) if mcp_api_key_ciphertext.present?
-    end
-
-    # @param value [String] stored encrypted only
-    def mcp_api_key=(value)
-      self.mcp_api_key_ciphertext = encryptor(:mcp_api_key).encrypt_and_sign(value)
-    end
-
     # Passes an MCP request on to n8n as this account (DataCycleCore::N8nMcpController). The MCP key
     # comes from n8n with the first request and anew once n8n refuses it, e.g. after the user rotated
     # it in n8n's settings.
@@ -96,14 +82,6 @@ module DataCycleCore
         update!(mcp_api_key: service.rotate_mcp_api_key(service.sign_in(email, password))) if mcp_api_key == refused_key
         mcp_api_key
       end
-    end
-
-    # The keys derive from secret_key_base: once that changes, dataCycle can no longer sign anyone in
-    # to n8n, and their n8n accounts have to be deleted on both sides to be created anew.
-    #
-    # @param attribute [Symbol] :password or :mcp_api_key, each encrypted with a key of its own
-    def encryptor(attribute)
-      ActiveSupport::MessageEncryptor.new(Rails.application.key_generator.generate_key("DataCycleCore::N8nAccount##{attribute}", ActiveSupport::MessageEncryptor.key_len))
     end
   end
 end

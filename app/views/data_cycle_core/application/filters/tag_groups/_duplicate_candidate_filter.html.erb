@@ -9,7 +9,7 @@
       <%= t("duplicate.with_method", locale: active_ui_locale) %>
       <% Array.wrap(value['method']).each do |method| %>
         <span class="tag">
-          <%= method == 'all' ? t("common.all", locale: active_ui_locale) : DataCycleCore::Utility::DuplicateCandidate::Base.by_identifier(method)&.model_name&.human(count: 1, locale: active_ui_locale) %>
+          <%= method == 'all' ? t("common.all", locale: active_ui_locale) : DataCycleCore::Utility::DuplicateCandidate::Base.human_name(method, locale: active_ui_locale) %>
         </span>
       <% end %>
     <% end %>

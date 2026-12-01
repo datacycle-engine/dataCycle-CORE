@@ -84,9 +84,8 @@ module DataCycleCore
           render_connections
         rescue ActiveRecord::RecordNotUnique
           # another content already holds this key as its primary one (unique index on
-          # things.external_source_id + external_key). Rescued here rather than left to
-          # ErrorHandler: its RecordNotUnique => :conflict mapping is shadowed for
-          # ActionController::API by the later `StatementInvalid => :bad_request` handler.
+          # things.external_source_id + external_key). Rescued here for the detail: ErrorHandler
+          # answers a RecordNotUnique with the same 409, but not in development and only as "Conflict".
           render_api_error(:conflict, 'another content already uses this external key as its primary external system')
         end
 

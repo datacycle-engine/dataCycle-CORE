@@ -39,31 +39,15 @@ module DataCycleCore
               external_source_id: utility_object.external_source.id,
               external_key:
             )
+            invalidate_related_cache = DataCycleCore::Generic::ImportObject.invalidate_related_cache?(utility_object.step_config(options[:import]))
 
-            if content.nil?
-              DataCycleCore::ExternalSystemSync.find_by(
-                external_system_id: utility_object.external_source.id,
-                sync_type: 'duplicate',
-                external_key:,
-                syncable_type: 'DataCycleCore::Thing'
-              )&.destroy
-            else
-              oldest_duplicate = content.external_system_syncs.where(
-                sync_type: 'duplicate',
-                syncable_type: 'DataCycleCore::Thing'
-              ).order(created_at: :asc).first
+            DataCycleCore::Generic::Common::ImportFunctions.remove_syncs_of_deleted_keys(keys: external_key, handled: content&.id, utility_object:, invalidate_related_cache:)
 
-              if oldest_duplicate.nil?
-                template_name = content.template_name
-                content.try(:destroy_content, save_history: true, destroy_linked: true)
-                DataCycleCore::Generic::Common::ImportCounters.instrument(:deleted, utility_object:, template_name:)
-              else
-                content.update_columns(external_source_id: oldest_duplicate.external_system_id, external_key: oldest_duplicate.external_key) unless DataCycleCore::Thing.exists?(
-                  external_source_id: oldest_duplicate.external_system_id,
-                  external_key: oldest_duplicate.external_key
-                )
-                oldest_duplicate.destroy
-              end
+            # delete_all_duplicates skips the handover, as in DeleteContentsSafe
+            if content && (options.dig(:import, :delete_all_duplicates) || !content.hand_over_to_another_importer(invalidate_related_cache:))
+              template_name = content.template_name
+              content.try(:destroy_content, save_history: true, destroy_linked: true)
+              DataCycleCore::Generic::Common::ImportCounters.instrument(:deleted, utility_object:, template_name:)
             end
           end
         end

@@ -87,6 +87,19 @@ module DataCycleCore
       assert_equal '.png', File.extname(png_url)
     end
 
+    # dc:originalUrl lets a client with an image proxy of its own crop from the source instead of
+    # from the default variant, which imgproxy first renders at full size (#52392).
+    test 'original variant names the unprocessed source, with the cachebuster of the content' do
+      DataCycleCore.features[:image_proxy][:enabled] = true
+      DataCycleCore::Feature::ImageProxy.reload
+      content = DataCycleCore::TestPreparations.create_content(template_name: 'Bild', data_hash: { name: 'Test Original Bild', content_url: 'https://url.to.image/original.jpg' })
+
+      assert_equal(
+        "#{Rails.application.config.asset_host}/things/#{content.id}/asset/content?cachebuster=#{content.cache_valid_since.to_i}",
+        DataCycleCore::Feature::ImageProxy.process_image(content:, variant: 'original')
+      )
+    end
+
     def validate_proxy_urls(config, content)
       allowed_schemes = ['http', 'https']
 

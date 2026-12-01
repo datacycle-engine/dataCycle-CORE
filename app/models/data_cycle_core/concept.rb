@@ -47,23 +47,25 @@ module DataCycleCore
     before_validation :set_internal_name
     before_save :sanitize_description
     after_create :create_parent_link
+    before_destroy :destroy_subtree
     after_find :set_thing_counts
 
     # +parent_concept+ is write-only and consumed by #create_parent_link; read the parent back
-    # through the association.
-    attr_accessor :content_template, :parent_concept, :prevent_webhooks, :thing_count_with_subtree, :thing_count_without_subtree
+    # through the association. +destroying_ancestor_ids+ is set by #destroy_subtree on the children
+    # it destroys.
+    attr_accessor :content_template, :parent_concept, :prevent_webhooks, :thing_count_with_subtree, :thing_count_without_subtree, :destroying_ancestor_ids
 
     belongs_to :external_system
     belongs_to :concept_scheme
 
     # The link rows themselves are removed by the FK ON DELETE CASCADE on both parent_id and
-    # child_id; only the child *concepts* need destroying, the way the legacy classification_trees
-    # chain took a subtree down with its root.
+    # child_id; the child *concepts* go through #destroy_subtree, the way the legacy
+    # classification_trees chain took a subtree down with its root.
     has_one :parent_concept_link, -> { broader }, inverse_of: :child, class_name: 'ConceptLink', foreign_key: :child_id
     has_one :parent, through: :parent_concept_link
 
     has_many :children_concept_links, -> { broader }, inverse_of: :parent, class_name: 'ConceptLink', foreign_key: :parent_id
-    has_many :children, through: :children_concept_links, dependent: :destroy
+    has_many :children, through: :children_concept_links
 
     has_many :mapped_concept_links, -> { related }, inverse_of: :parent, class_name: 'ConceptLink', foreign_key: :parent_id
     has_many :mapped_concepts, through: :mapped_concept_links, source: :child, after_add: :mapped_concepts_added, after_remove: :mapped_concepts_removed
@@ -196,6 +198,15 @@ module DataCycleCore
         '@id' => id,
         '@type' => 'skos:Concept'
       }
+    end
+
+    # What API v4 delivers for this concept under a classification property's `partial: string`,
+    # `array` or `enumeration`: its uri, else its name, else its internal_name. A blank value counts
+    # as missing, since the classification admin stores an empty uri field as "" (#53515).
+    #
+    # @return [String, nil]
+    def api_value
+      uri.presence || name.presence || internal_name
     end
 
     def to_hash

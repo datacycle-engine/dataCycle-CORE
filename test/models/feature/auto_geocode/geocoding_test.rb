@@ -212,6 +212,15 @@ module DataCycleCore
       assert_nil content.reload.location
     end
 
+    test 'auto_geocode! ends the ownership of a content without coordinates when the provider does not find its address' do
+      create_geocoded_concept
+      content = own_content(create_content(GEOCODE_TEMPLATE, { name: 'Restaurant Owned Never Found', address: ADDRESS }))
+
+      stub_geocode_address(geocoding_miss) { content.auto_geocode! }
+
+      assert_not content.reload.auto_geocoded?
+    end
+
     # --- ownership ---------------------------------------------------------------------------
 
     test 'auto_geocode! records the coordinates it sets as its own, apart from the classifications' do

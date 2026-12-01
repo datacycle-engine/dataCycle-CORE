@@ -61,6 +61,14 @@ module DataCycleCore
         load_all(paths:, validation: true)
       end
 
+      # @param paths [Array<Pathname>, nil] the directories to read, configured_paths unless given
+      # @return [Array<String>] the names of the external systems their YAML files define
+      def self.configured_names(paths: nil)
+        names = []
+        load_all(paths:, validation: false) { |data| names << data['name'] }
+        names
+      end
+
       def self.load_all(paths: nil, validation: true)
         errors = []
         paths = paths.present? ? Array.wrap(paths) : configured_paths

@@ -12,8 +12,9 @@ module DataCycleCore
       include DataCycleCore::ApiService
       include DataCycleCore::Mcp::BadRequest
 
-      # Scalar types with a *_advanced_<type> handler in Filter::Common::Advanced that filter
-      # reliably through the ApiService path (in|notIn → min|max|equals|like|bool).
+      # Scalar types with a *_advanced_<type> handler in Filter::Common::Advanced or
+      # Filter::Common::AdvancedNumeric that filter reliably through the ApiService path
+      # (in|notIn → min|max|equals|like|bool).
       # Deliberately without object (no handler) and without nested paths (address.x), whose type
       # resolution does not work in the shared code -- which keeps discovery honest about the filter.
       FILTERABLE_TYPES = ['number', 'numeric', 'string', 'boolean', 'date', 'date_range', 'time', 'slug'].freeze

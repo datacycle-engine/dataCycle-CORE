@@ -18,7 +18,7 @@ module DataCycleCore
     end
 
     # every set-like consumer (thing_ids, the SQL representation, dc:clean_up:archive_orphans) needs
-    # the sort gone: a name sort orders by thing_translations.content ->> 'name', which Postgres
+    # the sort gone: a name sort orders by sort_translation.content ->> 'name', which Postgres
     # rejects next to SELECT DISTINCT
     test 'unsorted_things drops the sort a name-sorted filter would apply' do
       stored_filter = DataCycleCore::StoredFilter.new(language: ['de'], sort_parameters: [{ 'm' => 'name', 'o' => 'ASC' }])
@@ -31,6 +31,19 @@ module DataCycleCore
       stored_filter = DataCycleCore::StoredFilter.new(language: ['de'])
 
       assert_not_includes stored_filter.unsorted_things.to_sql, 'ORDER BY'
+    end
+
+    # #53697: past join_collapse_limit, Postgres joins in the written order (StoredFilterExtensions::Things#apply)
+    test 'apply writes the user filters after the conditions its block adds' do
+      narrowed_id, excluded_id = Array.new(2) { SecureRandom.uuid }
+      DataCycleCore.user_filters = { tmp1: { 'segments' => [{ 'name' => 'DataCycleCore::Abilities::Segments::UsersByRole', 'parameters' => ['admin'] }], 'force' => true, 'scope' => ['api'], 'stored_filter' => [{ 'not_content_ids' => [excluded_id] }] } }
+      stored_filter = DataCycleCore::StoredFilter.new(language: ['de']).apply_user_filter(@current_user, { scope: 'api' })
+
+      sql = stored_filter.apply { |search| search.content_ids([narrowed_id]) }.to_sql
+
+      assert_operator sql.index(narrowed_id), :<, sql.index(excluded_id)
+    ensure
+      DataCycleCore.user_filters = @previous_user_filters
     end
 
     test 'parameters_from_hash with stringified hash' do

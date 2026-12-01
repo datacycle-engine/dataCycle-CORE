@@ -39,9 +39,9 @@ module DataCycleCore
 
         check!
 
-        # each endpoint excluded by its own subquery: contained in none of them is what stale means,
+        # each endpoint excluded by its own subqueries: contained in none of them is what stale means,
         # and it keeps every id in the database rather than in a bind parameter per content
-        @stale = endpoints.reduce(exported) { |query, endpoint| query.where.not(id: endpoint_things_all_locales(endpoint)) }
+        @stale = endpoints.flat_map { |endpoint| endpoint_contents(endpoint) }.reduce(exported) { |query, ids| query.where.not(id: ids) }
       end
 
       # everything this system holds, narrowed by +template_names+
@@ -104,14 +104,19 @@ module DataCycleCore
       end
 
       def empty_endpoints
-        @empty_endpoints ||= endpoints.reject { |endpoint| endpoint_things_all_locales(endpoint).exists? }
+        @empty_endpoints ||= endpoints.reject { |endpoint| endpoint_contents(endpoint).any?(&:exists?) }
       end
 
-      # Deliberately not DataCycleCore::Export::Generic::Filter.endpoint_things: things_nested drops
-      # the locale the endpoint filters by, and a content still contained in any locale is at the
-      # receiver for a reason. Reading the narrower set here would delete it.
-      def endpoint_things_all_locales(endpoint)
-        endpoint.things_nested.reorder(nil).select(:id)
+      # What an endpoint still holds at the receiver: what it contains in any locale (things_nested),
+      # since a content contained in any locale is at the receiver for a reason, and what the export
+      # delivers in the endpoint's language (DataCycleCore::Export::Generic::Filter.endpoint_things).
+      # The first does not cover the second: a negated condition, such as "Titel enthält nicht" or a
+      # nested filter the endpoint excludes, drops a content from it as soon as one translation
+      # matches what the condition negates.
+      # @param endpoint [DataCycleCore::StoredFilter]
+      # @return [Array<ActiveRecord::Relation>] one id subquery per set
+      def endpoint_contents(endpoint)
+        [endpoint.things_nested, DataCycleCore::Export::Generic::Filter.endpoint_things(endpoint)].map { |things| things.reorder(nil).select(:id) }
       end
     end
   end

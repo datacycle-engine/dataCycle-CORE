@@ -6,11 +6,13 @@ module DataCycleCore
   class UserApiTest < DataCycleCore::TestCases::ActiveSupportTestCase
     setup do
       @original_allowed_redirect_hosts = DataCycleCore.features[:user_api][:allowed_redirect_hosts]
+      @original_enabled = DataCycleCore.features[:user_api][:enabled]
     end
 
     teardown do
       DataCycleCore.features[:user_api].delete(:allowed_issuers)
       DataCycleCore.features[:user_api][:allowed_redirect_hosts] = @original_allowed_redirect_hosts
+      DataCycleCore.features[:user_api][:enabled] = @original_enabled
       DataCycleCore::Feature::UserApi.reload
     end
 
@@ -43,6 +45,19 @@ module DataCycleCore
 
       assert_equal 'test1', user_api.current_issuer
       assert_equal 'test@test.at', user_api.user_mailer_from
+    end
+
+    test 'features.yml or the AI cockpit switches the user API on' do
+      DataCycleCore::Feature::AiCockpit.stub(:enabled?, false) do
+        assert_predicate DataCycleCore::Feature::UserApi, :enabled?
+
+        DataCycleCore.features[:user_api][:enabled] = false
+        DataCycleCore::Feature::UserApi.reload
+
+        assert_not_predicate DataCycleCore::Feature::UserApi, :enabled?
+      end
+
+      assert_predicate DataCycleCore::Feature::UserApi, :enabled?
     end
 
     test 'redirect_url_allowed? matches exact hosts, wildcards and relative urls (DC-11)' do

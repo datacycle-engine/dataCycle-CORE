@@ -135,6 +135,40 @@ module DataCycleCore
       assert_empty(result)
     end
 
+    # Redmine #52971: an arbitrary pick among schemes of one name moved a run's concepts into an empty copy
+    test 'transform_concept_scheme_identifiers picks the scheme of the name that holds the concepts' do
+      # the empty one is older, so the oldest-first fallback cannot pick the holding one by chance
+      DataCycleCore::ConceptScheme.create!(name: 'ICT Copies', external_system_id: @local_system.id, external_key: 'ict-copies-b')
+      holding = DataCycleCore::ConceptScheme.create!(name: 'ICT Copies', external_system_id: @local_system.id, external_key: 'ict-copies-a')
+      holding.upsert_all_external_concepts([{ external_key: 'ict-copied', parent_external_key: nil, name: 'Copied' }])
+      data_array = [{ external_key: 'ict-copied', external_system_id: @local_system.id, name: 'Copied', concept_scheme_name: 'ICT Copies' }]
+
+      result = @subject.transform_concept_scheme_identifiers(data_array:, options: { import: {} })
+
+      assert_equal([holding.id], result.keys.map(&:id))
+    end
+
+    test 'transform_concept_scheme_identifiers prefers a keyed scheme of the name when none holds the concepts' do
+      keyless_concept_scheme('ICT Twin', external_system_id: @local_system.id)
+      keyed = DataCycleCore::ConceptScheme.create!(name: 'ICT Twin', external_system_id: @local_system.id, external_key: 'ict-twin')
+      data_array = [{ external_key: 'ict-new', external_system_id: @local_system.id, name: 'New', concept_scheme_name: 'ICT Twin' }]
+
+      result = @subject.transform_concept_scheme_identifiers(data_array:, options: { import: {} })
+
+      assert_equal([keyed.id], result.keys.map(&:id))
+    end
+
+    # a scheme of another system would take none of the rows
+    test 'transform_concept_scheme_identifiers prefers the scheme of the rows system over a keyed one of another' do
+      own = keyless_concept_scheme('ICT Shared', external_system_id: @local_system.id)
+      DataCycleCore::ConceptScheme.create!(name: 'ICT Shared', external_system_id: @remote_system.id, external_key: 'ict-shared-remote')
+      data_array = [{ external_key: 'ict-shared-new', external_system_id: @local_system.id, name: 'New', concept_scheme_name: 'ICT Shared' }]
+
+      result = @subject.transform_concept_scheme_identifiers(data_array:, options: { import: {} })
+
+      assert_equal({ own.id => ['ict-shared-new'] }, result.to_h { |cs, rows| [cs.id, rows.pluck(:external_key)] })
+    end
+
     test 'external_system_identifiers_to_ids! resolves identifiers and names to ids' do
       data_array = [
         { name: 'A', external_system_identifier: 'local-system' },

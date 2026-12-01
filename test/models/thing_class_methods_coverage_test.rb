@@ -25,11 +25,5 @@ module DataCycleCore
       assert_predicate(DataCycleCore::Thing::DuplicateCandidate.new, :readonly?)
       assert_predicate(DataCycleCore::Thing::PropertyDependency.new, :readonly?)
     end
-
-    test 'DuplicateCandidate#duplicate_module resolves the module by identifier' do
-      candidate = DataCycleCore::Thing::DuplicateCandidate.new(duplicate_method: 'data_metric_hamming')
-
-      assert_equal(DataCycleCore::Utility::DuplicateCandidate::DataMetricHamming, candidate.duplicate_module)
-    end
   end
 end

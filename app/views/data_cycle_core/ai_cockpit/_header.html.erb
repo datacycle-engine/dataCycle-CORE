@@ -1,7 +1,8 @@
 <header class="ac-header">
   <div class="ac-header__inner">
     <%= link_to ai_cockpit_path, class: 'ac-header__brand', aria: { label: t('data_cycle_core.ai_cockpit.nav.home') } do %>
-      <svg class="ac-header__logo" viewBox="-4 -4 684 137" width="139.8" height="28" aria-hidden="true"><use href="#ac-logo" /></svg>
+      <%# drawn here rather than by reference, so that it can build itself up as the page loads (_header.scss) %>
+      <svg class="ac-header__logo" viewBox="-4 -4 684 137" width="139.8" height="28" aria-hidden="true"><%= render 'data_cycle_core/ai_cockpit/logo_paths' %></svg>
       <%= render 'data_cycle_core/ai_cockpit/by_line' %>
     <% end %>
 

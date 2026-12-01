@@ -1,0 +1,24 @@
+<%# A Foundation accordion, as the index's module list is, so a release slides open the same way. %>
+<ul class="release-notes-releases accordion" data-accordion data-allow-all-closed="true" data-multi-expand="true">
+  <% notes.releases.each do |release| %>
+    <% unread = unread_releases.include?(release) %>
+    <%# A release the user has read starts closed, the newest too: the page opens what is unread, the rest is history to look things up in. %>
+    <li class="accordion-item release-notes-release<%= ' is-active' if unread %>" data-accordion-item>
+      <a href="#" class="accordion-title">
+        <% if release.date %>
+          <span class="release-notes-version"><%= release.version %></span>
+          <span class="release-notes-date"><%= l(release.date, format: :long, locale: active_ui_locale).strip %></span>
+        <% else %>
+          <span class="release-notes-version"><%= release.heading %></span>
+        <% end %>
+        <% if unread %>
+          <span class="release-notes-unread"><%= t('data_cycle_core.release_notes.unread', locale: active_ui_locale) %></span>
+        <% end %>
+      </a>
+
+      <div class="accordion-content release-notes-content" data-tab-content>
+        <%= release.html.html_safe %>
+      </div>
+    </li>
+  <% end %>
+</ul>

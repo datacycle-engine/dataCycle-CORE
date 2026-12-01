@@ -1,0 +1,14 @@
+<%# The lead under the greeting: the briefing on the workflows (AiCockpitWorkflows::Briefing), which the %>
+<%# workflows tile brings along once it has read them (ai_cockpit/workflows.html.erb), and the question %>
+<%# of the day without one. workflows: AiCockpitWorkflows::Result, nil before the tile has loaded. %>
+<% sentences = workflows ? workflows.briefing : [] %>
+
+<% if sentences.any? %>
+  <p id="ac-greeting-lead" class="ac-greeting__lead ac-briefing">
+    <% sentences.each do |sentence| %>
+      <span class="ac-briefing__sentence"><%= ai_cockpit_briefing_sentence(sentence, workflows) %></span>
+    <% end %>
+  </p>
+<% else %>
+  <p id="ac-greeting-lead" class="ac-greeting__lead"><%= t('data_cycle_core.ai_cockpit.greeting.lead') %></p>
+<% end %>

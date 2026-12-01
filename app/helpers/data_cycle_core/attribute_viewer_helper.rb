@@ -90,6 +90,40 @@ module DataCycleCore
       end
     end
 
+    # Renders an attribute of the history and compare views with its changes. One whose diff raised
+    # (ContentDiffActions#diff_by_attribute marked it '!') or whose viewer raises shows its label and
+    # a hint instead, so the rest of the page still renders; the viewer's error is reported. The
+    # permission check comes first, so the hint never shows an attribute the user may not see.
+    # An attribute group gets the diff_schema, so _attribute_group.html.erb renders each of its
+    # attributes through here as well: a '!' handed to a linked viewer would raise in changes_by_mode.
+    #
+    # @param key [String] the attribute's key
+    # @param definition [Hash] the attribute's definition
+    # @param content [DataCycleCore::Thing, DataCycleCore::Thing::History] the content shown
+    # @param diff_target [DataCycleCore::Thing, DataCycleCore::Thing::History] the content it is compared with
+    # @param diff_schema [Hash{String => Array, Hash}] the changes by attribute
+    # @return [ActiveSupport::SafeBuffer, nil]
+    def render_diff_attribute_viewer(key:, definition:, content:, diff_target:, diff_schema:)
+      options = object_viewer_history_options(object: content, key:, options: { 'compare' => true, 'force_render' => true }, item_diff: diff_schema)
+      parameters = { options:, diff_target: }
+      parameters[:diff_schema] = diff_schema if definition['type'] == 'attribute_group'
+
+      return unless current_user.can_attribute?(key:, definition:, options:, content:, context: :viewer, scope: :show)
+      return render_not_comparable_attribute_viewer(key:, definition:, content:) if diff_schema[key].in?([['!', nil], [['!', nil]]])
+
+      begin
+        render_attribute_viewer(key:, definition:, value: content.try(key.to_sym), parameters:, content:)
+      rescue StandardError, SystemStackError => e
+        Rails.error.report(e, handled: true, context: { attribute: key })
+        render_not_comparable_attribute_viewer(key:, definition:, content:)
+      end
+    end
+
+    # :nodoc:
+    def render_not_comparable_attribute_viewer(key:, definition:, content:)
+      render 'data_cycle_core/contents/viewers/shared/not_comparable_attribute', key:, definition:, content:
+    end
+
     def render_linked_content_warnings(content, params)
       if I18n.available_locales.many? && content&.translatable?
         render('data_cycle_core/contents/grid/attributes/translatable_warnings', params)

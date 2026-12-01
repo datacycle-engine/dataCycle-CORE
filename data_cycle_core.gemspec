@@ -14,7 +14,7 @@ Gem::Specification.new do |s|
   s.summary     = 'dataCycle CORE - management system for linked data'
   s.license     = 'AGPLv3'
 
-  s.files = Dir['{app,config,db,lib}/**/*', 'LICENSE', 'Rakefile', 'README.md']
+  s.files = Dir['{app,config,db,lib}/**/*', 'LICENSE', 'Rakefile', 'README.md', 'RELEASE_NOTES.md']
 
   s.required_ruby_version = '>= 3.3'
 

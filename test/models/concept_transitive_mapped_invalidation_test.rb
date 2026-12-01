@@ -4,13 +4,9 @@ require 'test_helper'
 
 module DataCycleCore
   class ConceptTransitiveMappedInvalidationTest < DataCycleCore::TestCases::ActiveSupportTestCase
-    before(:all) do
-      @before_state = DataCycleCore.features[:transitive_classification_path][:enabled]
-      DataCycleCore.features[:transitive_classification_path][:enabled] = true
-      DataCycleCore::Feature::TransitiveClassificationPath.reload
-      DataCycleCore::Feature::TransitiveClassificationPath.update_triggers(false)
-      DataCycleCore::Feature::TransitiveClassificationPath.rebuild_transitive_tables!
+    include TransitiveClassificationPathTestHelper
 
+    before(:all) do
       ct1 = DataCycleCore::ConceptScheme.create!(name: 'CLASSIFICATION TREE1')
       @c1 = ct1.create_concept('A')
 
@@ -41,13 +37,6 @@ module DataCycleCore
           universal_classifications: [@c1_transitive_mapping.id]
         }
       )
-    end
-
-    after(:all) do
-      DataCycleCore.features[:transitive_classification_path][:enabled] = @before_state
-      DataCycleCore::Feature::TransitiveClassificationPath.reload
-      DataCycleCore::Feature::TransitiveClassificationPath.update_triggers(false)
-      DataCycleCore::Feature::TransitiveClassificationPath.rebuild_transitive_tables!
     end
 
     test 'transitive mapping assigned update classification attributes' do

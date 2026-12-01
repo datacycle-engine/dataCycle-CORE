@@ -45,7 +45,7 @@ module DataCycleCore
           assert configuration.validate_tool_call_arguments, 'argument validation must survive the result setting'
         end
 
-        test 'call resolves the locale from the first entry of stored_filter.language' do
+        test 'call resolves the locale from the first entry of the mount language' do
           server = build_server(@endpoint_first_wins).call
           tool_class = DataCycleCore::Mcp::Tools::SearchContents
 
@@ -53,7 +53,7 @@ module DataCycleCore
           assert_not_equal tool_class.description(locale: :de), server.tools[tool_class.tool_name].description
         end
 
-        test 'call falls back to I18n.default_locale when stored_filter.language is blank' do
+        test 'call falls back to I18n.default_locale when the mount language is blank' do
           server = build_server(@endpoint_no_language).call
           tool_class = DataCycleCore::Mcp::Tools::SearchContents
 
@@ -121,15 +121,15 @@ module DataCycleCore
           end
         end
 
-        test 'call merges the constructor context, with the base_query/stored_filter arguments taking precedence over identically named context keys' do
+        test 'call merges the constructor context, with the base_query/collection arguments taking precedence over identically named context keys' do
           base_query = @endpoint_no_language.send(:default_query)
-          caller_context = { current_user: 'caller-supplied user', base_query: 'stale base_query', stored_filter: 'stale stored_filter' }
+          caller_context = { current_user: 'caller-supplied user', base_query: 'stale base_query', collection: 'stale collection' }
 
-          server = SingleEndpointServer.new(stored_filter: @endpoint_no_language, base_query:, context: caller_context).call
+          server = SingleEndpointServer.new(collection: @endpoint_no_language, base_query:, language: nil, context: caller_context).call
 
           assert_equal 'caller-supplied user', server.server_context[:current_user]
           assert_same base_query, server.server_context[:base_query]
-          assert_same @endpoint_no_language, server.server_context[:stored_filter]
+          assert_same @endpoint_no_language, server.server_context[:collection]
         end
 
         # The resolved locale belongs in the context too, not only in the descriptions: it is read
@@ -177,8 +177,10 @@ module DataCycleCore
 
         private
 
-        def build_server(stored_filter)
-          SingleEndpointServer.new(stored_filter:, base_query: stored_filter.send(:default_query), context: {})
+        # The fixture's language stands in for the mount's, as Mcp::BackendScope writes the latter
+        # onto a saved search.
+        def build_server(collection)
+          SingleEndpointServer.new(collection:, base_query: collection.send(:default_query), language: collection.language, context: {})
         end
       end
     end

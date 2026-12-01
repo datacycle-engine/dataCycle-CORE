@@ -82,6 +82,68 @@ module DataCycleCore
       assert_response :success
     end
 
+    # ---------- grid mode: the tiles follow the page (FilterConcern#defer_results) ----------
+    test 'the page leaves its grid to the results loader, with the page asked for' do
+      queries = []
+      page_query = ->(*, payload) { queries << payload[:sql] if payload[:sql].match?(/FROM "things".*\bOFFSET\b/m) }
+      ActiveSupport::Notifications.subscribed(page_query, 'sql.active_record') do
+        get root_path(page: 2, reset: true), headers: { referer: root_path }
+      end
+
+      assert_response :success
+      assert_select '#search-results > .search-results-loader[data-additional-form-parameters=?]', { page: 2 }.to_json
+      assert_select '#search-results li.grid-item', 0
+      assert_empty queries, 'the page itself loads no tiles'
+    end
+
+    test 'the results loader is answered with the whole list, or with the note that nothing matched' do
+      get root_path, params: { f: { '0' => { 'c' => 'a', 'm' => 'i', 'n' => 'Content_ids', 't' => 'content_ids', 'v' => [@thing.id] } }, language: ['all'] }
+      results = deferred_results
+
+      assert_select results, 'ul.grid > li.grid-item', 1
+      assert_equal [@thing.id], results.css('li.grid-item').pluck('id')
+
+      get root_path, params: { f: { '0' => { 'c' => 'a', 'n' => 'Suche', 't' => 'fulltext_search', 'v' => 'Backend Cov Nichts' } }, language: ['all'] }
+
+      assert_select deferred_results, '.no-results', 1
+    end
+
+    test 'a further page is answered with its tiles alone, for the list the page holds already' do
+      post root_path(format: :json), xhr: true, params: {
+        mode: 'grid', page: 1, direction: 'next', language: ['all'],
+        f: { '0' => { 'c' => 'a', 'm' => 'i', 'n' => 'Content_ids', 't' => 'content_ids', 'v' => [@thing.id] } }
+      }
+
+      assert_response :success
+      tiles = Nokogiri::HTML5.fragment(response.parsed_body['html'])
+
+      assert_select tiles, 'ul.grid', 0
+      assert_equal [@thing.id], tiles.css('li.grid-item').pluck('id')
+    end
+
+    # A reset applies the user filters of the `backend_reset` scope, which the stored filter the page
+    # saves does not keep: the tiles and the count that follow the page ask for the reset as well.
+    test 'the tiles and the count of a reset page keep its reset user filters' do
+      previous_user_filters = DataCycleCore.user_filters
+      DataCycleCore.user_filters = {
+        tmp_backend_reset: {
+          'segments' => [{ 'name' => 'DataCycleCore::Abilities::Segments::UsersByRole', 'parameters' => [@current_user.role_name] }],
+          'scope' => ['backend_reset'],
+          'stored_filter' => [{ 'content_ids' => [@thing.id] }]
+        }
+      }
+
+      get root_path(reset: true)
+
+      assert_equal [@thing.id], deferred_results.css('li.grid-item').pluck('id')
+
+      get root_path(reset: true)
+
+      assert_equal '1 Inhalt', deferred_count
+    ensure
+      DataCycleCore.user_filters = previous_user_filters
+    end
+
     # ---------- count_only modes ----------
     test 'count_only returns totals for each count_mode' do
       [
@@ -134,6 +196,38 @@ module DataCycleCore
       assert_response :success
     end
 
+    # A click on a concept's chevron opens the column whose data-parent-concept-id names that concept.
+    test 'index renders one concept filter column per concept with listed children' do
+      without_listed_children = @inhaltstypen.create_concept('Backend Cov Chevron')
+      @inhaltstypen.create_concept('Backend Cov Chevron', 'Backend Cov Chevron Unlisted').update!(assignable: false)
+
+      get root_path, headers: { referer: root_path }
+
+      assert_response :success
+      parent_ids = css_select('.concept-filter-columns > ul > li[data-children]').pluck('data-concept-id')
+      chevron_ids = css_select('.concept-filter-columns > ul > li > button.concept-filter-column-toggle[aria-expanded="false"]').map { |chevron| chevron.parent['data-concept-id'] }
+      column_ids = css_select('.concept-filter-columns > ul.sub-classifications').pluck('data-parent-concept-id')
+
+      assert_not_empty column_ids
+      assert_equal parent_ids.sort, column_ids.sort
+      assert_equal chevron_ids.sort, column_ids.sort
+      assert_select '.concept-filter-columns li ul', count: 0
+      assert_select ".concept-filter-columns li[data-concept-id='#{without_listed_children.id}']:not([data-children])", count: 1
+      assert_select ".concept-filter-columns li[data-concept-id='#{without_listed_children.id}'] > .concept-filter-column-toggle", count: 0
+    end
+
+    test 'index lays out a concept tree whose children are all unlisted as a split list' do
+      @inhaltstypen.concepts.joins(:parent_concept_link).where.not(concept_links: { parent_id: nil }).update_all(assignable: false)
+
+      get root_path, headers: { referer: root_path }
+
+      assert_response :success
+      tree = css_select('#primary_nav_wrap li.filter').find { |li| li.at_css("input[name$='[n]']")&.[]('value') == 'Inhaltstypen' }
+
+      assert_not_nil tree.at_css('.concept-filter-columns > ul.split-list')
+      assert_empty tree.css('.concept-filter-columns > ul.sub-classifications')
+    end
+
     # ---------- load_last_filter before_action ----------
     test 'index loads the users most recent stored filter when no filter params are given' do
       DataCycleCore::StoredFilter.create!(name: 'Backend Cov Last Filter', user: @current_user, language: ['de'])
@@ -158,7 +252,7 @@ module DataCycleCore
 
     # ---------- union filters ----------
     def listed_ids
-      css_select('#search-results li.grid-item').pluck('id')
+      deferred_results.css('li.grid-item').pluck('id')
     end
 
     # AppSignal #12288: a client that built the dashboard URL itself handed in the forced union with
@@ -177,8 +271,8 @@ module DataCycleCore
       get root_path, params: { f: { '0' => { 'c' => 'uf', 'm' => 'i', 'n' => 'shared_contents_union', 't' => 'union', 'v' => 'Union_filter_ids' } }, language: ['all'] }
 
       assert_response :success
-      assert_equal [@thing.id], listed_ids
       assert_select '.tag-group.shared_contents_union', count: 1
+      assert_equal [@thing.id], listed_ids
     ensure
       DataCycleCore.user_filters = previous_user_filters
     end
@@ -192,6 +286,14 @@ module DataCycleCore
         assert_response :success
         assert_equal [@thing.id], listed_ids
       end
+    end
+
+    # SECURITY: see Filter::Sortable::Translated#sort_advanced_attribute
+    test 'a sort by an advanced attribute keeps a quote in its path out of the SQL' do
+      get root_path, params: { f: { '0' => { 'c' => 'a', 'm' => 'i', 'n' => 'Content_ids', 't' => 'content_ids', 'v' => [@thing.id] } }, s: { v: { m: "advanced_attribute_x'y", o: 'DESC' } } }
+
+      assert_response :success
+      assert_equal [@thing.id], listed_ids
     end
 
     # ---------- load_previous_page before_action ----------

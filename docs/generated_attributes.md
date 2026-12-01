@@ -38,7 +38,7 @@ Fehlt das Basisattribut, ist das ein Konfigurationsfehler: der Template-Import m
   :api:
     :name: description
   :compute:
-    :module: Datacycle::Feature::Embedding::Utility::Compute
+    :module: Datacycle::Feature::AiLector::Utility::AnnotationCompute
     :method: annotation_text
     :fallback: false # ein leeres Ergebnis darf den alten Wert nicht wiederherstellen
     :parameters:
@@ -168,8 +168,8 @@ Ein redaktioneller **Override** wirkt wie ein redaktioneller Basiswert: die Gene
 die Kennzeichnung entfällt, solange er steht; der bereits generierte Wert bleibt gespeichert und
 wird nur nicht mehr ausgespielt. Wird der Override entfernt, rechnet der Compute wieder — dass das
 keine neue, kostenpflichtige Anfrage auslöst, ist Sache des Erzeugers und nicht dieses Mechanismus:
-der `imageDescriptionPixie` liest die gespeicherte Annotation der Zeile in `embeddings` und fragt
-den Dienst nur, wenn sie die Sprache nicht beantworten kann. Ein Erzeuger ohne eigenen Zwischenspeicher
+der `imageDescriptionPixie` liest die gespeicherte Annotation des Bildes (Tabelle `image_annotations`)
+und fragt den Dienst nur, wenn sie die Sprache nicht beantworten kann. Ein Erzeuger ohne eigenen Zwischenspeicher
 zahlt erneut. Abgedeckt in `test/models/content/attributes/computed_generated_test.rb` („an override
 ends the generation and the marking, and removing it brings both back").
 
@@ -184,9 +184,12 @@ Wird ein Companion-Attribut auf einen anderen Dienst umgestellt, passiert an Bes
 zunächst nichts: die Konfigurationsänderung allein plant keinen Recompute ein. Sobald aber etwas
 einen auslöst — ein Import, der eine Abhängigkeit ändert, eine Redaktion, die das Basisattribut
 leert, oder der Backfill —, wird der Inhalt vom neuen Dienst neu annotiert. Beim
-`imageDescriptionPixie` liegt die gespeicherte Annotation je externem System
-(`Datacycle::Feature::Embedding::Base.stored_annotation`), der neue Dienst sieht also keine und
-fragt kostenpflichtig neu an; die alte Zeile bleibt erhalten, ein Rückwechsel kostet nichts.
+`imageDescriptionPixie` liegt die gespeicherte Annotation je Bild und externem System
+(`DataCycleCore::ImageAnnotation`; welches System gefragt wird, sagt `:ai_lector: :annotation_source:`),
+der neue Dienst sieht also keine und fragt kostenpflichtig neu an; die alte Zeile bleibt erhalten, ein
+Rückwechsel kostet nichts. Ein anderes Modell desselben Systems lässt die gespeicherte Annotation
+gelten, nur ein neues Bild ersetzt sie. Die Kennzeichnung nennt den Dienst, dessen Antwort den Text
+geschrieben hat (`producer` der gespeicherten Annotation).
 
 Die Kennzeichnung sammelt dabei nicht: `contributor_generated` wird mit `:fallback: false`
 gerechnet, der Lauf speichert genau die aktuell wirksamen Agenten, und der vorherige Dienst

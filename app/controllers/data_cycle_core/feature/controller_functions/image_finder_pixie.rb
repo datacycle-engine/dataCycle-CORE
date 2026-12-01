@@ -27,7 +27,7 @@ module DataCycleCore
           raise CanCan::AccessDenied unless DataCycleCore::Feature::ImageFinderPixie.allowed?(@content)
 
           @contents = image_finder_answer([]) { DataCycleCore::Feature::ImageFinderPixie.similar_images(@content, current_user) }
-          preload_watch_lists(@contents)
+          preload_watch_list_memberships(@contents)
           @total = @contents.size
           @total = image_finder_answer(@total) { DataCycleCore::Feature::ImageFinderPixie.similar_images_total(@content, current_user) } if @total >= DataCycleCore::Feature::ImageFinderPixie.similar_count
           @more_params = DataCycleCore::Feature::ImageFinderPixie.similar_images_dashboard_params(@content) if @total.to_i > @contents.size

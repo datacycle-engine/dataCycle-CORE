@@ -105,7 +105,8 @@
       </div>
     </div>
 
-    <%= render 'data_cycle_core/contents/editors/attribute', key: time_key, definition: {}, value: nil, options: merge_class_in_options(options, 'object embedded_object'), content: content do %>
+    <%# the overlay and aggregate checkboxes show only the outer block: its dc-overlay or dc-aggregate class would keep this one hidden %>
+    <%= render 'data_cycle_core/contents/editors/attribute', key: time_key, definition: {}, value: nil, options: merge_class_in_options(options&.except('class'), 'object embedded_object'), content: content do %>
       <%= embedded_editor_header(**local_assigns.merge({ key: time_key, definition: time_definition })) %>
 
       <div

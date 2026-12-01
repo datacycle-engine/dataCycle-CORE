@@ -62,16 +62,29 @@ module DataCycleCore
       assert_select 'turbo-frame#ai-cockpit-chats' do
         assert_select 'section' do
           assert_select 'h2', text: 'Weiter, wo ihr aufgehört habt'
-          assert_select '.ac-empty button[data-ai-cockpit-prompt=?]', 'Welche Veranstaltungen laufen am Wochenende?'
+          # the mark of a first visit, together with the workflows tile's (_welcome.scss)
+          assert_select '.ac-empty.ac-chats-empty button[data-ai-cockpit-prompt=?]', 'Welche Veranstaltungen laufen am Wochenende?'
         end
-        assert_select 'a.ac-link', false
+        assert_select 'a.ac-link, a.ac-tile__link', false
       end
 
       get_workflows_frame
 
       assert_select 'turbo-frame#ai-cockpit-workflows' do
         assert_select '.ac-workflows-empty a[href=?]', new_n8n_session_path(return_to: '/n8n/workflow/new')
+        # nothing to add beside the heading, or to lay out as tiles or a list
+        assert_select '.ac-workflows-actions', false
+        # a first visit's line, which takes the card's place below 640 px
+        assert_select '.ac-workflows-empty + .ac-workflows-empty-compact' do
+          assert_select '.ac-workflows-empty-compact__title', text: 'Noch keine Workflows'
+          assert_select 'a[href=?]', new_n8n_session_path(return_to: '/n8n/workflow/new'), text: 'In n8n anlegen'
+        end
       end
+
+      start_page = DataCycleCore::Feature::AiCockpit.start_page
+      DataCycleCore::Feature::AiCockpit.stub(:start_page, start_page.merge(links: start_page[:links].merge(templates: 'https://templates.example.com'))) { get_workflows_frame }
+
+      assert_select '.ac-workflows-empty-compact a[href=?]', 'https://templates.example.com', text: 'Mit einer Vorlage starten'
     end
 
     test "the workflows tile shows a member's own workflows to switch and open, and the shared ones to look at" do
@@ -84,41 +97,148 @@ module DataCycleCore
 
       assert_response :success
       assert_select 'turbo-frame#ai-cockpit-workflows section' do
-        assert_select '.ac-tile__header a.ac-link[href=?]', new_n8n_session_path, text: 'Alle in n8n'
+        # n8n, a new workflow without the templates a project leaves unlinked, and tiles or a list
+        assert_select '.ac-tile__header .ac-workflows-actions' do
+          assert_select 'a.ac-workflows-actions__n8n[href=?]', new_n8n_session_path, text: 'n8n öffnen'
+          assert_select 'a.ac-workflow-new--header[href=?]', new_n8n_session_path(return_to: '/n8n/workflow/new'), text: 'Neuer Workflow'
+          assert_select '.ac-view-switch[role=group][aria-label=?][data-ai-cockpit-workflows-view=?] button[data-view]', 'Darstellung der Workflows', DataCycleCore::AiCockpitHelper::WORKFLOWS_VIEW_STORAGE_KEY do |buttons|
+            assert_equal ['tiles', 'list'], buttons.pluck('data-view')
+            assert_equal ['Als Kacheln', 'Als Liste'], buttons.pluck('aria-label')
+          end
+        end
         assert_equal(['Meine Workflows', 'Gemeinsame Workflows'], css_select('h3').map { |heading| heading.text.strip })
 
-        assert_select '#ac-workflows-own + .ac-workflow-grid' do
-          assert_select 'article.ac-workflow', 1 do
-            assert_select '.ac-workflow__trigger', text: /Mo\., 7:00/
-            assert_select 'button#ac-switch-own1[role=switch][aria-checked=true][aria-label=?][data-ai-cockpit-switch=?]', 'Zeitplan Wochenbericht aktiv', ai_cockpit_workflow_active_path('own1')
-            assert_select '.ac-badge--error', text: 'Fehler'
+        assert_select '#ac-workflows-own ~ .ac-workflow-grid' do
+          assert_select 'article.ac-workflow#ac-workflow-own1.ac-workflow--error', 1 do
             assert_select 'h4', text: 'Wochenbericht'
             assert_select '.ac-workflow__text', text: /Wochenbericht, described/
-            assert_select 'a.ac-workflow__log[href=?]', new_n8n_session_path(return_to: '/n8n/workflow/own1/executions/41')
-            assert_select 'a.ac-workflow__action[href=?]', new_n8n_session_path(return_to: '/n8n/workflow/own1'), text: 'Bearbeiten'
+            # the last run links its log in n8n, the schedule says when it runs
+            assert_select '.ac-workflow__state a.ac-workflow__status.ac-workflow__status--error[href=?][title=?]', new_n8n_session_path(return_to: '/n8n/workflow/own1/executions/41'), 'Protokoll öffnen', text: 'Fehler · gestern 10:00'
+            assert_select '.ac-workflow__plan', text: 'Zeitplan: Mo., 7:00'
+            assert_select '.ac-workflow__actions' do
+              assert_select 'button#ac-switch-own1.ac-switch[role=switch][aria-checked=true][aria-label=?][data-ai-cockpit-switch=?]', 'Zeitplan Wochenbericht aktiv', ai_cockpit_workflow_active_path('own1')
+              assert_select 'a.ac-workflow__action[href=?][title=?]', new_n8n_session_path(return_to: '/n8n/workflow/own1'), 'In n8n bearbeiten', text: 'Bearbeiten'
+            end
           end
-          assert_select '.ac-workflow-new[href=?]', new_n8n_session_path(return_to: '/n8n/workflow/new')
+          # without templates the tile adds a blank workflow straight away
+          assert_select 'a.ac-workflow-new--tile[href=?]', new_n8n_session_path(return_to: '/n8n/workflow/new'), text: 'Neuer Workflow'
         end
 
-        assert_select '#ac-workflows-shared + .ac-workflow-grid' do
-          assert_select 'article.ac-workflow', 1 do
-            assert_select '.ac-workflow__trigger', text: /Täglich, 8:00/
+        assert_select '#ac-workflows-shared ~ .ac-workflow-grid' do
+          assert_select 'article.ac-workflow.ac-workflow--idle', 1 do
             assert_select 'h4', text: 'Wetterbericht'
-            assert_select '.ac-badge--idle', text: 'Bereit'
+            assert_select 'span.ac-workflow__status', text: 'Noch nicht gelaufen'
+            assert_select '.ac-workflow__plan', text: 'Zeitplan: Täglich, 8:00'
             assert_select '[role=switch], a', false
           end
           assert_select '.ac-workflow-new', false
         end
+        # the list's head, which the tiles hide
+        assert_select '.ac-workflow-list-head[aria-hidden=true]', 2
       end
 
-      # "Auf einen Blick" comes along: the shared workflow runs next, the own one failed
+      # the briefing under the greeting comes along: the own workflow failed yesterday
+      assert_select 'turbo-frame#ai-cockpit-workflows turbo-stream[action=replace][target=ac-greeting-lead] template' do |template|
+        lead = Nokogiri::HTML5.fragment(template.first.inner_html).at_css('p#ac-greeting-lead.ac-briefing')
+
+        assert_equal 'Wochenbericht ist gestern um 10:00 fehlgeschlagen.', lead.text.squish
+        assert_equal '#ac-workflow-own1', lead.at_css('a.ac-briefing__name--error')['href']
+      end
+
+      # "Auf einen Blick" comes along with the shared workflow, which runs next
       assert_select 'turbo-frame#ai-cockpit-workflows turbo-stream[action=replace][target=ac-glance] template' do |template|
         glance = Nokogiri::HTML5.fragment(template.first.inner_html)
 
-        assert_equal 'Wetterbericht, Morgen 8:00', glance.at_css('.ac-glance__row-text').text.strip
-        assert_equal '1 Workflow mit Fehler', glance.at_css('.ac-glance__error').text.strip
-        assert_equal new_n8n_session_path(return_to: '/n8n/workflow/own1/executions/41'), glance.at_css('a.ac-glance__log')['href']
+        assert_equal 'Wetterbericht, Morgen 8:00', glance.at_css('.ac-glance__next-text').text.strip
+        # the one the page brought rose with it, this one replaces it in place (_rise.scss)
+        assert_not glance.at_css('aside#ac-glance').key?('data-ac-rise')
       end
+    end
+
+    test 'where the start page links templates, a new workflow opens a menu: blank or from a template' do
+      grant_ai_cockpit(@tester)
+      own_n8n_account
+      sign_in(@tester)
+      now = Time.zone.local(2026, 10, 28, 10)
+      start_page = DataCycleCore::Feature::AiCockpit.start_page
+
+      DataCycleCore::Feature::AiCockpit.stub(:start_page, start_page.merge(links: start_page[:links].merge(templates: 'https://templates.example.com'))) do
+        travel_to(now) { get_workflows_frame(member_and_shared_workflows(now)) }
+      end
+
+      # the tile's menu opens where the tile was clicked
+      { header: false, tile: true }.each do |placement, at_pointer|
+        assert_select "button.ac-workflow-new--#{placement}[aria-haspopup=menu][aria-controls=ac-new-workflow-#{placement}]"
+        assert_select "#ac-new-workflow-#{placement}.ac-popover[role=menu][hidden]" do |menus|
+          assert_equal at_pointer, menus.first.key?('data-at-pointer')
+          assert_select 'a[role=menuitem]' do |items|
+            assert_equal [new_n8n_session_path(return_to: '/n8n/workflow/new'), 'https://templates.example.com'], items.pluck('href')
+            assert_equal(['Leer anlegen', 'Aus Vorlage'], items.map { |item| item.text.strip })
+          end
+        end
+      end
+    end
+
+    test 'a card whose last run succeeded links the result its workflow set in n8n, own or shared, in the tile as in JSON' do
+      grant_ai_cockpit(@tester)
+      own_n8n_account
+      sign_in(@tester)
+      fake = DataCycleCore::N8nPublicApiFake
+      owner = N8N_OWNER_CREDENTIALS.first
+      apis = {
+        'jane@example.com' => fake.new(
+          workflows: [fake.workflow('own1', name: 'Event-Newsletter erstellen', project_id: 'project-jane@example.com'), fake.workflow('own2', project_id: 'project-jane@example.com')],
+          executions: { 'own1' => fake.execution('41', 'own1', 'success', 1.hour.ago), 'own2' => fake.execution('42', 'own2', 'success', 2.hours.ago) },
+          custom_data: { '41' => { 'resultUrl' => 'https://datacycle.example.com/things/1', 'resultLabel' => 'Entwurf öffnen' }, '42' => { 'resultUrl' => 'javascript:alert(1)' } }
+        ),
+        owner => fake.new(
+          workflows: [fake.workflow('shared1', name: 'Wetterbericht', project_id: "project-#{owner}")],
+          executions: { 'shared1' => fake.execution('43', 'shared1', 'success', 3.hours.ago) },
+          custom_data: { '43' => { 'resultUrl' => 'https://example.com/weather' } }
+        )
+      }
+
+      get_workflows_frame(apis)
+
+      assert_select '#ac-workflow-own1 .ac-workflow__text', text: /\AEvent-Newsletter erstellen, described\s+Entwurf öffnen\z/ do
+        assert_select 'a.ac-workflow__result[href=?][aria-describedby=?]', 'https://datacycle.example.com/things/1', 'ac-workflow-own1-title', text: 'Entwurf öffnen'
+      end
+      assert_select '#ac-workflow-own2 .ac-workflow__result', false
+      assert_select '#ac-workflow-shared1 a.ac-workflow__result[href=?]', 'https://example.com/weather', text: 'Ergebnis öffnen'
+
+      with_n8n_logins(apis) { DataCycleCore::OpenRouterUsage.stub(:current, nil) { get(ai_cockpit_workflows_path, headers: { 'Accept' => 'application/json' }) } }
+
+      executions = response.parsed_body['groups'].flat_map { |group| group['cards'] }.to_h { |card| [card['id'], card['last_execution']] }
+
+      assert_equal ['https://datacycle.example.com/things/1', 'Entwurf öffnen'], executions['own1'].values_at('result_url', 'result_label')
+      # the label defaults as on the card
+      assert_equal ['https://example.com/weather', 'Ergebnis öffnen'], executions['shared1'].values_at('result_url', 'result_label')
+      assert_not executions['own2'].key?('result_url')
+      assert_not executions['own1'].key?('result_link')
+    end
+
+    test 'a card last read while n8n does not answer shows no result link, which may be outdated' do
+      grant_ai_cockpit(@tester)
+      own_n8n_account
+      sign_in(@tester)
+      fake = DataCycleCore::N8nPublicApiFake
+      apis = {
+        'jane@example.com' => fake.new(
+          workflows: [fake.workflow('own1', project_id: 'project-jane@example.com')],
+          executions: { 'own1' => fake.execution('41', 'own1', 'success', 1.hour.ago) },
+          custom_data: { '41' => { 'resultUrl' => 'https://example.com/drafts/41' } }
+        ),
+        N8N_OWNER_CREDENTIALS.first => fake.new
+      }
+
+      get_workflows_frame(apis)
+
+      assert_select 'a.ac-workflow__result[href=?]', 'https://example.com/drafts/41'
+
+      get_workflows_frame({})
+
+      assert_select 'article.ac-workflow--stale'
+      assert_select 'a.ac-workflow__result', false
     end
 
     test 'whoever works in n8n as its owner switches the shared workflows, whose failures link their log' do
@@ -135,10 +255,9 @@ module DataCycleCore
 
       assert_equal(['Gemeinsame Workflows'], css_select('h3').map { |heading| heading.text.strip })
       assert_select 'button#ac-switch-shared1[role=switch]'
-      assert_select 'a.ac-workflow__log[href=?]', new_n8n_session_path(return_to: '/n8n/workflow/shared1/executions/7')
-      assert_select 'turbo-stream template' do |template|
-        assert_includes template.first.inner_html, 'ac-glance__log'
-      end
+      assert_select 'a.ac-workflow__status[href=?]', new_n8n_session_path(return_to: '/n8n/workflow/shared1/executions/7')
+      # n8n's owner adds workflows to the shared ones
+      assert_select '.ac-workflows-actions .ac-workflow-new--header'
     end
 
     test "a member sees a shared workflow's failure without a link to its log, and its run as running" do
@@ -158,15 +277,13 @@ module DataCycleCore
 
       assert_equal(['Meine Workflows', 'Gemeinsame Workflows'], css_select('h3').map { |heading| heading.text.strip })
       assert_select 'article.ac-workflow--running' do
-        assert_select '.ac-workflow__trigger', text: 'Gestartet 9:58'
-        assert_select '.ac-badge--running', text: 'Läuft'
+        assert_select 'span.ac-workflow__status.ac-workflow__status--running', text: 'Läuft seit 9:58'
+        assert_select '.ac-workflow__text', text: 'Ihr müsst nicht warten. Wir melden uns, sobald er fertig ist.'
         assert_select 'a', false
       end
-      assert_select 'turbo-stream template' do |template|
-        glance = Nokogiri::HTML5.fragment(template.first.inner_html)
-
-        assert_equal 'Wetterbericht', glance.css('.ac-glance__row-text').last.text.strip
-        assert_nil glance.at_css('a')
+      assert_select 'article.ac-workflow--error span.ac-workflow__status', text: 'Fehler · heute 9:00'
+      assert_select 'turbo-stream[target=ac-glance] template' do |template|
+        assert_empty Nokogiri::HTML5.fragment(template.first.inner_html).css('a[href*="/executions/"]')
       end
     end
 
@@ -180,18 +297,25 @@ module DataCycleCore
       assert_response :service_unavailable
       assert_select 'turbo-frame#ai-cockpit-workflows [role=alert] button[data-ai-cockpit-tile-retry]'
       assert_select 'turbo-stream', false
+      # n8n still opens beside the heading, with nothing to add or lay out as tiles or a list
+      assert_select 'turbo-frame#ai-cockpit-workflows .ac-tile__header' do
+        assert_select 'a.ac-workflows-actions__n8n[href=?]', new_n8n_session_path, text: 'n8n öffnen'
+        assert_select '.ac-workflow-new, .ac-view-switch', false
+      end
 
-      travel_to(Time.zone.local(2026, 10, 28, 19, 20)) { get_workflows_frame(member_and_shared_workflows(Time.current)) }
-      get_workflows_frame({})
+      last_read = Time.zone.local(2026, 10, 28, 19, 20)
+      travel_to(last_read) { get_workflows_frame(member_and_shared_workflows(Time.current)) }
+      # within the 7 days AiCockpitWorkflows keeps the last read
+      travel_to(last_read + 1.hour) { get_workflows_frame({}) }
 
       assert_response :success
       assert_select '.ac-stale[role=alert]', text: /Stand von 19:20/
       assert_select '.ac-stale button[data-ai-cockpit-tile-retry]'
       assert_select 'article.ac-workflow--stale', 2
-      assert_select '.ac-badge--unknown', text: 'Status unbekannt', count: 2
-      assert_select '[role=switch], a.ac-workflow__action, a.ac-workflow__log', false
+      assert_select 'span.ac-workflow__status--unknown', text: 'Status unbekannt', count: 2
+      assert_select '.ac-workflow__plan, [role=switch], a.ac-workflow__action, a.ac-workflow__status', false
       assert_select 'turbo-stream template' do |template|
-        assert_no_match(/ac-glance__row/, template.first.inner_html)
+        assert_no_match(/ac-glance__next/, template.first.inner_html)
       end
     end
 
@@ -227,7 +351,7 @@ module DataCycleCore
 
       patch_switch('own1', {}, active: false)
 
-      assert_response :unauthorized
+      assert_response :forbidden
 
       grant(@tester, 'n8n_workflows')
 
@@ -252,12 +376,15 @@ module DataCycleCore
       travel_to(now) { get_chats_frame(chats) }
 
       assert_select 'turbo-frame#ai-cockpit-chats section' do
-        assert_select '.ac-tile__header a.ac-link[href=?]', 'https://ai.example.com', text: 'Alle Chats'
+        assert_select '.ac-tile__section--card .ac-tile__header a.ac-tile__link[href=?]', 'https://ai.example.com', text: 'Alle Chats'
         assert_select 'li a.ac-chat', 2
         assert_select 'li:first-child a.ac-chat[href=?]', 'https://ai.example.com/c/c1' do
+          # the aiCockpit's mark beside the start of the answer, a speech bubble
+          assert_select '.ac-chat__mark svg use[href="#ac-logo"]'
           assert_select '.ac-chat__title', text: 'Herbst-Events für den Newsletter'
           assert_select '.ac-chat__snippet', text: 'Zwölf Veranstaltungen gefunden.'
-          assert_select 'time.ac-chat__time[datetime=?]', chats.first.updated_at.iso8601, text: 'vor 2 Std.', count: 2
+          assert_select 'time.ac-chat__time[datetime=?]', chats.first.updated_at.iso8601, text: 'vor 2 Std.', count: 1
+          assert_select '.ac-chat__cta[aria-hidden=true]', text: 'Weiterschreiben'
         end
         assert_select 'li:last-child .ac-chat__snippet', false
         assert_select 'a.ac-chats__all[href=?]', 'https://ai.example.com', text: 'Alle Chats in Open WebUI'
@@ -293,6 +420,16 @@ module DataCycleCore
       sign_in(@tester)
 
       get ai_cockpit_workflows_path
+
+      assert_redirected_to ai_cockpit_path
+    end
+
+    # A tile has templates for HTML and JSON only: text/plain would raise ActionView::MissingTemplate.
+    test 'a tile asked for neither HTML nor JSON leads to the page' do
+      grant_ai_cockpit(@tester)
+      sign_in(@tester)
+
+      get ai_cockpit_chats_path, headers: { 'Accept' => 'text/plain' }
 
       assert_redirected_to ai_cockpit_path
     end

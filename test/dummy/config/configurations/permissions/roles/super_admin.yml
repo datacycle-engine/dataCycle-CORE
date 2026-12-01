@@ -1,5 +1,5 @@
 # the right the aiLector's dropdown and the pixies on its backend ask for (#47878,
-# Feature::Concerns::AiLectorPixie#model_allowed?), which projects grant as "data.pixies verwenden"
+# Feature::Concerns::AiLectorPixie#model_allowed?), which projects grant as "dataPixies verwenden"
 ai_lector:
   actions:
     - :ai_lector

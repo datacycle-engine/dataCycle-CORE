@@ -50,6 +50,8 @@ de:
         action: Passwort festlegen
         instruction: Für Sie wurde ein Zugang angelegt, über den Sie Inhalte öffnen können, die mit Ihnen geteilt werden. Legen Sie über den folgenden Link Ihr Passwort fest und melden Sie sich danach mit Ihrer E-Mail-Adresse und diesem Passwort an.
         subject: Legen Sie Ihr Passwort fest
+        user_api:
+          instruction: Für Sie wurde ein Zugang angelegt. Legen Sie über den folgenden Link Ihr Passwort fest und melden Sie sich danach mit Ihrer E-Mail-Adresse und diesem Passwort an.
         validity:
           one: Der Link ist %{count} Stunde gültig. Danach können Sie auf der Anmeldeseite über „%{link}“ einen neuen anfordern.
           other: Der Link ist %{count} Stunden gültig. Danach können Sie auf der Anmeldeseite über „%{link}“ einen neuen anfordern.

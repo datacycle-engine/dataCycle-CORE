@@ -73,6 +73,24 @@ module DataCycleCore
         assert_equal 'block', @content.embedded_creative_work.first.reload.name
       end
 
+      # the targetingPixie's teaser (#47876): EmbeddedCopyActions#copySource posts the source item's form
+      # data with derivedBlockFields applied, translated fields under [translations][<locale>]
+      test 'a block derived from another carries the replaced fields and no id of its source' do
+        copy = Nokogiri::HTML.fragment(render_embedded(
+          duplicated_content: true,
+          embedded_template: 'Embedded-Creative-Work-2',
+          copy_data: {
+            'datahash' => { 'id' => @content.embedded_creative_work.first.id, 'template_name' => 'Embedded-Creative-Work-2', 'linked_place' => [''] },
+            'translations' => { 'de' => { 'name' => 'Teaser', 'description' => '<p>Kurz und bündig.</p>' } }
+          }
+        )['html'])
+
+        assert_equal 'Teaser', field_value(copy, '[name]')
+        assert_includes field_value(copy, '[description]'), 'Kurz und bündig.'
+        assert_empty copy.css('input[type="hidden"][name$="[id]"]')
+        assert_equal 'block', @content.embedded_creative_work.first.reload.name
+      end
+
       # nested items arrive as an array in the JSON body, not indexed as a form submit sends them
       test 'a copy keeps every nested item of the form, identical ones included' do
         content = DataCycleCore::TestPreparations.create_content(

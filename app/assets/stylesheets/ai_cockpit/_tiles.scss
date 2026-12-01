@@ -1,20 +1,30 @@
 @use "mixins" as *;
 
-// Chats and workflows, side by side from 1024 px and equally high there, so that an empty state
-// fills its column while a list keeps its own height.
+// "Auf einen Blick" and the chats side by side from 1024 px, as high as the higher of the two, the
+// workflows across the whole width below them. Without the chats "Auf einen Blick" lies across the
+// width (_glance.scss), as do the chats without it.
 .ac-tiles {
   display: flex;
   flex-direction: column;
-  gap: 28px;
-  margin-top: 28px;
+  gap: 20px;
+  margin-top: 20px;
 
   @include sm {
+    gap: 28px;
     margin-top: 48px;
   }
 
   @include lg {
-    flex-direction: row;
-    gap: 40px;
+    display: grid;
+    grid-template-columns: 320px minmax(0, 1fr);
+    gap: 48px 40px;
+
+    > .ac-tile--workflows,
+    > .ac-glance-tile:not(:has(+ .ac-tile--chats)),
+    > #ac-glance[hidden] + .ac-tile--chats,
+    > .ac-tile--chats:first-child {
+      grid-column: 1 / -1;
+    }
   }
 }
 
@@ -29,27 +39,23 @@
   }
 }
 
-.ac-tile {
-  @include lg {
-    flex: 1 1 420px;
-  }
-}
-
-.ac-tile--workflows {
-  @include lg {
-    flex-basis: 480px;
-  }
-}
-
 // a frame's answer fades in; its placeholder appears only if the answer takes a while
 turbo-frame[complete] .ac-tile__body {
   animation: ac-appear 200ms var(--ease-arrive);
 }
 
+// placeholders show only once a frame takes longer than 1.4 s, as the demo's: an answer that comes
+// sooner would have them flash in the middle of the page's rise (_rise.scss)
 .ac-tile__loading,
 .ac-chats-skeleton,
 .ac-workflows-skeleton {
-  animation: ac-appear 200ms var(--ease-arrive) 300ms both;
+  animation: ac-skeleton-wait 0s linear 1.4s backwards;
+}
+
+@keyframes ac-skeleton-wait {
+  from {
+    visibility: hidden;
+  }
 }
 
 .ac-tile__header {
@@ -64,6 +70,63 @@ turbo-frame[complete] .ac-tile__body {
   font-size: var(--text-h2);
   font-weight: 700;
   line-height: var(--text-h2--line-height);
+}
+
+// the heading of a tile that is a card, the chats' and "Auf einen Blick"
+:is(.ac-tile__section--card, .ac-glance-tile) {
+  > .ac-tile__header {
+    margin-bottom: 12px;
+    padding-inline: 2px;
+  }
+
+  .ac-tile__title {
+    font-size: 19px;
+    white-space: nowrap;
+  }
+}
+
+// a card around its heading and its body, inside which the body's own cards lose their card
+.ac-tile__section--card {
+  @include tile-card;
+
+  .ac-card,
+  .ac-empty {
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+}
+
+// the link beside the heading of a card: "Verbrauch", "Alle Chats", followed by an arrow that moves
+// on under the pointer
+.ac-tile__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  font-size: var(--text-small);
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--color-body-2);
+
+  &::after {
+    content: "→";
+    transition: translate 250ms var(--ease-arrive);
+  }
+
+  &:hover {
+    color: var(--color-ink);
+
+    &::after {
+      translate: 3px 0;
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-accent-text);
+    outline-offset: 2px;
+  }
 }
 
 .ac-tile__loading {

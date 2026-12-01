@@ -20,14 +20,13 @@ module DataCycleCore
         VERSION = Gem.loaded_specs['data_cycle_core']&.version&.to_s || '0.0.0'
 
         # Tools that take their result space exclusively from context[:base_query] and therefore run
-        # on EVERY mount that brings one: the StoredFilter inside an endpoint, the user's api
-        # visibility scope instance-wide (Mcp::ApiScope). One list for both servers rather than an
+        # on EVERY mount that brings one: the collection inside an endpoint, what the user sees in
+        # the backend instance-wide (Mcp::BackendScope). One list for both servers rather than an
         # enumeration per server -- otherwise a client cannot explain why the same question is
         # unanswerable on the global mount, and the two lists drift apart again with every new tool.
         #
-        # NOT here: `download` (it needs the id of a PERSISTED StoredFilter for the download URL,
-        # which does not exist instance-wide) and the tools that deliberately reach beyond any one
-        # result space (endpoint discovery, schema) -- those sit in the GlobalServer.
+        # NOT here: the tools that deliberately reach beyond any one result space (endpoint
+        # discovery, schema) -- those sit in the GlobalServer.
         SCOPED_TOOLS = [
           DataCycleCore::Mcp::Tools::SearchContents,
           DataCycleCore::Mcp::Tools::GetContent,
@@ -44,8 +43,8 @@ module DataCycleCore
 
         # On BOTH mounts, but not in SCOPED_TOOLS, because describe_endpoint is the only tool that
         # can also describe a result space OTHER than its own (endpoint_id): without an argument the
-        # mount's, with one that of any endpoint released to the user, whose base_query it then
-        # builds itself (Mcp::ApiScope).
+        # mount's, with one that of any endpoint the user may open, whose base_query it then builds
+        # itself (Mcp::BackendScope).
         #
         # On both mounts, because both questions are real: instance-wide "which endpoint suits my
         # question" (after list_endpoints, which deliberately measures no content volumes), and on
@@ -100,7 +99,7 @@ module DataCycleCore
             resource_templates: self.class::RESOURCE_TEMPLATES.map { |r| r.to_mcp_resource_template(description: r.description(locale:)) },
             # tool_names in the context: describe_endpoint judges the tools of THIS mount and must
             # not enumerate them itself -- a second list inside the tool would be silently wrong
-            # under write_enabled or at the next mount-specific tool (download, list_endpoints). Set
+            # under write_enabled or at the next mount-specific tool (list_endpoints). Set
             # here and not in initialize, because only tool_classes accounts for the release.
             # instructions likewise: describe_endpoint hands the very same text to clients that drop
             # the initialize result (Open WebUI v0.11).

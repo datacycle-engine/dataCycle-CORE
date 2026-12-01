@@ -55,5 +55,27 @@ module DataCycleCore
 
       css_classes.compact_blank.join(' ')
     end
+
+    # The dates the detail header and the tiles print as "von ... bis ...". The stored
+    # start_date/end_date are computed from the original schedule only, so a template whose
+    # start_date derives from an overlay-capable schedule (the tourism Event's event_schedule) takes
+    # them from the effective schedule, event_schedule_overlay: an override replaces the original,
+    # an add extends it. An override without an end leaves end_date nil on purpose, rather than
+    # pairing the override's start with the original's end.
+    #
+    # @param content [DataCycleCore::Content::Content]
+    # @return [Array(ActiveSupport::TimeWithZone, ActiveSupport::TimeWithZone)] start and end date, each may be nil
+    def event_period_dates(content)
+      schedule_key = content.properties_for('start_date')&.dig('compute', 'parameters')&.first
+
+      return [content.try(:start_date), content.try(:end_date)] unless schedule_key.present? && content.properties_for(schedule_key)&.dig('features', 'overlay', 'allowed')
+
+      parameters = [schedule_key + DataCycleCore::MasterData::Templates::Extensions::Overlay::VIRTUAL_OVERLAY_POSTFIX]
+
+      [
+        DataCycleCore::Utility::Virtual::Schedule.start_date(virtual_parameters: parameters, content:),
+        DataCycleCore::Utility::Virtual::Schedule.end_date(virtual_parameters: parameters, content:)
+      ]
+    end
   end
 end

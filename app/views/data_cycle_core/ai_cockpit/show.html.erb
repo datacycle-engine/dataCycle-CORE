@@ -13,19 +13,21 @@
 
       <% if ai_cockpit_openwebui_url %>
         <%= render 'data_cycle_core/ai_cockpit/composer' %>
-        <%= render 'data_cycle_core/ai_cockpit/prompts' %>
+        <%= render 'data_cycle_core/ai_cockpit/example_prompts' %>
       <% end %>
-
-      <%= render 'data_cycle_core/ai_cockpit/glance', usage: @usage, workflows: nil %>
     </div>
 
     <%# the tiles' frames have target _top so that their links leave the page; data-turbo="false" keeps those plain links: %>
     <%# inside a frame Turbo follows and prefetches links even with Drive off, so a hover over "Leer anlegen" would %>
     <%# sign the user in to n8n and a click render n8n into this page %>
+    <%# "Auf einen Blick" beside the chats, the workflows across the whole width below them (_tiles.scss) %>
     <div class="ac-tiles" data-turbo="false">
+      <%= render 'data_cycle_core/ai_cockpit/glance', usage: @usage, workflows: nil %>
+
       <% if ai_cockpit_openwebui_url %>
-        <%= turbo_frame_tag 'ai-cockpit-chats', src: ai_cockpit_chats_path, loading: :lazy, target: '_top', class: 'ac-tile ac-tile--chats' do %>
-          <%= render layout: 'data_cycle_core/ai_cockpit/tile', locals: { id: 'ac-chats', title: t('data_cycle_core.ai_cockpit.chats.title'), loading: t('data_cycle_core.ai_cockpit.chats.loading') } do %>
+        <%# loads with the page as the workflows do, since a first visit's welcome needs both answers (_welcome.scss) %>
+        <%= turbo_frame_tag 'ai-cockpit-chats', src: ai_cockpit_chats_path, target: '_top', class: 'ac-tile ac-tile--chats' do %>
+          <%= render layout: 'data_cycle_core/ai_cockpit/tile', locals: { id: 'ac-chats', title: t('data_cycle_core.ai_cockpit.chats.title'), loading: t('data_cycle_core.ai_cockpit.chats.loading'), card: true } do %>
             <%= render 'data_cycle_core/ai_cockpit/chats_skeleton' %>
           <% end %>
         <% end %>
@@ -45,6 +47,7 @@
 
   <%= render 'data_cycle_core/ai_cockpit/footer' %>
   <%= render 'data_cycle_core/ai_cockpit/tab_bar' %>
+  <%= render 'data_cycle_core/ai_cockpit/composer_dock' if ai_cockpit_openwebui_url %>
   <%= render 'data_cycle_core/ai_cockpit/tile_error' %>
 
   <%= render 'data_cycle_core/ai_cockpit/toasts' if ai_cockpit_workflows? %>

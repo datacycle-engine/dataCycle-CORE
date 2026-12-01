@@ -323,7 +323,9 @@ $fa-font-path: '/assets';
       flex: 0;
       padding: 8px;
 
-      button {
+      // the toolbar's own buttons, not the rows of the dataPixies' dropdown it opens: those keep
+      // their indent under the pixie's title (_ai_lector.scss, #47876)
+      button:not(.dropdown-pane *) {
         padding: 3px 5px;
         margin: 0;
       }

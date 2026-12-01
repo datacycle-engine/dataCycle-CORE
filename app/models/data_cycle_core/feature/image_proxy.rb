@@ -29,8 +29,17 @@ module DataCycleCore
           )
         end
 
+        # The url of one variant of the image a content stands for: a signed imgproxy url under
+        # /asset/, or for the original variant the unprocessed source itself.
+        #
+        # @param content [DataCycleCore::Thing]
+        # @param variant [String] a key of the instance's image_proxy config, e.g. default, web, original
+        # @param image_processing [Hash] imgproxy options replacing the variant's configured processing
+        # @return [String, nil] nil unless the feature is enabled, the content's template is supported,
+        #   it has an asset or a content_url, and the instance configures the variant
         def process_image(content:, variant:, image_processing: {})
           return unless processable?(content:, variant:)
+          return original_url(content) if variant == 'original'
 
           image_processing = image_processing.presence || config.dig(variant, 'processing')
           target_url = [
@@ -91,7 +100,7 @@ module DataCycleCore
         def image_file_extension(content, variant, processing)
           if processing&.dig('format').present?
             ext_name = processing['format']
-          elsif ['default', 'original'].include?(variant)
+          elsif variant == 'default'
             orig_url = content.content_url
             ext_name = orig_url.present? ? File.extname(orig_url)&.split('.')&.last : ''
           end
@@ -106,17 +115,7 @@ module DataCycleCore
 
           key = [ENV['IMGPROXY_KEY']].pack('H*')
           salt = [ENV['IMGPROXY_SALT']].pack('H*')
-
-          application_url = Addressable::URI.parse(Rails.application.config.asset_host)
-
-          url = [
-            application_url.to_s,
-            'things',
-            content.id,
-            'asset',
-            'content'
-          ].join('/')
-
+          url = source_url(content)
           cachebuster = content.cache_valid_since.to_i
           preset = processing['preset'] || 'default'
           resize_type = processing['resize_type']
@@ -130,6 +129,27 @@ module DataCycleCore
 
           digest = OpenSSL::Digest.new('sha256')
           Base64.urlsafe_encode64(OpenSSL::HMAC.digest(digest, key, "#{salt}#{path}")).tr('=', '')
+        end
+
+        # The unprocessed source, for a client that crops with an image proxy of its own: cropping from
+        # the default variant instead waits for imgproxy to render that at full size first (#52392).
+        # Such a proxy caches by url, so the url carries cache_valid_since as of its last compute,
+        # which a change of content_url, name or slug triggers.
+        #
+        # @param content [DataCycleCore::Thing]
+        # @return [String] e.g. https://example.com/things/<id>/asset/content?cachebuster=1783801317
+        def original_url(content)
+          "#{source_url(content)}?cachebuster=#{content.cache_valid_since.to_i}"
+        end
+
+        # The url imgproxy fetches every variant's source from. ContentsController#asset redirects it
+        # to the content's file: its content_url, for a video or PDF its preview image. Not
+        # asset/original, which that action redirects to the thumbnail.
+        #
+        # @param content [DataCycleCore::Thing]
+        # @return [String] e.g. https://example.com/things/<id>/asset/content
+        def source_url(content)
+          [Addressable::URI.parse(Rails.application.config.asset_host).to_s, 'things', content.id, 'asset', 'content'].join('/')
         end
       end
     end

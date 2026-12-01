@@ -68,6 +68,12 @@ de:
         Logisches ODER über die angegebenen Teilfilter.
 
         Beispiel: `union: [ {search: "a"}, {search: "b"} ]`.
+      intersection: |
+        Logisches UND über die angegebenen Teilfilter. Anders als in einem einzelnen Filterobjekt darf
+        derselbe Schlüssel mehrfach vorkommen, z.B. zwei Bedingungen auf `graph.aggregateRating`, die
+        jeweils eine andere Bewertung treffen dürfen.
+
+        Beispiel: `intersection: [ {graph: {aggregateRating: {...}}}, {graph: {aggregateRating: {...}}} ]`.
       geo_box: |
         Bounding-Box.
 
@@ -375,8 +381,8 @@ de:
         search_description: "Sucht den Benutzer mit der E-Mail-Adresse, ohne Rücksicht auf Groß- und Kleinschreibung, unter den Benutzern, die der Aufrufer anzeigen darf. Für jede andere Adresse ist die Liste leer. POST hält die Adresse aus URLs und Zugriffsprotokollen heraus."
         search_response: "Der Benutzer mit der Adresse oder eine leere Liste."
         create_summary: "Benutzer anlegen."
-        create_description: "Legt einen neuen Benutzer an. Erfordert die Berechtigung :create_user."
-        create_response: "Der angelegte Benutzer samt Token."
+        create_description: "Legt einen neuen Benutzer an. Erfordert die Berechtigung :create_user, etwa als Administrator, oder eine Benutzergruppe, die **Benutzer erstellen (User-API)** vergibt. Wer Benutzer nur über eine solche Gruppe anlegt, schickt kein Passwort mit und bestimmt keinen Rang über dem eigenen, sonst lautet die Antwort 422. Der Benutzer bekommt eine E-Mail, über die er sein Passwort festlegt und die auch die Bestätigungs-E-Mail ersetzt; die Antwort enthält kein Token, und der Benutzer meldet sich mit diesem Passwort oder per Single Sign-On an."
+        create_response: "Der angelegte Benutzer, mit Token nur für Aufrufer mit :create_user."
         update_summary: "Angemeldeten Benutzer aktualisieren."
         update_description: "Aktualisiert den aktuell authentifizierten Benutzer."
         update_response: "Der aktualisierte Benutzer samt Token."

@@ -267,7 +267,7 @@ module DataCycleCore
       end
 
       # why the task asks for the unsorted things: the DISTINCT of #reattached next to the filter's
-      # ORDER BY thing_translations.content ->> 'name' is rejected by Postgres, so any instance that
+      # ORDER BY sort_translation.content ->> 'name' is rejected by Postgres, so any instance that
       # sorted its cleanup filter by name would have broken on the first run
       test 'the sorted things of a stored filter cannot be combined with the DISTINCT pass' do
         scope = sorted_collection.things.where(template_name: ['Artikel'])

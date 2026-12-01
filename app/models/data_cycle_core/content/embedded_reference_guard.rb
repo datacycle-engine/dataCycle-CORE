@@ -67,17 +67,25 @@ module DataCycleCore
         end
       end
 
-      # The item ids of data that #set_embedded links without writing the item: in a computed
-      # attribute, those of the blocks another content holds. The compute links such a block by its
-      # bare id, and from then on the block counts as this content's own, so a value passed for the
-      # attribute (#adoptable_embedded? names who passes one) would write over the other content's
-      # block.
+      # The item ids that #set_embedded links without writing the item: in a computed attribute,
+      # those of the blocks another content holds. The compute links such a block by its bare id,
+      # and from then on the block counts as this content's own, so a value passed for the attribute
+      # (#adoptable_embedded? names who passes one) would write over the other content's block.
       #
-      # @param field_name [String] the embedded attribute data is given for
-      # @return [Array<String>] item ids as data spells them
-      def link_only_embedded_ids(field_name, data)
+      # @param field_name [String] the embedded attribute the items are given for
+      # @param held_elsewhere_ids [Array<String>] the items' ids that #item_ids_held_by_other_contents
+      #   returns
+      # @return [Array<String>] item ids as the items spell them
+      def link_only_embedded_ids(field_name, held_elsewhere_ids)
         return [] if computed_property_names.exclude?(field_name)
 
+        held_elsewhere_ids
+      end
+
+      # The item ids of data whose blocks another content holds as well.
+      #
+      # @return [Array<String>] item ids as data spells them
+      def item_ids_held_by_other_contents(data)
         stored_ids = stored_embedded_ids(data)
         held_elsewhere = held_by_other_contents(stored_ids.values)
         stored_ids.filter_map { |item_id, stored_id| item_id if held_elsewhere.include?(stored_id) }

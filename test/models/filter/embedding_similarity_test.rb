@@ -122,6 +122,43 @@ module DataCycleCore
       assert_in_delta 0.04, distances.second.last, 0.0001
     end
 
+    # #47886: the duplicate check of a content with a radius or a schedule names its candidates
+    # itself, so the answer is every one of them within the bounds - however many lie closer in the
+    # whole space, and whatever :similar_to_limit: says.
+    test 'distances among given contents ignore the top-k limit and keep the bounds' do
+      nearer = create_embedded_content('AmongNearer', [0.96, 0.28, 0.0], @system)
+      farther = create_embedded_content('AmongFarther', [0.8, 0.6, 0.0], @system)
+      among = DataCycleCore::Thing.where(id: [@source.id, nearer.id, farther.id, @orthogonal.id, @other_space.id])
+
+      distances = with_configured_space do
+        DataCycleCore::EmbeddingSimilarity.stub(:configuration, { similar_to_limit: 1 }) do
+          DataCycleCore::EmbeddingSimilarity.build({ 'thing' => @source.id, 'max_distance' => 0.5 }).distances_among(among)
+        end
+      end
+
+      assert_equal [nearer.id, farther.id], distances.map(&:first), 'nearest first, without the source, the far one and the other space'
+      assert_in_delta 0.04, distances.first.last, 0.0001
+    end
+
+    # Ordered by distance, the statement would be one an HNSW index can answer - with at most
+    # hnsw.ef_search rows, or as many as an iterative scan reaches - where every given content is
+    # to be compared.
+    test 'distances among given contents are sorted after the query, not by it' do
+      statements = []
+      ActiveSupport::Notifications.subscribed(->(*, payload) { statements << payload[:sql] }, 'sql.active_record') do
+        with_configured_space do
+          DataCycleCore::EmbeddingSimilarity.build({ 'thing' => @source.id }).distances_among(DataCycleCore::Thing.where(id: @same.id))
+        end
+      end
+
+      assert_equal 1, statements.grep(/<=>/).size
+      assert_empty statements.grep(/<=>/).grep(/ORDER BY/i)
+    end
+
+    test 'an unresolvable source has no distances among contents' do
+      assert_empty DataCycleCore::EmbeddingSimilarity.new({ 'thing' => @without_embedding.id }).distances_among(DataCycleCore::Thing.all)
+    end
+
     # Where a duplicate ends and "similar" stops is a property of the model, so both bounds live on
     # the space's external system and move with it on a switch.
     test 'the distance bounds of a space come from its external system' do

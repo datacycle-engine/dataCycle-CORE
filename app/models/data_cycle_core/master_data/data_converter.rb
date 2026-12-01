@@ -236,6 +236,19 @@ module DataCycleCore
         raise ArgumentError, e.message
       end
 
+      # The tags and attributes a sanitization mode allows; an unknown or missing mode falls back
+      # to DEFAULT_SANITIZATION_MODE. One allowlist per mode, so saving and display allow the same
+      # tags.
+      #
+      # @param sanitization_mode [String, Symbol, nil] e.g. "full" or the editor size of a definition
+      # @return [Hash] { tags: Array<String>, attributes: Array<String> }
+      def self.sanitization_allowlist(sanitization_mode)
+        mode = sanitization_mode&.to_sym
+        mode = DEFAULT_SANITIZATION_MODE unless SANITIZE_TAGS.key?(mode)
+
+        { tags: SANITIZE_TAGS[mode], attributes: SANITIZED_ATTRIBUTES[mode] || [] }
+      end
+
       # Sanitizes an HTML string based on configured mode.
       #
       # @param value [String] Input HTML string
@@ -245,12 +258,7 @@ module DataCycleCore
         return if value.blank?
         return value unless DataCycleCore::Feature['StringSanitizer']&.enabled?
 
-        mode = sanitization_mode&.to_sym
-        mode = DEFAULT_SANITIZATION_MODE unless SANITIZE_TAGS.key?(mode)
-        tags = SANITIZE_TAGS[mode]
-        attributes = SANITIZED_ATTRIBUTES[mode] || []
-
-        sanitized_value = ActionController::Base.helpers.sanitize(value, tags:, attributes:)
+        sanitized_value = ActionController::Base.helpers.sanitize(value, **sanitization_allowlist(sanitization_mode))
 
         # Decode only the ampersand-escaping that ``sanitize`` applies to text,
         # so legitimate content stays readable (URLs with query params like

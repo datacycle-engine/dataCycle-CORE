@@ -1,6 +1,7 @@
 <% example = ai_cockpit_example_prompt %>
 
-<div class="ac-empty">
+<%# ac-chats-empty marks a first visit, together with the workflows tile's empty state (_welcome.scss) %>
+<div class="ac-empty ac-chats-empty">
   <span class="ac-empty__icon ac-empty__icon--tint"><%= ai_cockpit_icon(:message_square_text, size: 22, stroke_width: 2.1) %></span>
   <h3 class="ac-empty__title"><%= t('data_cycle_core.ai_cockpit.chats.empty_title') %></h3>
   <p class="ac-empty__text"><%= t('data_cycle_core.ai_cockpit.chats.empty_text') %></p>

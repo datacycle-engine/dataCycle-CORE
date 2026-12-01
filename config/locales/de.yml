@@ -439,6 +439,7 @@ de:
       save_and_change_language: Wollen Sie speichern und auf die neue Sprache wechseln?
       agbs: AGBs müssen akzeptiert werden!
       error: "Fehler:"
+      server_error: "Die Eingaben konnten wegen eines unerwarteten Fehlers nicht geprüft werden (%{status}). Bitte versuchen Sie es erneut oder wenden Sie sich an den Support."
       warning: "Warnung:"
       warnings_header: "Warnungen"
       warnings_intro: "Es sind Warnungen vorhanden:"
@@ -908,6 +909,7 @@ de:
     original_tooltip: Dieser Inhalt ist das Original und bleibt beim Zusammenführen bestehen
     with_score: "mit Score:"
     with_method: "mit Regel:"
+    judgement_reason: "KI-Urteil:"
     confirm_merge: Möchtest du diese Inhalte wirklich zusammenführen?
     merge_preview_hint_html: 'Dies ist eine reine Vorschau &ndash; hier können keine
       Felder bearbeitet oder übernommen werden. Der als <span
@@ -1037,13 +1039,92 @@ de:
       generate_for: Vorschläge für %{data} generieren
       focus_point_button_title: Fokuspunkt generieren
       focus_point_hint: Der annotationPixie bestimmt den Fokuspunkt aus der Bildanalyse.
+    data_pixies:
+      title: dataPixies
+    classification_pixie:
+      section_title: classificationPixie
+    compliance_pixie:
+      title: compliancePixie
+      content:
+        progress: "%{done} von %{total} Feldern geprüft"
+        apply: Ausgewählte Änderungen übernehmen
+        retry: Erneut prüfen
+        failed: Die Prüfung ist fehlgeschlagen.
+        applied:
+          zero: Kein Feld übernommen.
+          one: 1 Feld übernommen.
+          other: "%{count} Felder übernommen."
+        skipped_count:
+          one: "1 Feld übersprungen:"
+          other: "%{count} Felder übersprungen:"
+        reload_on_close: Die Seite wird beim Schließen neu geladen.
+        pending: Wird geprüft
+        skipped_reasons:
+          stale: inzwischen anderswo gespeichert, bitte erneut prüfen
+          not_editable: hier nicht bearbeitbar
+          not_eligible: nicht mehr für die Prüfung freigegeben
+          unchanged: unverändert
+        states:
+          pending: wartet
+          active: wird geprüft
+          failed: fehlgeschlagen
+          empty: leer
+          clean: keine Hinweise
+          findings:
+            one: 1 Hinweis
+            other: "%{count} Hinweise"
+      section_title: compliancePixie
+      review:
+        tabs:
+          findings: Hinweise
+          diff: Änderungen
+          final: Endfassung
+        diff:
+          current: Aktueller Text
+        select_all: Alle auswählen
+        reset: Zurücksetzen
+        apply: Übernehmen
+        copy: Endfassung kopieren
+        copy_failed: Kopieren ist fehlgeschlagen. Bitte die Endfassung von Hand markieren und kopieren.
+        disclaimer: Unterstützung, keine Rechtsberatung.
+        clean: Keine Auffälligkeiten gefunden.
+        empty: Das Feld enthält keinen Text zum Prüfen.
+        needs_evidence: Nur mit Nachweis zulässig (z. B. anerkanntes Umweltzeichen)
+        rule: Betroffene Vorgabe
+        suggestion: Vorschlag
+        remove: 'Vorschlag: Aussage entfernen'
+        manual_only: Nur manuell anpassbar.
+        frozen: Die Endfassung wurde von Hand geändert. Zurücksetzen, um wieder Vorschläge auszuwählen.
+        read_only: Dieser Text kann hier nicht geändert werden. Die Endfassung lässt sich kopieren.
+        read_only_source: Dieser Text kommt aus %{source} und kann hier nicht geändert werden. Bitte die Redaktion im Quellsystem informieren; die Endfassung lässt sich kopieren.
+        manual_reasons:
+          not_found: Die Textstelle wurde nicht gefunden.
+          cross_node: Die Textstelle reicht über eine Formatierung hinweg.
+          overlap: Die Textstelle überschneidet sich mit einem anderen Hinweis.
+          protected: Die Textstelle liegt in einem Platzhalter oder Inhaltslink.
+      no_fields: Dieser Inhalt hat in dieser Sprache keine prüfbaren Textfelder.
+      errors:
+        invalid_request: Die Anfrage ist ungültig.
+        forbidden: Dieses Feld darf nicht geprüft werden.
+        feature_unavailable: Das compliancePixie ist derzeit nicht verfügbar.
+        not_found: Der Inhalt wurde nicht gefunden.
+        invalid_field: Dieses Feld kann nicht geprüft werden.
+        invalid_check: Diese Prüfung ist für dieses Feld nicht konfiguriert.
+        duplicate_field: Ein Feld wurde mehrfach angegeben.
+        text_too_long: Der Text ist zu lang für eine Prüfung.
+        validation_failed: Die Änderungen konnten nicht gespeichert werden.
+        content_locked: Der Inhalt wird gerade von einer anderen Person bearbeitet.
+        concurrent_update: Der Inhalt wurde gleichzeitig gespeichert. Bitte erneut übernehmen.
+        invalid_provider_response: Die Prüfung lieferte kein verwertbares Ergebnis. Bitte erneut versuchen.
+        provider_unavailable: Das compliancePixie ist gerade nicht erreichbar. Bitte später erneut versuchen.
+        configuration_unavailable: Das compliancePixie ist gerade nicht verfügbar. Bitte an die Administration wenden.
     image_description_pixie:
       title: imageDescriptionPixie
-      section_title: Image Description Pixie
+      section_title: imageDescriptionPixie
       generate_for: Text für %{data} generieren
     description_pixie:
       title: descriptionPixie
-      section_title: Description Pixie
+      section_title: descriptionPixie
       generate_for: Text für %{data} generieren
     stock_pixie:
       title: stockPixie
@@ -1158,6 +1239,7 @@ de:
     different_locales: Die zwei Versionen wurden in unterschiedlichen Sprachen
       bearbeitet, Änderungen an übersetzten Attributen werden nicht
       berücksichtigt
+    not_comparable: Dieses Attribut kann nicht verglichen werden.
     restore:
       version:
         title: Diese Version wiederherstellen
@@ -1219,6 +1301,7 @@ de:
     editor: Bearbeiter
     last_editor: Letzter Bearbeiter
     concept_scheme_ids: Klassifizierungsbaum auswählen
+    show_child_concepts: Untergeordnete Klassifizierungen anzeigen
     copyright_notice: Urheberrechtsvermerk
     created_at: Erstellungsdatum
     updated_at: Aktualisierungsdatum
@@ -1522,6 +1605,10 @@ de:
       success: Die Klassifizierung wurde erfolgreich verschoben
       error: Die Klassifizierung konnte nicht verschoben werden
       confirm_tree_label_id: Die Klassifizierung wird in einen anderen Klassifizierungsbaum verschoben
+      cycle: Eine Klassifizierung kann nicht unter sich selbst oder eine ihrer
+        Unterklassifizierungen verschoben werden
+      busy: Die Klassifizierungen werden gerade an anderer Stelle verändert, etwa von
+        einem Import. Bitte versuchen Sie es in Kürze erneut
       button:
         tooltip: Sortierung anpassen
     merge:
@@ -1533,6 +1620,10 @@ de:
       ambiguous_external_system: Die Klassifizierungen sind unterschiedlich
         extern verknüpft. Es kann nur eine Verknüpfung übernommen werden,
         deshalb ist ein Zusammenführen nicht möglich
+      cycle: Eine Klassifizierung kann nicht mit sich selbst oder einer ihrer
+        Unterklassifizierungen zusammengeführt werden
+      busy: Die Klassifizierungen werden gerade an anderer Stelle verändert, etwa von
+        einem Import. Bitte versuchen Sie es in Kürze erneut
     classification_polygon:
       link_tooltip: verknüpfte GeoShape anzeigen
     stored_filter_usage:
@@ -1813,6 +1904,7 @@ de:
       wrong_object_type: "Objekt Type %{data} ist kein embedded Datentyp und hat keine
         'properties'."
       no_template: "Kein passendes Datentyp Template gefunden für %{name}."
+      template_not_allowed: "„%{template}“ ist hier nicht erlaubt und muss entfernt werden."
       no_fields: "Keine Felder für 'from-date' und/oder 'to-date' angegeben."
       convert_date: "Datum konnte nicht konvertiert werden, um die Zeitspanne zu validieren."
       daterange: "Ungültige Zeitspanne, 'von' (%{from}) ist nach 'bis' (%{to})."
@@ -1824,8 +1916,11 @@ de:
       required: "ist ein Pflichtfeld und muss ausgefüllt werden."
       unknown_activity_type: "Unbekannter Typ für Activity"
       unknown: Unbekannter Fehler
-      embedding_endpoint_error: Die Bildannotierung konnte nicht geladen werden.
-      embedding_forbidden_error: Der Zugriff auf die Bildannotierung wurde verweigert.
+      image_annotation_error: Fehler beim Abruf der Bildbeschreibung.
+      image_annotation_unreachable_image: "Fehler beim Abruf der Bildbeschreibung: Das Bild ist für den Anbieter nicht erreichbar."
+      image_annotation_missing_key: "Fehler beim Abruf der Bildbeschreibung: Für %{system} ist kein gültiger API-Key hinterlegt."
+      image_annotation_provider_error: "Fehler beim Abruf der Bildbeschreibung: %{system} meldet einen Fehler (%{status})."
+      image_annotation_no_source: "Fehler beim Abruf der Bildbeschreibung: Es ist kein Anbieter für die Bildbeschreibung eingerichtet."
       geocoding_endpoint_error: "GeoCoding: Der Endpunkt liefert keine Daten"
       geocoding_forbidden_error: "GeoCoding: Zugriff auf Endpunkt verweigert"
 
@@ -1877,8 +1972,8 @@ de:
       no_watchlist: Es wurde keine Inhaltssammlung gewählt
       content_duplication_invalid: "Das Duplikat konnte nicht erstellt werden!"
       bulk_update_error: Beim Speichern ist ein Fehler aufgetreten, bitte versuchen Sie es erneut
-      definition_mismatch: Die Versionen können nicht verglichen werden, weil die
-        Datendefinitionen nicht überein stimmen
+      diff_failed: Der Vergleich konnte nicht angezeigt werden.
+      restore_version_failed: Die Version konnte nicht wiederhergestellt werden.
       user_locked: Ein Benutzer mit dieser E-Mail existiert bereits und ist gesperrt.
         Bitte wenden Sie sich an einen Administrator, um den Benutzer
         freizuschalten.
@@ -2277,44 +2372,62 @@ de:
         day: Guten Tag, %{name}.
         evening: Guten Abend, %{name}.
         lead: Womit fangen wir heute an?
+        welcome: Willkommen, %{name}.
+        welcome_lead: Das aiCockpit kennt eure Daten aus dataCycle. Probiert es aus.
+      briefing:
+        success_html: "%{name} ist %{time} durchgelaufen."
+        failure_html: "%{name} ist %{time} fehlgeschlagen."
+        failure_untimed_html: "%{name} ist fehlgeschlagen."
+        failures_html: "%{name} sind zuletzt fehlgeschlagen."
+        failures_name: "%{count} Workflows"
+        weekend_html: "%{name} sind am Wochenende gelaufen, alle ohne Fehler."
+        weekend_name: "%{number} Workflows"
+        running_html: "%{name} läuft seit %{time}."
+        running_untimed_html: "%{name} läuft gerade."
+        today: heute um %{time}
+        yesterday: gestern um %{time}
+        weekday: am %{day} um %{time}
+        date: am %{day}. %{month} um %{time}
+        numbers: ['', Ein, Zwei, Drei, Vier, Fünf, Sechs, Sieben, Acht, Neun, Zehn, Elf, Zwölf]
       composer:
         label: Eure Frage an das aiCockpit
         placeholder: Fragt nach Events, Touren, Öffnungszeiten oder lasst Texte schreiben
         placeholder_mobile: Fragt nach Events, Touren oder Öffnungszeiten
         model: Modell
-        model_default: Standard
+        model_button: "Modell: %{model}"
+        model_menu: Modell wählen
+        model_question: Wie weit soll eure Frage fliegen?
+        suggestions: Vorschläge
+        suggestions_title: Womit fangen wir an?
         start: Chat starten
         start_mobile: Starten
-        sources: Datenquellen
-        hint: Öffnet in Open WebUI. Eure Frage, das Modell und die Datenquellen werden übernommen.
-        hint_mobile: Öffnet in Open WebUI mit Frage, Modell und Datenquellen.
+        sources: Meine Datenquellen
+        hint: Der Chat öffnet sich in Open WebUI, eure Frage kommt mit.
+        examples: Zum Ausprobieren
         too_long: Bitte kürzt die Frage
+        dock: Fragt das aiCockpit …
+        dock_label: "Zur Eingabe: eure Frage an das aiCockpit"
       glance:
         title: Auf einen Blick
         usage:
           monthly:
-            headline: Token im %{month}
-            budget: vom Monatsbudget
+            what: im %{month}
             gauge: "%{percent} Prozent des Monatsbudgets verbraucht"
           weekly:
-            headline: Token diese Woche
-            budget: vom Wochenbudget
+            what: diese Woche
             gauge: "%{percent} Prozent des Wochenbudgets verbraucht"
           daily:
-            headline: Token heute
-            budget: vom Tagesbudget
+            what: heute
             gauge: "%{percent} Prozent des Tagesbudgets verbraucht"
           total:
-            headline: Token bisher
-            budget: vom Budget
+            what: insgesamt
             gauge: "%{percent} Prozent des Budgets verbraucht"
+          unlimited:
+            what: im %{month}
+            gauge: "%{amount} verbraucht"
         view_usage: Verbrauch ansehen
         next_run: Nächster Lauf
         next_run_of: "%{name}, %{time}"
-        failures:
-          one: 1 Workflow mit Fehler
-          other: "%{count} Workflows mit Fehler"
-        to_list: Zur Liste
       chats:
         title: Weiter, wo ihr aufgehört habt
         loading: Chats werden geladen
@@ -2324,6 +2437,7 @@ de:
         try_example_hint: Füllt das Chatfeld mit „%{prompt}“
         all: Alle Chats
         all_mobile: Alle Chats in Open WebUI
+        continue: Weiterschreiben
       time:
         just_now: gerade eben
         minutes_ago: vor %{count} Min.
@@ -2333,6 +2447,9 @@ de:
         months: [Jan., Feb., März, Apr., Mai, Juni, Juli, Aug., Sep., Okt., Nov., Dez.]
         day_month: "%{day}. %{month}"
         day_month_year: "%{day}. %{month} %{year}"
+        today_short: heute %{time}
+        yesterday_short: gestern %{time}
+        weekday_short: "%{day} %{time}"
         today_at: Heute %{time}
         tomorrow_at: Morgen %{time}
         weekday_at: "%{day} %{time}"
@@ -2341,13 +2458,25 @@ de:
         title: Eure Workflows
         loading: Workflows werden geladen
         empty_title: Noch keine Workflows
-        empty_text: Startet mit einer Vorlage oder legt in n8n einen leeren Workflow an. Workflows, die für das aiCockpit freigegeben sind, erscheinen hier.
+        empty_text: Startet mit einer Vorlage oder legt in n8n einen leeren Workflow an. Sobald ihr einen für das aiCockpit freigebt, erscheint er hier.
+        empty_compact_template: Mit einer Vorlage starten
+        empty_compact_n8n: In n8n anlegen
         new_from_template: Aus Vorlage
         new_blank: Leer anlegen
-        marketplace: Fertige Workflows im feratelAIplus-Marktplatz
-        all: Alle in n8n
-        all_mobile: Alle Workflows in n8n
+        marketplace: Fertige Workflows im aiHangar-Marktplatz
+        open_n8n: n8n öffnen
         new: Neuer Workflow
+        new_hint: Leer oder aus einer Vorlage
+        view:
+          label: Darstellung der Workflows
+          tiles: Als Kacheln
+          tiles_title: Kacheln
+          list: Als Liste
+          list_title: Liste
+        list_head:
+          workflow: Workflow
+          status: Status
+          actions: Aktionen
         groups:
           own: Meine Workflows
           shared: Gemeinsame Workflows
@@ -2368,14 +2497,27 @@ de:
         undo: Rückgängig
         switch_failed: Schalten fehlgeschlagen
         status:
-          idle: Bereit
+          idle: Noch nicht gelaufen
           success: Erfolgreich
           error: Fehler
           running: Läuft
           canceled: Abgebrochen
           unknown: Status unbekannt
-        started_at: Gestartet %{time}
-        running_hint: Der Status aktualisiert sich von selbst.
+        status_at: "%{status} · %{time}"
+        running_since: Läuft seit %{time}
+        running_hint: Ihr müsst nicht warten. Wir melden uns, sobald er fertig ist.
+        result: Ergebnis öffnen
+        plan:
+          schedule: "Zeitplan: %{trigger}"
+          schedule_paused: Zeitplan pausiert
+          event: "Auslöser: bei neuem Event"
+          event_paused: Auslöser pausiert
+          manual: Startet auf Knopfdruck
+        log_title: Protokoll öffnen
+        live_title: Live in n8n ansehen
+        edit_title: In n8n bearbeiten
+        edit_locked: Läuft gerade – bearbeiten könnt ihr, sobald der Lauf fertig ist
+        retry: Erneut versuchen
         log: Protokoll
         edit: Bearbeiten
         view_in_n8n: Live in n8n
@@ -2405,8 +2547,8 @@ de:
         imprint: Impressum
         help: Hilfe
         privacy: Datenschutz
-        marketplace: Mehr Agenten und Workflows im feratelAIplus-Marktplatz
-        portal: Zum feratelAIplus-Portal
+        marketplace: Mehr Agenten und Workflows im aiHangar-Marktplatz
+        portal: Zum aiHangar-Portal
       theme:
         label: Darstellung
         system: "Darstellung: Auto"
@@ -2562,6 +2704,16 @@ de:
     guides:
       root: Entwickler-Guides
       overview: Übersicht
+
+    release_notes:
+      root: Release Notes
+      none: Für diese dataCycle-Installation liegen noch keine Release Notes vor.
+      permalink: Nur dieses Modul anzeigen
+      unread_badge: Neu
+      unread: Ungelesen
+      unread_count:
+        one: 1 ungelesen
+        other: "%{count} ungelesen"
 
     schema:
       root: Schema
@@ -3271,7 +3423,10 @@ de:
     data_cycle_core/error/filter/union_filter_recursion_error: "Fehler bei
       Suchparametern: Gespeicherte Suchen können nicht auf sich selbst filtern
       (unendliche Rekursion)."
+    data_cycle_core/error/filter/unknown_filter_method_error: "Fehler bei
+      Suchparametern: Die Suche enthält einen unbekannten Filter."
     data_cycle_core/error/bad_request_error: Ungültige Anfrage
+    database_unavailable: Vorübergehend nicht verfügbar, bitte versuchen Sie es in einigen Minuten erneut
   details:
     bild:
       open_url: URL öffnen

@@ -52,6 +52,7 @@ module DataCycleCore
         @content.external_system_syncs.find_by(id: switch_system_params[:external_system_sync_id])&.destroy
       else
         @content.update_columns(external_source_id: nil, external_key: nil)
+        @content.clear_mongo_source
       end
 
       @content.invalidate_self

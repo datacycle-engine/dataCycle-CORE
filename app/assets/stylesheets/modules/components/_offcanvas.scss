@@ -80,6 +80,16 @@
         text-overflow: ellipsis;
         flex: auto;
       }
+
+      // the release notes link's `Neu` (ReleaseNotesHelper), in the colour of the dot on the menu button
+      &.link-badge {
+        flex: none;
+        padding: 0.0625rem 0.4rem;
+        border-radius: var(--global-radius);
+        background: var(--warning-color);
+        font-size: 0.75rem;
+        font-weight: 600;
+      }
     }
 
     .heading {

@@ -2,5 +2,8 @@
   <%= link_to href, **local_assigns.fetch(:options, {}) do %>
     <span class="icon"><i class="<%= icon %>" aria-hidden="true"></i></span>
     <span class="title"><%= title %></span>
+    <% if local_assigns[:badge].present? %>
+      <span class="link-badge"><%= badge %></span>
+    <% end %>
   <% end %>
 </div>

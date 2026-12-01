@@ -20,14 +20,14 @@ module DataCycleCore
 
       I18n.with_locale(@source_locale) do
         @target_locale = @content.first_available_locale
-        I18n.with_locale(@target_locale) { @data_schema = @content.get_data_hash }
-        @diff_schema = @diff_source.diff(@data_schema)
+        @diff_schema = diff_by_attribute(@diff_source, @content, @target_locale)
 
         mark_translatable_changes_irrelevant(@diff_schema, @content) if @source_locale.to_s != @target_locale.to_s
 
         render
       rescue StandardError, SystemStackError => e
-        redirect_back_or_to(root_path, alert: helpers.tag.span(I18n.t('controllers.error.definition_mismatch', locale: helpers.active_ui_locale), title: "#{e.message.truncate(250)}\n\n#{e.backtrace.first(10).join("\n")}")) && return
+        Rails.error.report(e, handled: true)
+        redirect_back_or_to(root_path, alert: I18n.t('controllers.error.diff_failed', locale: helpers.active_ui_locale)) && return
       end
     end
 
@@ -44,18 +44,47 @@ module DataCycleCore
 
       I18n.with_locale(@source_locale) do
         @target_locale = @content.first_available_locale(@content.last_updated_locale)
-        I18n.with_locale(@target_locale) { @data_schema = @content.get_data_hash }
-        @diff_schema = @diff_source.diff(@data_schema) || {}
+        @diff_schema = diff_by_attribute(@diff_source, @content, @target_locale)
 
         mark_translatable_changes_irrelevant(@diff_schema, @content) if @source_locale.to_s != @target_locale.to_s
 
         render
       rescue StandardError, SystemStackError => e
-        redirect_back_or_to(root_path, alert: helpers.tag.span(I18n.t('controllers.error.definition_mismatch', locale: helpers.active_ui_locale), title: "#{e.message.truncate(100)}\n\n#{e.backtrace.first(5).join("\n")}"), allow_other_host: false) && return
+        Rails.error.report(e, handled: true)
+        redirect_back_or_to(root_path, alert: I18n.t('controllers.error.diff_failed', locale: helpers.active_ui_locale), allow_other_host: false) && return
       end
     end
 
     private
+
+    # Diffs each attribute of the source on its own: one that raises is marked not comparable ('!')
+    # and reported, and the others keep their changes. MasterData::Differs::Object itself stays
+    # strict, as saving and the duplicate check rely on its errors. An embedded diff is a list of
+    # changes, so its mark is [['!', nil]], see #mark_translatable_changes_irrelevant.
+    #
+    # @param source [DataCycleCore::Thing, DataCycleCore::Thing::History] read in the current locale
+    # @param target [DataCycleCore::Thing, DataCycleCore::Thing::History] read in target_locale
+    # @param target_locale [String, Symbol]
+    # @return [Hash{String => Array, Hash}] the changes by attribute, as MasterData::DiffData#diff_hash has them
+    def diff_by_attribute(source, target, target_locale)
+      source.property_definitions.each_with_object({}) do |(key, definition), diff_schema|
+        source_hash = attribute_data_hash(source, key)
+        target_hash = I18n.with_locale(target_locale) { attribute_data_hash(target, key) }
+        change = DataCycleCore::MasterData::Differs::Object.new(source_hash, target_hash, { key => definition }).diff_hash[key]
+
+        diff_schema[key] = change if change.present?
+      rescue StandardError, SystemStackError => e
+        Rails.error.report(e, handled: true, context: { attribute: key })
+        diff_schema[key] = key.in?(source.embedded_property_names) ? [['!', nil]] : ['!', nil]
+      end
+    end
+
+    # @return [Hash{String => Object}] the attribute as Content#to_h has it, empty where to_h leaves it out
+    def attribute_data_hash(content, key)
+      return {} if content.virtual_property?(key)
+
+      content.to_h_partial([key])
+    end
 
     # Across two locales a translatable value is compared with its translation, so its changes are
     # marked irrelevant ('0'). An embedded diff is a list of changes led by their mode, e.g.

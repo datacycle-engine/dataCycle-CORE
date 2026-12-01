@@ -172,7 +172,7 @@
 * Erstellen/Bearbeiten von Inhalten auf Basis eines anderen Inhalts als Vorlage
 * Textvorschläge für Kurzbeschreibung und Beschreibung aus den Daten eines Inhalts, in der Sprache der
   Bearbeitungsmaske und erst mit dem Speichern übernommen; Länge, Tonalität und Quellfelder pro
-  Inhaltstyp konfigurierbar, verfügbar mit demselben Recht wie die data.pixies (Feature
+  Inhaltstyp konfigurierbar, verfügbar mit demselben Recht wie die dataPixies (Feature
   `description_pixie`, Sprachmodell über das Feature `ai_lector`)
 * Symbolbilder aus den Daten eines Inhalts beim Bild-Attribut: Vorschau in einem Dialog, neue Version
   mit einer Anmerkung der Redaktion, erst mit "Übernehmen" ein Bild im System; übernommene Bilder

@@ -23,8 +23,13 @@ export default function () {
 		(e) => new InlineTranslator(e),
 	);
 
-	DataCycle.registerAddCallback(".ai-lector-dropdown", "ai-lector", () => {
-		if (!DataCycle.globals.aiLector)
-			DataCycle.globals.aiLector = new AiLector();
-	});
+	// the detail view's wand only borrows the dropdown's look and streams nothing
+	DataCycle.registerAddCallback(
+		".ai-lector-dropdown:not(.data-pixies-dropdown)",
+		"ai-lector",
+		() => {
+			if (!DataCycle.globals.aiLector)
+				DataCycle.globals.aiLector = new AiLector();
+		},
+	);
 }

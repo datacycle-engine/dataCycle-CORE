@@ -1,0 +1,23 @@
+<%# More models than the menu holds (AiCockpitHelper::MODEL_MENU_SIZE), as the demo's ModelSelect offers them: %>
+<%# from 640 px "Modell" beside the full labels, on a phone the names alone. Neither select is sent: each sets %>
+<%# the hidden model field and the other select (javascripts/ai_cockpit/composer.js), so one model goes along. %>
+<%# models: the start page's :models; model: the one the composer starts on %>
+<% options = models.map { |choice| [choice[:id], ai_cockpit_config_text(choice[:label]), ai_cockpit_config_text(choice[:description]).presence] } %>
+
+<label class="ac-model-select ac-desktop-only">
+  <%= t('data_cycle_core.ai_cockpit.composer.model') %>
+  <select data-ai-cockpit-model-select>
+    <% options.each do |id, label, description| %>
+      <%= tag.option [label, description].compact.join(' · '), value: id, selected: id == model[:id] %>
+    <% end %>
+  </select>
+</label>
+
+<label class="ac-model-select ac-mobile-only">
+  <span class="ac-sr-only"><%= t('data_cycle_core.ai_cockpit.composer.model') %></span>
+  <select data-ai-cockpit-model-select>
+    <% options.each do |id, label, _description| %>
+      <%= tag.option label, value: id, selected: id == model[:id] %>
+    <% end %>
+  </select>
+</label>

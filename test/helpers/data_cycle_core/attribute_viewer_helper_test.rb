@@ -5,6 +5,7 @@ require 'test_helper'
 module DataCycleCore
   class AttributeViewerHelperTest < ActionView::TestCase
     include DataCycleCore::AttributeViewerHelper
+    include DataCycleCore::HistoryHelper
     include DataCycleCore::UiLocaleHelper
 
     LifeCycleDouble = Struct.new(:editable, :stage_index) do
@@ -13,7 +14,22 @@ module DataCycleCore
       def life_cycle_stage_index(_id = nil) = stage_index
     end
 
+    UserDouble = Struct.new(:attribute_allowed) do
+      def can_attribute?(**) = attribute_allowed
+    end
+
+    attr_reader :current_user
+
     def can?(*) = true
+
+    # Redmine #26450
+    test 'render_diff_attribute_viewer leaves out an attribute the user may not see, even one not comparable' do
+      @current_user = UserDouble.new(false)
+      define_singleton_method(:render) { |partial, **| partial }
+      thing = DataCycleCore::Thing.new(template_name: 'Artikel')
+
+      assert_nil render_diff_attribute_viewer(key: 'tags', definition: thing.properties_for('tags'), content: thing, diff_target: thing, diff_schema: { 'tags' => ['!', nil] })
+    end
 
     test 'contextual_content prefers a thing parent, then a thing content' do
       thing = DataCycleCore::Thing.new(template_name: 'Artikel')

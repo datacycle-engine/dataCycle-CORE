@@ -593,6 +593,8 @@ Der Filter besteht dabei aus einem äußeren und einem inneren Teil. Im inneren 
 
 Im äußeren Teil wird festgelegt, wie die Inhalte aus dem inneren Filter mit den eigentlich abgefragten Inhalten verknüpft sein müssen. Die Art der Verknüpfung wird dabei über den Namen der Relation festgelegt, also z.B. _filter\[linked\]\[**location**\]\[...\]_.
 
+_filter\[linked\]_ ist veraltet. Neue Anfragen sollten _filter\[graph\]_ verwenden, das denselben äußeren und inneren Teil erwartet, also z.B. _filter\[graph\]\[**location**\]\[geo\]\[...\]_.
+
 #### Filterung auf Basis von Verknüpfungen mit einzelnen, ausgewählten Inhalten - **filter\[linked\]\[RELATION\]\[contentId\]**
 
 Oft kann es sinnvoll sein, verknüpfte Inhalte direkt auswählen bzw. ausschließen zu können. Damit können z.B. Veranstaltung ausgewählt werden, die an einem bestimmten Veranstaltungsort stattfinden:
@@ -671,6 +673,40 @@ Die bisher vorgestellten Filter ergeben, wenn sie kombiniert werden, immer eine 
 ```
 
 Innerhalb des _union_-Filters können alle anderen, bereits bekannten Filter verwendet werden. Wichtig dabei ist, sich im Vorfeld über die möglichen Performance-Implikationen im Klaren zu sein. Da alle Teile eines _union_-Filters unabhängig voneinander verarbeitet werden müssen, um eine maximale Flexibilität zu erreichen, können damit unter Umständen sehr komplexe und damit langsame Filterkombinationen erzeugt werden.
+
+## Mehrere Bedingungen auf dasselbe Attribut - **filter\[intersection\]**
+
+Innerhalb eines Filterobjekts kann jeder Filter nur einmal vorkommen, also auch `graph` mit demselben Attribut nur einmal. Sollen mehrere Bedingungen auf dasselbe Attribut unabhängig voneinander zutreffen, werden sie im _intersection_-Filter aufgelistet: Jeder Eintrag ist ein vollständiger Filter, und alle Einträge müssen zutreffen (logisches UND). Damit lassen sich z.B. Touren abfragen, deren Bewertung „Kondition“ höchstens 3 und deren Bewertung „Technik“ höchstens 2 beträgt:
+
+```json
+{
+  "token": "YOUR_ACCESS_TOKEN",
+  "filter": {
+    "intersection": [
+      {
+        "graph": {
+          "aggregateRating": {
+            "classifications": { "in": { "withSubtree": ["UUID der Bewertungsart Kondition"] } },
+            "attribute": { "ratingValue": { "in": { "max": 3 } } }
+          }
+        }
+      },
+      {
+        "graph": {
+          "aggregateRating": {
+            "classifications": { "in": { "withSubtree": ["UUID der Bewertungsart Technik"] } },
+            "attribute": { "ratingValue": { "in": { "max": 2 } } }
+          }
+        }
+      }
+    ]
+  }
+}
+```
+
+Stünden beide Bedingungen in einem einzigen `graph`-Filter, müsste ein und dieselbe Bewertung beide erfüllen. Im _intersection_-Filter darf jeder Eintrag eine andere Bewertung treffen.
+
+Innerhalb des _intersection_-Filters können alle anderen Filter verwendet werden, und er kann seinerseits in `union` oder `graph` stehen. Anders als beim _union_-Filter werden die Einträge nicht getrennt verarbeitet, sondern als zusätzliche Bedingungen auf dieselbe Abfrage angewendet. Eine leere Liste schränkt nichts ein. Für solche Anfragen empfiehlt sich HTTP-POST mit JSON-Body, da die Einträge in der GET-Schreibweise nur schwer eindeutig zu gruppieren sind.
 
 ## Sortieren von Inhalten
 

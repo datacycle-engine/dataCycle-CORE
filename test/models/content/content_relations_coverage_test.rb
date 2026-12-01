@@ -6,7 +6,7 @@ module DataCycleCore
   module Content
     # Coverage for ContentRelations: the class-level relation loaders (the query
     # path on Thing vs. the relation.none short-circuit on Thing::History) and the
-    # instance helpers (is_related?, relation_*_column, transitive mapped aliases).
+    # instance helpers (is_related?, transitive mapped aliases).
     # Class methods run cheap empty queries; instance helpers run on an unsaved Thing.
     class ContentRelationsCoverageTest < DataCycleCore::TestCases::ActiveSupportTestCase
       def thing
@@ -36,11 +36,6 @@ module DataCycleCore
 
       test 'is_related? checks for inverse content relations' do
         assert_not(thing.is_related?)
-      end
-
-      test 'relation column helpers resolve to the content_contents table' do
-        assert_equal('content_contents.relation_a', thing.send(:relation_a_column))
-        assert_equal('content_contents.relation_b', thing.send(:relation_b_column))
       end
 
       test 'mapped_concepts uses transitive paths when the feature is enabled' do

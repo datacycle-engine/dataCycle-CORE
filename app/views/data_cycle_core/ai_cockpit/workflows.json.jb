@@ -1,0 +1,29 @@
+# frozen_string_literal: true
+
+# @workflows is nil where n8n did not answer and nothing was read before (AiCockpitController#workflows),
+# and the error still names the way into n8n, as the tile keeps "n8n öffnen" (_workflows_actions).
+# The links into n8n follow the group's own, as the tile's do; the cards are those the tile shows, and a
+# last execution that succeeded carries result_url and result_label where its run left a link
+# (AiCockpitWorkflowsHelper#ai_cockpit_result_link), one of its own outside n8n, but not while the cards
+# are those last read, as the tile does.
+if @workflows
+  json = { url: new_n8n_session_url, fetched_at: @workflows.fetched_at, stale: @workflows.stale }
+  json[:groups] = @workflows.groups.map do |group|
+    group_json = { kind: group.kind, own: group.own }
+    group_json[:new_workflow_url] = ai_cockpit_n8n_url('workflow/new') if group.own
+    group_json[:cards] = group.shown_cards.map do |card|
+      card_json = card.to_h.slice(:id, :name, :description, :trigger, :active, :runnable, :scheduled_at)
+      card_json[:url] = ai_cockpit_n8n_url("workflow/#{card.id}") if group.own
+      execution = card.last_execution&.except(:result_link)
+      execution = execution.merge(url: ai_cockpit_n8n_url("workflow/#{card.id}/executions/#{execution[:id]}")) if execution && group.own
+      result_link = ai_cockpit_result_link(card.last_execution&.dig(:result_link)) unless @workflows.stale
+      execution = execution.merge(result_url: result_link[:url], result_label: result_link[:label]) if result_link
+      card_json[:last_execution] = execution
+      card_json
+    end
+    group_json
+  end
+  json
+else
+  { error: 'unavailable', url: new_n8n_session_url }
+end

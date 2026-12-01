@@ -36,7 +36,9 @@
   --purple: #{$purple};
   --dark-purple: #{$dark-purple};
   --pastel-purple: #{$pastel-purple};
-  --pixie-brand: #663399; // data.pixies wand purple
+  --pixie-brand: #663399; // dataPixies wand purple
+  // the compliancePixie's accent (#52109); the wand's purple stays the wand's alone
+  --compliance-accent: var(--dark-green);
   --gray: #{$gray};
   --chart0: #{$dark-gray};
   --chart1: #0b84a5;

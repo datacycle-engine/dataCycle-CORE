@@ -8,7 +8,7 @@
     <span>
       <%= t("common.is", locale: active_ui_locale) %>
 
-      <% method_translation = t("filter.related_to_method.#{DataCycleCore::DashboardFilterHelper::RELATED_TO_FILTER_TYPES[filter_method]}", locale: active_ui_locale) %>
+      <% method_translation = t("filter.related_to_method.#{DataCycleCore::RelationFilterHelper::RELATED_TO_FILTER_TYPES[filter_method]}", locale: active_ui_locale) %>
       <span data-dc-tooltip="<%= method_translation %>"><%= method_translation %></span>
     </span>
   </span>

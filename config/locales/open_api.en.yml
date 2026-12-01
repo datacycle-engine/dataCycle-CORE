@@ -68,6 +68,12 @@ en:
         Logical OR over the given sub-filters.
 
         Example: `union: [ {search: "a"}, {search: "b"} ]`.
+      intersection: |
+        Logical AND over the given sub-filters. Unlike within one filter object, the same key may
+        appear more than once, e.g. two conditions on `graph.aggregateRating`, each free to match a
+        different rating.
+
+        Example: `intersection: [ {graph: {aggregateRating: {...}}}, {graph: {aggregateRating: {...}}} ]`.
       geo_box: |
         Bounding box.
 
@@ -372,8 +378,8 @@ en:
         search_description: "Looks up the user with the email address, ignoring case, among the users the caller may show. Any other address yields an empty list. POST keeps the address out of URLs and access logs."
         search_response: "The user holding the address, or an empty list."
         create_summary: "Create a user."
-        create_description: "Creates a new user. Requires the :create_user ability."
-        create_response: "The created user along with a token."
+        create_description: "Creates a new user. Requires the :create_user ability, e.g. as an administrator, or a user group granting **Create users (User API)**. A caller allowed only through such a group sends no password and chooses no rank above their own, or gets 422. The user receives a mail to set a password, which also stands in for the confirmation mail; the response carries no token, and the user signs in with that password or through single sign-on."
+        create_response: "The created user, with a token only for callers holding :create_user."
         update_summary: "Update the authenticated user."
         update_description: "Updates the currently authenticated user."
         update_response: "The updated user along with a token."

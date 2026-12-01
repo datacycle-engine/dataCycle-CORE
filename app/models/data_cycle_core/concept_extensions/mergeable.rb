@@ -12,72 +12,95 @@ module DataCycleCore
     module Mergeable
       extend ActiveSupport::Concern
 
+      # Folds every descendant into this concept, deepest first: each one is a leaf by the time it is
+      # merged, so none hands over children that are merged right after anyway.
       def merge_children_into_self
-        descendants.find_each do |d|
+        descendants.reorder(Arel.sql('CARDINALITY(concept_paths.ancestor_ids) DESC')).each do |d|
           d.prevent_webhooks = prevent_webhooks
           d.merge_with(self)
         end
       end
 
+      # Folds this concept into +new_concept+; its children follow it there unless +destroy_children+
+      # folds them into this concept first.
+      #
+      # @param destroy_children [Boolean] merge every descendant into this concept before the merge
+      # @raise [DataCycleCore::Error::ConceptCycleError] when +new_concept+ is this concept or one of
+      #   its descendants - checked before merge_children_into_self would fold the target away
       def merge_with_children(new_concept, destroy_children: false)
-        transaction do
-          ActiveRecord::Base.connection.exec_query('SET LOCAL statement_timeout = 0;')
+        self.class.one_tree_change_at_a_time do
+          ensure_outside_subtree!(new_concept.id)
 
-          if destroy_children
-            merge_children_into_self
-          else
-            # concepts_propagate_scheme_trigger only fires on a concepts UPDATE, and this one writes
-            # concept_links, so the children carry their own scheme over to their new parent's.
-            children.reorder(nil).where.not(concept_scheme_id: new_concept.concept_scheme_id).update_all(concept_scheme_id: new_concept.concept_scheme_id, updated_at: Time.zone.now)
-            children_concept_links.update_all(parent_id: new_concept.id)
-          end
-
+          merge_children_into_self if destroy_children
           merge_with(new_concept)
         end
       end
 
+      # Moves everything this concept carries over to +new_concept+ - children, mappings, contents,
+      # polygons, user groups, stored filter references and the external identity - and destroys it.
+      # The children move before the destroy, which would otherwise take them along (Redmine #52535).
+      # One transaction under .one_tree_change_at_a_time, since handing the children over re-parents them.
+      #
+      # @raise [DataCycleCore::Error::ConceptCycleError] when +new_concept+ is this concept or one of
+      #   its descendants
       def merge_with(new_concept)
-        ensure_external_system_mergeable!(new_concept)
+        self.class.one_tree_change_at_a_time do
+          ensure_outside_subtree!(new_concept.id)
+          ensure_external_system_mergeable!(new_concept)
 
-        move_mappings_to(new_concept)
-        move_contents_to(new_concept)
+          move_children_to(new_concept)
+          move_mappings_to(new_concept)
+          move_contents_to(new_concept)
 
-        concept_polygons.update_all(concept_id: new_concept.id)
+          concept_polygons.update_all(concept_id: new_concept.id)
 
-        concept_user_groups
-          .where.not('EXISTS (SELECT 1 FROM concept_user_groups cug WHERE cug.user_group_id = concept_user_groups.user_group_id AND cug.concept_id = ?)', new_concept.id)
-          .update_all(concept_id: new_concept.id)
+          concept_user_groups
+            .where.not('EXISTS (SELECT 1 FROM concept_user_groups cug WHERE cug.user_group_id = concept_user_groups.user_group_id AND cug.concept_id = ?)', new_concept.id)
+            .update_all(concept_id: new_concept.id)
 
-        DataCycleCore::StoredFilter
-          .where(id: DataCycleCore::StoredFilter.where('parameters::TEXT ILIKE ?', "%#{id}%").lock('FOR UPDATE SKIP LOCKED').order(:id).select(:id))
-          .update_all("parameters = replace(parameters::text, '#{id}', '#{new_concept.id}')::jsonb")
+          DataCycleCore::Collection.replace_id_in_parameters(id, new_concept.id)
 
-        destroy
+          destroy
 
-        # after destroy: our (external_system_id, external_key) is free again, so the target can take
-        # it over without tripping the unique index
-        move_external_system_to(new_concept)
+          # after destroy: our (external_system_id, external_key) is free again, so the target can take
+          # it over without tripping the unique index
+          move_external_system_to(new_concept)
 
-        new_concept.send(:add_things_cache_invalidation_job)
-        new_concept.send(:add_things_search_update_job)
-        new_concept.send(:add_things_webhooks_job_update)
+          new_concept.send(:add_things_cache_invalidation_job)
+          new_concept.send(:add_things_search_update_job)
+          new_concept.send(:add_things_webhooks_job_update)
+        end
       end
 
       private
 
+      # The children become the target's. A mapping the target holds onto one of them would collide
+      # with the `broader` link this writes - index_concept_links_on_parent_id_and_child_id allows one
+      # link per pair - so it goes: the tree edge says more than the mapping did. The scheme comes
+      # first, since concepts_propagate_scheme_trigger only fires on a concepts UPDATE and this
+      # writes concept_links.
+      def move_children_to(new_concept)
+        child_ids = children_concept_links.select(:child_id)
+
+        DataCycleCore::ConceptLink.related.where(parent_id: new_concept.id, child_id: child_ids).delete_all
+        children.reorder(nil).where.not(concept_scheme_id: new_concept.concept_scheme_id).update_all(concept_scheme_id: new_concept.concept_scheme_id, updated_at: Time.zone.now)
+        children_concept_links.update_all(parent_id: new_concept.id)
+      end
+
       # Both directions of the mapping: the concepts we map to, and the ones mapping to us. Skipping
-      # the pairs the target already holds keeps index_concept_links_on_parent_id_and_child_id happy,
-      # and the self-links a merge would otherwise create (we map to the target, or it to us) are
-      # dropped with our own rows.
+      # the pairs the target already holds, whatever their link type, keeps
+      # index_concept_links_on_parent_id_and_child_id happy - a `broader` link there wins and our
+      # mapping goes with our own rows, as do the self-links a merge would otherwise create (we map
+      # to the target, or it to us).
       def move_mappings_to(new_concept)
         mapped_concept_links
           .where.not(child_id: new_concept.id)
-          .where.not('EXISTS (SELECT 1 FROM concept_links cl WHERE cl.link_type = concept_links.link_type AND cl.child_id = concept_links.child_id AND cl.parent_id = ?)', new_concept.id)
+          .where.not('EXISTS (SELECT 1 FROM concept_links cl WHERE cl.child_id = concept_links.child_id AND cl.parent_id = ?)', new_concept.id)
           .update_all(parent_id: new_concept.id)
 
         mapped_inverse_concept_links
           .where.not(parent_id: new_concept.id)
-          .where.not('EXISTS (SELECT 1 FROM concept_links cl WHERE cl.link_type = concept_links.link_type AND cl.parent_id = concept_links.parent_id AND cl.child_id = ?)', new_concept.id)
+          .where.not('EXISTS (SELECT 1 FROM concept_links cl WHERE cl.parent_id = concept_links.parent_id AND cl.child_id = ?)', new_concept.id)
           .update_all(child_id: new_concept.id)
       end
 

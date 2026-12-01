@@ -57,9 +57,16 @@ module DataCycleCore
     def reencode_urlencoded_value(value)
       URI.encode_www_form(
         URI.decode_www_form(
-          sanitized_string(value)
+          escape_non_ascii(sanitized_string(value))
         )
       )
+    end
+
+    # A client may send characters unencoded (?q=Straße), but URI.decode_www_form accepts ASCII only:
+    # its ArgumentError would reach Puma as a bare 500, since this middleware runs before ShowExceptions.
+    # Those characters are escaped the way a browser sends them, so ?q=Straße reads as ?q=Stra%C3%9Fe.
+    def escape_non_ascii(value)
+      value.gsub(/[^[:ascii:]]+/) { |characters| URI.encode_www_form_component(characters) }
     end
 
     def sanitized_string(value)

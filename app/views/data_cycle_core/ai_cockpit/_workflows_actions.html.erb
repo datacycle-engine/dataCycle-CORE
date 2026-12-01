@@ -1,0 +1,19 @@
+<%# Beside the workflows tile's heading: n8n, a new workflow for whoever has workflows of their own, %>
+<%# and the choice of tiles or a list, which javascripts/ai_cockpit/workflows_view.js keeps per browser %>
+<%# and the layout applies before the page paints. workflows: what the tile read (AiCockpitWorkflows::Result), %>
+<%# nil while n8n does not answer, which leaves n8n alone. %>
+<div class="ac-workflows-actions">
+  <a href="<%= new_n8n_session_path %>" class="ac-workflows-actions__n8n ac-desktop-only"><%= t('data_cycle_core.ai_cockpit.workflows.open_n8n') %><%= ai_cockpit_icon(:arrow_up_right, size: 14, stroke_width: 2.2) %></a>
+
+  <%= render 'data_cycle_core/ai_cockpit/workflow_new', placement: :header if workflows&.groups&.any?(&:own) %>
+
+  <% if workflows %>
+    <div class="ac-view-switch" role="group" aria-label="<%= t('data_cycle_core.ai_cockpit.workflows.view.label') %>" data-ai-cockpit-workflows-view="<%= DataCycleCore::AiCockpitHelper::WORKFLOWS_VIEW_STORAGE_KEY %>">
+      <% { tiles: :layout_grid, list: :list }.each do |view, icon| %>
+        <button type="button" class="ac-view-switch__option" data-view="<%= view %>" aria-pressed="<%= view == :tiles %>" aria-label="<%= t("data_cycle_core.ai_cockpit.workflows.view.#{view}") %>" title="<%= t("data_cycle_core.ai_cockpit.workflows.view.#{view}_title") %>">
+          <%= ai_cockpit_icon(icon, size: 16) %>
+        </button>
+      <% end %>
+    </div>
+  <% end %>
+</div>

@@ -239,8 +239,9 @@ module DataCycleCore
             if concept.nil?
               concept_scheme.concepts.create!(external_system_id:, parent_concept: parent, **attributes)
             else
-              concept.update!(**attributes)
+              # moved before the update, so the tree lock comes before the rows the update locks
               concept.move_to_scheme(parent&.id, concept_scheme.id)
+              concept.update!(**attributes)
               concept
             end
           end

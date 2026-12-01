@@ -2,12 +2,18 @@
 
 module DataCycleCore
   class BaseStrategy < Warden::Strategies::Base
+    # @return [Symbol] the name Warden knows the strategy by, and the one a route's warden_strategy
+    #   default gives, e.g. :email_password for EmailPasswordStrategy
+    def self.warden_name
+      name.demodulize.underscore.delete_suffix('_strategy').to_sym
+    end
+
     def valid_strategy?
       routed_strategy.blank? || warden_strategy?
     end
 
     def warden_strategy?
-      routed_strategy == self.class.name.demodulize.underscore.delete_suffix('_strategy')
+      routed_strategy == self.class.warden_name.to_s
     end
 
     private

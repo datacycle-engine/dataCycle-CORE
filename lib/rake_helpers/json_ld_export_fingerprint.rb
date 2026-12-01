@@ -32,7 +32,7 @@ class JsonLdExportFingerprint
 
   def config_digest
     Digest::MD5.hexdigest(
-      [@locales, JsonLdNodeRenderer::NODE_SHAPE, 4, @endpoint.updated_at, @watch_list&.updated_at, @linked_stored_filter&.updated_at].join('/')
+      [@locales, JsonLdNodeRenderer::NODE_SHAPE, 4, @endpoint.updated_at, @watch_list&.updated_at, @linked_stored_filter&.linked_contents_cache_key].join('/')
     )
   end
 end

@@ -37,26 +37,6 @@ $filter-border: #aaa;
       }
     }
 
-    .main-filters {
-      li[data-children]>label:after {
-        content: '\f105';
-        font-family: FontAwesome;
-        font-style: normal;
-        font-weight: normal;
-        text-decoration: inherit;
-        position: absolute;
-        right: 1rem;
-        font-size: 1.2rem;
-        line-height: 1.5em;
-        transition: $global-transition;
-      }
-
-      li[data-children]:hover>label:after,
-      li[data-children]:focus>label:after {
-        right: 0.8rem;
-      }
-    }
-
     .permanent-advanced-filters {
       display: flex;
       flex-flow: column;
@@ -679,45 +659,9 @@ $filter-border: #aaa;
           padding: 10px 15px;
         }
 
-        ul {
-          top: 0;
-          left: 18rem;
-          position: absolute;
+        ul.sub-list {
+          width: 25%;
           margin: 0;
-          border-radius: $global-radius;
-
-          &.sub-list {
-            width: 25%;
-          }
-
-          &:not(.sub-list) {
-            background: lighten($light-gray, 4%);
-
-            li:hover {
-              background: lighten($light-gray, 7%);
-            }
-          }
-
-          ul:not(.sub-list) {
-            background: lighten($light-gray, 7%);
-
-            li:hover {
-              background: lighten($light-gray, 10%);
-            }
-
-            ul:not(.sub-list) {
-              background: lighten($light-gray, 10%);
-            }
-          }
-        }
-      }
-
-      ul>li:hover> {
-
-        div,
-        ul,
-        div>ul {
-          display: block;
         }
       }
     }

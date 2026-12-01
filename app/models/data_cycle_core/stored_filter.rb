@@ -16,12 +16,14 @@ module DataCycleCore
   # q => String (Optional)                              | Ein spezifischer Query-Pfad für das Attribut (z.B. metadata ->> 'width') || type
   class StoredFilter < Collection
     include StoredFilterExtensions::Cachable
+    include StoredFilterExtensions::Things
     include StoredFilterExtensions::SortParamTransformations
     include StoredFilterExtensions::FilterParamsTransformations
     include StoredFilterExtensions::FilterParamsHashParser
     include StoredFilterExtensions::SimilaritySources
     include StoredFilterExtensions::ApiLinkedFilter
     include StoredFilterExtensions::References
+    include StoredFilterExtensions::SqlRepresentation
 
     attribute :parameters, :'stored_filter/parameters'
 
@@ -39,8 +41,9 @@ module DataCycleCore
       @user_filter_parameters ||= []
     end
 
-    # The effective filter set: base `parameters` plus the resolved user filters. Used only to render the
-    # dashboard filter chips (see FilterConcern#get_filtered_results) - a read-only view, never persisted.
+    # The effective filter set: base `parameters` plus the resolved user filters, for the dashboard filter
+    # chips (see FilterConcern#get_filtered_results) and the collections an api cache key follows (see
+    # ApiLinkedFilter#linked_contents_cache_key) - a read-only view, never persisted.
     # `apply_specific_user_filter` already dedups `user_filter_parameters` against `parameters`, so a plain
     # concatenation introduces no duplicates.
     def parameters_with_user_filters
@@ -49,83 +52,6 @@ module DataCycleCore
 
     API_V4_TYPE = 'dc:DynamicCollection'
     KEYS_FOR_TYPE_EQUALITY = ['t', 'c', 'n', 'q'].freeze
-
-    after_destroy :drop_sql_representation!
-    after_save :sync_sql_representation!, if: :sql_representation_update_needed?
-
-    # Return the things of this filter without any ordering.
-    #
-    # `apply_order_parameters!` always applies a sort - it falls back to the default one - so every
-    # consumer that treats the result as a set has to strip it again: `SELECT DISTINCT` next to an
-    # ORDER BY expression that is not in the select list is rejected by Postgres (a filter sorted by
-    # name orders by `thing_translations.content ->> 'name'`), `find_in_batches` discards the order
-    # with a warning, and for a membership check the sort is pure overhead.
-    #
-    # WatchList answers the same message, so a collection of either type can be used interchangeably.
-    #
-    # @return [ActiveRecord::Relation]
-    def unsorted_things(**)
-      things(skip_ordering: true, **).except(:order)
-    end
-
-    # Return the list of thing ids that match this stored filter.
-    def thing_ids
-      clear_thing_cache! if parameters_changed? && !new_record?
-      @thing_ids ||= unsorted_things.pluck(:id)
-    end
-
-    # Return the list of thing ids for nested queries.
-    #
-    # Nested queries ignore ordering and locale, as these are handled in the base query.
-    def thing_ids_nested
-      clear_thing_cache! if parameters_changed? && !new_record?
-      @thing_ids_nested ||= things_nested.except(:order).pluck(:id)
-    end
-
-    # Return the list of things for the filter result.
-    def things(**)
-      clear_thing_cache! if parameters_changed? && !new_record?
-      @things ||= apply(**).query
-    end
-
-    # Return a nested variant of `things` suitable for embedding in other queries.
-    #
-    # Nested queries ignore ordering and locale, as these are handled in the base query.
-    def things_nested(**)
-      clear_thing_cache! if parameters_changed? && !new_record?
-      @things_nested ||= apply_nested(**).query
-    end
-
-    # Reload the record and clear cached query/ids to ensure up-to-date results.
-    def reload(options = nil)
-      clear_thing_cache!
-      super
-    end
-
-    # Build and return the query for this stored filter.
-    #
-    # Parameters:
-    # - `query`: a base query to apply filters to.
-    # - `skip_ordering`: whether to avoid applying order parameters.
-    # - `watch_list`: optional ordering context if applying order parameters.
-    def apply(query: nil, skip_ordering: false, watch_list: nil)
-      self.query = query || (cached_result? ? cached_query : default_query(include_embedded:))
-
-      apply_filter_parameters!
-      apply_order_parameters!(watch_list) unless skip_ordering
-
-      self.query
-    end
-
-    # Build and return the nested query form of this stored filter;
-    #
-    # Nested queries ignore ordering and locale, as these are handled in the base query.
-    def apply_nested
-      self.query = cached_result? ? cached_query(locale: 'all') : default_query(locale: 'all', include_embedded:)
-      apply_filter_parameters!
-
-      query.reset_sort
-    end
 
     # Compare two filter parameter hashes for type-equality.
     #
@@ -259,24 +185,21 @@ module DataCycleCore
       API_V4_TYPE
     end
 
-    # Derive the database representation name used for SQL-resolved filters.
-    #
-    # Returns nil if the record has no id.
-    def sql_representation_name
-      return if id.blank?
-
-      "stored_filter_#{id.to_s.tr('-', '_')}"
-    end
-
     # Filter types a request may not name: the object browser and the map editor drop them
     # (ApplicationController#sanitize_request_filters), and the dashboard takes a similar_to filter
-    # only for a source it checked (StoredFilterExtensions::SimilaritySources).
+    # only for a source it checked (StoredFilterExtensions::SimilaritySources). No filter runs one
+    # named in its `q` or `n` (Filter::FilterMethods#apply_named_filter).
     SERVER_ONLY_FILTER_TYPES = ['similar_to'].freeze
 
     # @param filter [Hash] a request-supplied filter parameter
-    # @return [Boolean] whether a request may hand it in
+    # @return [Boolean] whether a request may hand it in: a union, whose branches are checked as they
+    #   are applied, or a filter method (Filter::Search.filter_method?) other than a server-only one.
+    #   Anything else, the `not_union` of a negated union too, is dropped rather than saved.
     def self.request_filter?(filter)
-      SERVER_ONLY_FILTER_TYPES.exclude?(filter['t'].to_s)
+      return false if SERVER_ONLY_FILTER_TYPES.include?(filter['t'].to_s)
+
+      query_method = DataCycleCore::Type::StoredFilter::Parameters.query_method(filter)
+      query_method == 'union' || DataCycleCore::Filter::Search.filter_method?(query_method)
     end
 
     # Whether a submitted filter would narrow nothing, and is therefore dropped before it reaches the
@@ -308,78 +231,13 @@ module DataCycleCore
       DataCycleCore::DataHashService.blank?(value)
     end
 
-    # Drop the persisted SQL representation for this stored filter, if it exists.
-    def drop_sql_representation!
-      return if sql_representation_name.blank?
-
-      self.class.connection.execute("DROP FUNCTION IF EXISTS public.#{sql_representation_name}()")
-    end
-
-    # Create or replace the SQL representation of this stored filter.
-    #
-    # A SQL representation is only created for named stored filters.
-    # If a stored filter is "deleted" by removing its name, the SQL representation is therefore dropped as well.
-    def sync_sql_representation!
-      return if sql_representation_name.blank?
-      return drop_sql_representation! if name.blank?
-
-      cached_before = cached_result
-      # `except(:order)` strips the default ORDER BY: the representation is consumed as a
-      # membership set, so any ordering is pure overhead (a wasted sort on every resolve).
-      filter_sql = DataCycleCore::Filter::Common::ConceptArea.without_polygon_bounds do
-        cached(false).apply(skip_ordering: true).except(:order).select(:id).to_sql
-      end
-      self.cached_result = cached_before
-
-      # Use a randomized dollar-quote tag guaranteed not to occur in the body, so a filter
-      # value containing a literal "$func$" cannot break out of the function definition (SQL injection).
-      quote_tag = "dc_sql_repr_#{SecureRandom.hex(16)}"
-      quote_tag = "dc_sql_repr_#{SecureRandom.hex(16)}" while filter_sql.include?("$#{quote_tag}$")
-
-      self.class.connection.execute(<<~SQL.squish)
-        CREATE OR REPLACE FUNCTION public.#{sql_representation_name}()
-        RETURNS SETOF uuid
-        LANGUAGE sql
-        STABLE
-        SET search_path = public
-        AS $#{quote_tag}$
-          #{filter_sql}
-        $#{quote_tag}$;
-      SQL
-    end
-
     private
-
-    def sql_representation_update_needed?
-      saved_change_to_id? ||
-        saved_change_to_name? ||
-        saved_change_to_parameters? ||
-        (respond_to?(:saved_change_to_sort_parameters?) && saved_change_to_sort_parameters?)
-    end
-
-    def clear_thing_cache!
-      remove_instance_variable(:@thing_ids) if instance_variable_defined?(:@thing_ids)
-      remove_instance_variable(:@thing_ids_nested) if instance_variable_defined?(:@thing_ids_nested)
-      remove_instance_variable(:@things) if instance_variable_defined?(:@things)
-      remove_instance_variable(:@things_nested) if instance_variable_defined?(:@things_nested)
-    end
 
     def locale
       return if language.blank?
       return if language&.include?('all')
 
       language
-    end
-
-    def default_query(include_embedded: false, locale: language)
-      locale = Array.wrap(locale).presence
-      locale = nil if locale&.include?('all')
-
-      DataCycleCore::Filter::Search.new(
-        locale:,
-        include_embedded: include_embedded || false,
-        cached_result:
-      )
     end
   end
 end

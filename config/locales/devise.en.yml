@@ -49,6 +49,8 @@ en:
         action: Set my password
         instruction: An account has been created for you to open content that is shared with you. Set your password through the link below, then sign in with your email address and this password.
         subject: Set your password
+        user_api:
+          instruction: An account has been created for you. Set your password through the link below, then sign in with your email address and this password.
         validity:
           one: The link is valid for %{count} hour. After that, you can request a new one on the sign-in page with “%{link}”.
           other: The link is valid for %{count} hours. After that, you can request a new one on the sign-in page with “%{link}”.

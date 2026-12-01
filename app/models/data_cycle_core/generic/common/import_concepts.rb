@@ -126,7 +126,8 @@ module DataCycleCore
               concept_scheme_names.map! { |csn| concept_scheme_name_mapping&.dig(csn) || csn }
               concept_schemes_by_name = DataCycleCore::ConceptScheme
                 .where(name: concept_scheme_names)
-                .index_by { |cs| csn_mapping_inverted&.dig(cs.name) || cs.name }
+                .group_by { |cs| csn_mapping_inverted&.dig(cs.name) || cs.name }
+                .to_h { |name, schemes| [name, concept_scheme_holding(schemes, data_array.select { |da| da[:concept_scheme_name] == name })] }
             end
             concept_schemes = concept_schemes_by_key.to_h.merge(concept_schemes_by_name.to_h)
 
@@ -146,6 +147,27 @@ module DataCycleCore
               ]
             }
               .compact_blank
+          end
+
+          # Of several schemes sharing a name, the one a run's concepts already live in, so that they do
+          # not move into an empty copy (Redmine #52971). The rows' own system comes first, because
+          # #transform_concept_scheme_identifiers drops every row of another system than the pick's.
+          #
+          # @param concept_schemes [Array<DataCycleCore::ConceptScheme>] the schemes of one name
+          # @param rows [Array<Hash>] the concept rows looking the scheme up by that name
+          # @return [DataCycleCore::ConceptScheme]
+          def concept_scheme_holding(concept_schemes, rows)
+            return concept_schemes.first if concept_schemes.one?
+
+            held = DataCycleCore::Concept
+              .reorder(nil)
+              .where(concept_scheme_id: concept_schemes.map(&:id))
+              .by_external_systems_and_keys(rows.map { |row| row.slice(:external_system_id, :external_key) }.uniq)
+              .group(:concept_scheme_id)
+              .count
+
+            systems = rows.pluck(:external_system_id).tally
+            concept_schemes.min_by { |cs| [-systems.fetch(cs.external_system_id, 0), -held.fetch(cs.id, 0), cs.external_key.present? ? 0 : 1, cs.created_at] }
           end
 
           def external_system_identifiers_to_ids!(data_array:, import_external_systems: false, external_systems_mapping: nil)
