@@ -20,8 +20,9 @@ module DataCycleCore
         # mein.toubiz event locations keyed "Event Location - <md5>": without it a root template such
         # as POI loses every imported place that nothing links. Configure that mode as CleanupGenerated,
         # which refuses to run without the prefix. A generated content that carries an import sync
-        # survived a duplicate merge with an imported place and holds that place's identity now, so
-        # the step skips it although its key matches the prefix.
+        # besides its primary origin (an import sync itself since #33550) survived a duplicate merge
+        # with an imported place and holds that place's identity now, so the step skips it although
+        # its key matches the prefix.
         #
         # @return [Integer] the number of contents handed to destroy
         def self.process_content(utility_object, options)
@@ -32,12 +33,16 @@ module DataCycleCore
 
           dependent_types.each do |template_name|
             items = DataCycleCore::Thing
+              .with_primary_external_origin(external_source_id)
               .left_joins(:content_a)
-              .where(template_name:, external_source_id:, content_contents: { id: nil })
+              .where(template_name:, content_contents: { id: nil })
             if external_key_prefix.present?
+              generated = DataCycleCore::ExternalSystemSync.primary
+                .where(external_system_id: external_source_id)
+                .where('external_system_syncs.external_key LIKE ?', "#{DataCycleCore::Thing.sanitize_sql_like(external_key_prefix)}%")
               items = items
-                .where('things.external_key LIKE ?', "#{DataCycleCore::Thing.sanitize_sql_like(external_key_prefix)}%")
-                .where.not(id: DataCycleCore::ExternalSystemSync.import.where(syncable_type: 'DataCycleCore::Thing').select(:syncable_id))
+                .where(id: generated.select(:syncable_id))
+                .where.not(id: DataCycleCore::ExternalSystemSync.import.where(syncable_type: 'DataCycleCore::Thing', is_primary: false).select(:syncable_id))
             end
             items_count += items.count
             items.find_each { |content| content.destroy_content(destroy_linked: true, destroy_locale: false) }

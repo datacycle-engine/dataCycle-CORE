@@ -7,16 +7,19 @@ module DataCycleCore
       # searches.advanced_attributes as an array of numbers per attribute ({"width": [1920]}).
       module AdvancedNumeric
         # The attributes searches carries an expression index and statistics for, over the
-        # expression #indexed_value builds (migration AddInternalContentScoreIndexToSearches). The
-        # filter compares that expression, so Postgres knows how many rows match and can start from
-        # the index. It can do neither for the EXISTS over every value of the array, and guesses
-        # its row count instead, which decides whether the query starts there.
+        # expression #indexed_value builds (migrations AddInternalContentScoreIndexToSearches and
+        # AddScoreIndexesToSearches). The filter compares that expression, so Postgres knows how many
+        # rows match and can start from the index. It can do neither for the EXISTS over every value
+        # of the array, and guesses its row count instead, which decides whether the query starts there.
         #
         # The comparison reads the first value only, so an attribute belongs here only if it holds
         # one value per content and locale. internal_content_score does by construction
-        # (Feature::ContentScore computes one per content); 4.4 million rows on Rheinland-Pfalz hold
-        # exactly one.
-        INDEXED_ATTRIBUTES = ['internal_content_score'].freeze
+        # (Feature::ContentScore computes one per content); content_score and feratel_content_score
+        # are single `number` properties of entity templates only, so
+        # Content::UpdateSearch#walk_advanced, which adds the values of embedded objects, never adds
+        # a second one. On Rheinland-Pfalz, 4.4 million rows hold exactly one internal_content_score,
+        # 818,299 one content_score and 792,840 one feratel_content_score.
+        INDEXED_ATTRIBUTES = ['internal_content_score', 'content_score', 'feratel_content_score'].freeze
 
         # Narrows to contents with a value of +attribute_path+ in the requested bounds.
         #

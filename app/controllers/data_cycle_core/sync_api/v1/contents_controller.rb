@@ -50,7 +50,7 @@ module DataCycleCore
         end
 
         def deleted
-          deleted_contents = DataCycleCore::Thing::History.where.not(deleted_at: nil).where.not(content_type: 'embedded')
+          deleted_contents = DataCycleCore::Thing::History.deleted_contents
 
           if permitted_params&.dig(:deleted_at).present?
             filter = permitted_params[:deleted_at].to_h.deep_symbolize_keys
@@ -124,12 +124,7 @@ module DataCycleCore
         end
 
         def list_api_deleted_request(contents)
-          json_contents = contents.map do |item|
-            Rails.cache.fetch(sync_api_v1_cache_key(item, @language, @include_parameters, @fields_parameters, @api_subversion), expires_in: 1.year + Random.rand(7.days)) do
-              item.to_sync_api_deleted
-            end
-          end
-          sync_api_format(contents) { json_contents }
+          sync_api_format(contents) { contents.map(&:to_sync_api_deleted) }
         end
 
         def sync_api_format(contents)
@@ -148,7 +143,7 @@ module DataCycleCore
           common_params = if request.request_method == 'POST'
                             {}
                           else
-                            @permitted_params.to_h.except('id', 'format', 'page', 'api_subversion')
+                            @permitted_params.to_h.except('id', 'format', 'page')
                           end
           links = {}
           links[:prev] = object_url.call(common_params.merge(page: { number: contents.prev_page, size: contents.limit_value })) if contents.prev_page

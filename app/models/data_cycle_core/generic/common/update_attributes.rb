@@ -35,10 +35,8 @@ module DataCycleCore
 
             external_key = options.dig(:import, :external_key_prefix).present? ? options.dig(:import, :external_key_prefix) + raw_data.dig(*external_key_path).to_s : raw_data.dig(*external_key_path).to_s
 
-            update_item = DataCycleCore::Thing.find_by(
-              external_source_id: utility_object.external_source.id,
-              external_key:
-            )
+            # #33550: match the thing via its primary sync instead of the dropped things columns.
+            update_item = DataCycleCore::Thing.with_primary_external_origin(utility_object.external_source.id, external_key).first
 
             return if update_item.nil?
 

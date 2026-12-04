@@ -77,53 +77,63 @@ namespace :dc do
 
       abort('Please provide at least two external_system identifiers') if priority_list.blank? || priority_list.size < 2
 
+      # #33550: a Thing's primary external origin (formerly things.external_source_id / external_key)
+      # is its primary external_system_syncs row now, so join each thing's primary sync
+      # (originals_primary / duplicates_primary) and source the origin from there.
+      primaries = DataCycleCore::ExternalSystemSync.primary.to_sql
       base_query = <<~SQL.squish
         SELECT originals.id AS original_id,
           duplicates.id AS duplicate_id
         FROM things originals
+          JOIN (#{primaries}) originals_primary ON originals_primary.syncable_id = originals.id
           JOIN external_system_syncs ess ON ess.syncable_id = originals.id
           AND ess.sync_type = 'duplicate'
-          LEFT OUTER JOIN things duplicates ON duplicates.external_key = ess.external_key
-          AND duplicates.external_source_id = ess.external_system_id
-        WHERE originals.external_source_id = :external_system_id
+          LEFT OUTER JOIN (#{primaries}) duplicates_primary ON duplicates_primary.external_key = ess.external_key
+          AND duplicates_primary.external_system_id = ess.external_system_id
+          LEFT OUTER JOIN things duplicates ON duplicates.id = duplicates_primary.syncable_id
+        WHERE originals_primary.external_system_id = :external_system_id
           AND originals.id != duplicates.id
-          AND duplicates.external_source_id IN (:duplicate_source_ids)
+          AND duplicates_primary.external_system_id IN (:duplicate_source_ids)
         UNION
         SELECT originals.id AS original_id,
           duplicates.id AS duplicate_id
         FROM external_system_syncs ess
           JOIN things originals ON ess.syncable_id = originals.id
+          JOIN (#{primaries}) originals_primary ON originals_primary.syncable_id = originals.id
           JOIN external_system_syncs duplicate_ess ON duplicate_ess.external_key = ess.external_key
           AND duplicate_ess.external_system_id = ess.external_system_id
           AND duplicate_ess.sync_type = 'duplicate'
           JOIN things duplicates ON duplicates.id = duplicate_ess.syncable_id
-        WHERE originals.external_source_id = :external_system_id
+          JOIN (#{primaries}) duplicates_primary ON duplicates_primary.syncable_id = duplicates.id
+        WHERE originals_primary.external_system_id = :external_system_id
           AND originals.id != duplicates.id
-          AND duplicates.external_source_id IN (:duplicate_source_ids)
+          AND duplicates_primary.external_system_id IN (:duplicate_source_ids)
           AND ess.sync_type = 'duplicate'
           AND NOT EXISTS (
             SELECT 1
-            FROM things
-            WHERE things.external_key = ess.external_key
-              AND things.external_source_id = ess.external_system_id
+            FROM (#{primaries}) esp
+            WHERE esp.external_key = ess.external_key
+              AND esp.external_system_id = ess.external_system_id
           )
           AND NOT EXISTS (
             SELECT 1
-            FROM things
-            WHERE things.external_key = duplicate_ess.external_key
-              AND things.external_source_id = duplicate_ess.external_system_id
+            FROM (#{primaries}) esp
+            WHERE esp.external_key = duplicate_ess.external_key
+              AND esp.external_system_id = duplicate_ess.external_system_id
           )
         UNION
         SELECT originals.id AS original_id,
           duplicates.id AS duplicate_id
         FROM things originals
-          JOIN external_system_syncs ess ON ess.external_key = originals.external_key
-          AND ess.external_system_id = originals.external_source_id
+          JOIN (#{primaries}) originals_primary ON originals_primary.syncable_id = originals.id
+          JOIN external_system_syncs ess ON ess.external_key = originals_primary.external_key
+          AND ess.external_system_id = originals_primary.external_system_id
           AND ess.sync_type = 'duplicate'
           JOIN things duplicates ON duplicates.id = ess.syncable_id
-        WHERE originals.external_source_id = :external_system_id
+          JOIN (#{primaries}) duplicates_primary ON duplicates_primary.syncable_id = duplicates.id
+        WHERE originals_primary.external_system_id = :external_system_id
           AND originals.id != ess.syncable_id
-          AND duplicates.external_source_id IN (:duplicate_source_ids);
+          AND duplicates_primary.external_system_id IN (:duplicate_source_ids);
       SQL
 
       while priority_list.size > 1

@@ -20,7 +20,7 @@ module DataCycleCore
 
       json_context = api_plain_context(@language)
       json_contents = contents.map do |item|
-        Rails.cache.fetch(api_v4_cache_key(item, @language, @include_parameters, @fields_parameters, @api_subversion), expires_in: 1.year + Random.rand(7.days)) do
+        Rails.cache.fetch(api_v4_cache_key(item, @language, @include_parameters, @fields_parameters), expires_in: 1.year + Random.rand(7.days)) do
           item.to_api_deleted_list
         end
       end
@@ -68,11 +68,22 @@ module DataCycleCore
         .pick(:thing_id)
     end
 
-    # only used for classifications + deleted things endpoint
+    # The condition of a dct:modified, dct:created or dct:deleted filter on the classification trees
+    # and the deleted things endpoints. It compares by calendar day: { 'max' => '2026-11-30' } takes
+    # 2026-11-30 23:59:59 and leaves 2026-12-01 00:00. Comparing the column itself lets an index on it
+    # narrow to the range, where `daterange @> column::date` would leave the index only its order.
+    # A missing min stands as -infinity, so a row without a value matches neither the condition nor
+    # its negation, which notIn takes.
+    #
+    # @param values [Hash] the filter's bounds, e.g. { 'min' => '2026-11-01', 'max' => '2026-11-30' }
+    # @param attribute_path [String] a timestamp column, e.g. 'thing_histories.deleted_at'
+    # @return [String] e.g. "thing_histories.deleted_at >= '2026-11-01' AND thing_histories.deleted_at < '2026-12-01'"
     def apply_timestamp_query_string(values, attribute_path)
       from, to = DataCycleCore::Filter::Common::Date.date_from_filter_object(values)
-      date_range = "[#{from&.beginning_of_day},#{to&.end_of_day}]"
-      ActiveRecord::Base.send(:sanitize_sql_for_conditions, ["?::daterange @> #{attribute_path}::date", date_range])
+      bounds = [["#{attribute_path} >= ?", from&.to_date || '-infinity']]
+      bounds << ["#{attribute_path} < ?", to.to_date.next_day] if to
+
+      bounds.map { |bound| ActiveRecord::Base.sanitize_sql_array(bound) }.join(' AND ')
     end
 
     def key_with_ordering(sort)

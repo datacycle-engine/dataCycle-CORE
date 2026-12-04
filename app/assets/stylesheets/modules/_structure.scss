@@ -151,7 +151,10 @@ header {
       }
 
       button.show-sidebar {
-        background: darken($black, 3%);
+        // The release-notes dot rings itself in this colour to match the background in every state.
+        --show-sidebar-background: #{darken($black, 3%)};
+
+        background: var(--show-sidebar-background);
         border-radius: 0;
 
         .fa::before {
@@ -167,7 +170,7 @@ header {
         &[aria-expanded='true'] {
           outline: none;
           color: $black !important;
-          background: $white !important;
+          --show-sidebar-background: #{$white} !important;
 
           .fa::before {
             font-size: 1.2rem;
@@ -177,7 +180,7 @@ header {
 
         &:focus,
         &:hover {
-          background: darken($black, 7%);
+          --show-sidebar-background: #{darken($black, 7%)};
         }
 
         span {

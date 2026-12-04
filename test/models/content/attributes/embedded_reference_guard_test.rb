@@ -21,7 +21,7 @@ module DataCycleCore
           first = DataCycleCore::TestPreparations.create_content(template_name: 'Artikel', data_hash: { name: 'first imported', potential_action: [{ name: 'menu' }] })
           second = DataCycleCore::TestPreparations.create_content(template_name: 'Artikel', data_hash: { name: 'second imported' })
           block = first.potential_action.first
-          [first, second, block].each { |content| content.update_column(:external_source_id, external_source_id) }
+          [first, second, block].each { |content| content.update!(external_source_id: external_source_id) }
 
           [block, first, second]
         end
@@ -136,7 +136,7 @@ module DataCycleCore
             data_hash: { name: 'reference owner', embedded_creative_work: [{ name: 'owner block', template_name: 'Embedded-Multiple-Templates-1' }] }
           )
           block = owner.embedded_creative_work.first
-          block.update_column(:external_source_id, external_source_id)
+          block.update!(external_source_id: external_source_id)
           attacker = DataCycleCore::TestPreparations.create_content(template_name: 'Embedded-Multiple-Templates-Entity-1', data_hash: { name: 'reference attacker' })
 
           assert_raises(DataCycleCore::Error::Api::BadRequestError) do

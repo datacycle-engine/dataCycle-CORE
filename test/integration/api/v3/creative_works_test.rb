@@ -39,6 +39,27 @@ module DataCycleCore
 
           assert_equal name, json_data['headline']
         end
+
+        test 'externalIdentifier lists the primary origin ahead of an older connection' do
+          content = DataCycleCore::TestPreparations.create_content(template_name: 'Artikel', data_hash: { name: 'v3 externalIdentifier order' })
+          content.add_external_system_data(DataCycleCore::ExternalSystem.find_by(identifier: 'local-system'), nil, 'success', 'duplicate', 'DUP-1')
+          content.update!(external_source_id: DataCycleCore::ExternalSystem.find_by(identifier: 'remote-system').id, external_key: 'PRIM-1')
+
+          get api_v3_thing_path(id: content)
+
+          assert_response :success
+          assert_equal ['PRIM-1', 'DUP-1'], response.parsed_body['externalIdentifier'].pluck('value')
+        end
+
+        test 'externalIdentifier names the system of a primary origin without a key' do
+          content = DataCycleCore::TestPreparations.create_content(template_name: 'Artikel', data_hash: { name: 'v3 keyless externalIdentifier' })
+          content.update!(external_source_id: DataCycleCore::ExternalSystem.find_by(identifier: 'remote-system').id, external_key: nil)
+
+          get api_v3_thing_path(id: content)
+
+          assert_response :success
+          assert_equal [{ '@type' => 'PropertyValue', 'propertyID' => 'remote-system', 'value' => nil }], response.parsed_body['externalIdentifier']
+        end
       end
     end
   end

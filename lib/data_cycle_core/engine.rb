@@ -42,7 +42,7 @@ module DataCycleCore
     # DataCycleCore::JobRecovery for the safety net when it is killed anyway.
     #
     # The ceiling is the local jobs container, which sets no stop_grace_period and so gets docker's
-    # 10s default (production sets 2m30s); 5s leaves that ample room for the SIGQUIT and the
+    # 10s default (production sets a longer one); 5s leaves that ample room for the SIGQUIT and the
     # deregistering DELETE. That happens to be the gem default too, and is pinned here so a gem
     # update cannot move it without the grace periods above being re-checked. Anything shorter buys
     # nothing and costs: every deploy would kill the short jobs — mails, cache invalidation,

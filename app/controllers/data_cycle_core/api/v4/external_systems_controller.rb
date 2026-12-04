@@ -17,7 +17,7 @@ module DataCycleCore
 
           raise ActiveRecord::RecordNotFound if content.nil?
 
-          redirect_to api_v4_thing_path({ id: content.id }.merge(params.except(:external_key, :external_source_id, :controller, :action, :format).to_unsafe_hash))
+          redirect_to api_v4_thing_path({ id: content.id }.merge(without_path_prefix(params.except(:external_key, :external_source_id, :controller, :action, :format)).to_unsafe_hash))
         end
 
         def permitted_params
@@ -100,10 +100,10 @@ module DataCycleCore
             .except(*DataCycleCore::Filter::Common::Union::UNION_FILTER_EXCEPTS)
             .reselect(DataCycleCore::Thing.arel_table[:id])
 
-          facet_counts = DataCycleCore::Thing
-            .where(id: base_query)
-            .where.not(external_source_id: nil)
-            .group(:external_source_id)
+          # #33550: the primary origin is the is_primary external_system_syncs row now
+          facet_counts = DataCycleCore::ExternalSystemSync.primary
+            .where(syncable_id: base_query)
+            .group(:external_system_id)
             .count
 
           facet_counts.select! { |_, count| count >= min_count } if min_count.positive?
@@ -276,7 +276,10 @@ module DataCycleCore
           if search_data&.first.try(:[], 'error').present?
             error = search_data.first['error']
           else
-            thing_ids = DataCycleCore::Thing.where(external_key: search_data.pluck('id')).pluck(:external_key, :id).to_h
+            # whichever system imported the content, as things.external_key matched before #33550
+            thing_ids = DataCycleCore::ExternalSystemSync.primary
+              .where(external_key: search_data.pluck('id'))
+              .pluck(:external_key, :syncable_id).to_h
             live_data = search_data
               .map { |i| { '@id' => thing_ids[i['id']], 'minPrice' => i['base_price'], **i.except('id', 'base_price') } }
               .select { |i| i['@id'].present? }

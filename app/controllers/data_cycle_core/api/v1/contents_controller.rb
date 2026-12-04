@@ -45,7 +45,7 @@ module DataCycleCore
         end
 
         def deleted
-          deleted_contents = DataCycleCore::Thing::History.where.not(deleted_at: nil).where.not(content_type: 'embedded')
+          deleted_contents = DataCycleCore::Thing::History.deleted_contents
 
           @language = permitted_params.fetch(:language) { current_user.default_locale }
 

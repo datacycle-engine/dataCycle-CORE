@@ -72,7 +72,7 @@ module DataCycleCore
         test 'list_writable_attributes with an id lists what update_content writes on that content' do
           with_write_enabled do
             content = create_content('Artikel', { name: 'MCP Write List Imported' }, @user)
-            content.update_column(:external_source_id, DataCycleCore::ExternalSystem.first.id)
+            content.update!(external_source_id: DataCycleCore::ExternalSystem.first.id)
             result = call_tool('list_writable_attributes', { 'id' => content.id })
 
             assert_equal content.id, result['id']
@@ -307,7 +307,7 @@ module DataCycleCore
         test 'update_content does not write an attribute the editor refuses' do
           with_write_enabled do
             content = create_content('Artikel', { name: 'MCP Write Imported' }, @user)
-            content.update_column(:external_source_id, DataCycleCore::ExternalSystem.first.id)
+            content.update!(external_source_id: DataCycleCore::ExternalSystem.first.id)
             body = call_tool_raw('update_content', { 'id' => content.id, 'data' => { 'name' => 'MCP Write Overwritten' } })
             detail = body.dig('result', 'structuredContent', 'errors', 0, 'detail').to_s
 

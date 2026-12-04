@@ -5,8 +5,10 @@ module DataCycleCore
     # Maximum credential details shown in a step tooltip.
     CREDENTIAL_TOOLTIP_LIMIT = 5
 
+    # The primary source is one of the syncs since #33550 and counts once, through external_source.
     def external_systems_tooltip(external_source, external_system_syncs)
       syncs = external_system_syncs
+        &.reject(&:is_primary?)
         &.group_by { |sync| sync.external_system.name }
         &.transform_values(&:size) || {}
 
@@ -41,6 +43,9 @@ module DataCycleCore
       end
 
       content.external_system_syncs.includes(:external_system).find_each do |sync|
+        # the primary source is listed above, with its own links and without a switch onto itself (#33550)
+        next if sync.is_primary?
+
         syncs[sync.external_system] ||= {}
         syncs[sync.external_system][sync.sync_type] ||= []
         syncs[sync.external_system]['meta'] ||= {}

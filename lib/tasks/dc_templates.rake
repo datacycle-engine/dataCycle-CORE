@@ -563,7 +563,7 @@ namespace :dc do
         count = 0
 
         template_names.each do |template_name|
-          contents = DataCycleCore::Thing.where(template_name:, external_source_id: nil)
+          contents = DataCycleCore::Thing.without_primary_external_origin.where(template_name:)
           progressbar = ProgressBar.create(total: contents.size, title: template_name)
 
           contents.find_each do |content|

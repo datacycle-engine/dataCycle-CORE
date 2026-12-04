@@ -16,20 +16,10 @@ module DataCycleCore
 
           normalized_name = value.unicode_normalize(:nfkc)
           squished_name = normalized_name.squish
-          locales = Array.wrap(@locale).compact_blank.uniq
+          locales = fulltext_locales
           all_text = search[:all_text].matches_all(normalized_name.split.map { |item| "%#{item.strip}%" })
-          subquery = DataCycleCore::Search.select(1)
-          subquery = subquery.where(locale: locales) if locales.present?
-          subquery = subquery.where(search[:content_data_id].eq(thing[:id]))
-          subquery = if locales.present?
-                       subquery.where(all_text.or(words_match(squished_name, locales)))
-                     else
-                       subquery
-                         .left_outer_joins(:pg_dict_mapping)
-                         .where(all_text.or(tsmatch(search[:words], tsquery(quoted(squished_name), pg_dict_mapping[:dict]))))
-                     end
 
-          reflect(@query.where(subquery.arel.exists))
+          reflect(@query.where(search_row_matches(locales, all_text.or(words_match(squished_name, locales)))))
         end
 
         def ts_query_fulltext_search(value)
@@ -38,19 +28,9 @@ module DataCycleCore
 
           q = text_to_websearch_tsquery(value)
           weights = fulltext_fields_to_weights(fields)
-          locales = Array.wrap(@locale).compact_blank.uniq
-          subquery = DataCycleCore::Search.select(1)
-          subquery = subquery.where(locale: locales) if locales.present?
-          subquery = subquery.where(search[:content_data_id].eq(thing[:id]))
-          subquery = if locales.present?
-                       subquery.where(search_vector_prefix_match(q, weights, locales))
-                     else
-                       subquery
-                         .left_outer_joins(:pg_dict_mapping)
-                         .where(tsmatch(search[:search_vector], websearch_to_prefix_tsquery(q, pg_dict_mapping[:dict], weights)))
-                     end
+          locales = fulltext_locales
 
-          reflect(@query.where(subquery.arel.exists))
+          reflect(@query.where(search_row_matches(locales, search_vector_prefix_match(q, weights, locales))))
         end
 
         class_methods do
@@ -80,6 +60,32 @@ module DataCycleCore
         alias_fulltext_search_method!
 
         private
+
+        # The locales a fulltext search covers: the requested ones, or for "all languages" every locale
+        # the instance lists in I18n.available_locales. "All" used to read each row's dictionary from a
+        # joined pg_dict_mappings column, which left the dashboard's COUNT on a nested loop over every
+        # thing (#53017); see #per_locale_match for why a literal dictionary matters. Rows in a locale
+        # the instance does not list (nockberge holds cs, hr, hu, pl and sl next to its de, en and it)
+        # no longer match "all languages".
+        #
+        # @return [Array<String>]
+        def fulltext_locales
+          Array.wrap(@locale).compact_blank.map(&:to_s).uniq.presence || I18n.available_locales.map(&:to_s)
+        end
+
+        # Both fulltext implementations match a thing through one of its searches rows, restricted to
+        # the locales searched; they differ only in the predicate that row must fulfil.
+        #
+        # @param locales [Array<String>] the locales from #fulltext_locales
+        # @param predicate [Arel::Nodes::Node] the match on that searches row
+        # @return [Arel::Nodes::Exists]
+        def search_row_matches(locales, predicate)
+          DataCycleCore::Search.select(1)
+            .where(locale: locales)
+            .where(search[:content_data_id].eq(thing[:id]))
+            .where(predicate)
+            .arel.exists
+        end
 
         # Yields each locale's dictionary as an IMMUTABLE get_dict('de') call and ORs the
         # resulting predicates together. Both fulltext implementations build their tsquery

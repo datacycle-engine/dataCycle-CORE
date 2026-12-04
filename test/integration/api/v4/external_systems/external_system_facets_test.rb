@@ -31,7 +31,7 @@ module DataCycleCore
 
           def create_imported_content(key, external_system)
             content = DataCycleCore::TestPreparations.create_content(template_name: 'Artikel', data_hash: { 'name' => key })
-            content.update_columns(external_source_id: external_system.id, external_key: key)
+            content.update(external_source_id: external_system.id, external_key: key)
             content
           end
 

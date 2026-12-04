@@ -66,7 +66,9 @@ module DataCycleCore
 
     test 'copy persons in split view with external id' do
       external_key = 'xxx-xxx-xxx'
-      @person.update(external_key:)
+      # #33550: an external_key is only an identity together with its external system (it lives in the
+      # primary external_system_syncs row now), so the person needs an external source to be found by key.
+      @person.update(external_key:, external_source_id: DataCycleCore::ExternalSystem.find_by(identifier: 'local-system').id)
 
       post object_browser_find_path, xhr: true, as: :json, params: {
         class: @person.class.name,

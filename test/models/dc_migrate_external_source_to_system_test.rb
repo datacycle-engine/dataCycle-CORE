@@ -13,7 +13,7 @@ module DataCycleCore
     test 'external_source_to_system demotes the contents of a collection and stores their files' do
       with_local_import_file do |path|
         image = create_content('Bild', { name: 'Migriertes Bild', content_url: path })
-        image.update_columns(external_source_id: @external_system.id, external_key: 'MIG-1')
+        image.update!(external_source_id: @external_system.id, external_key: 'MIG-1')
         watch_list = DataCycleCore::TestPreparations.create_watch_list(name: "Migration #{SecureRandom.hex(4)}")
         watch_list.things << image
 

@@ -83,7 +83,7 @@ class ContentLock {
 	leavePage(_event) {
 		if (this.lockContentChannel) this.lockContentChannel.unsubscribe();
 		const data = new FormData();
-		data.append("token", this.token);
+		data.append("lock_token", this.token);
 		navigator.sendBeacon(this.lockPath, data);
 	}
 	calculateLockedUntil(lockedUntil = {}) {
@@ -108,7 +108,7 @@ class ContentLock {
 					if (data.create && data.locked_until !== undefined && !this.editable)
 						this.newLock(data.lock_id, data.locked_until, data.button_text);
 					else if (data.locked_until !== undefined)
-						this.renewLock(data.lock_id, data.locked_until, data.token);
+						this.renewLock({ [data.lock_id]: data.locked_until });
 					else if (data.remove_lock && !this.editable)
 						this.unlockButton(data.lock_id);
 					else if (data.remove_lock && this.editable)
@@ -249,16 +249,22 @@ class ContentLock {
 		this.removeConfirmationModal(null);
 		DataCycle.httpRequest(this.lockPath, {
 			body: {
-				token: this.token,
+				lock_token: this.token,
 			},
 			method: "PATCH",
-		}).catch(() => {
-			console.error("CONTENT_LOCK_ERROR: error renewing the lock");
-		});
+		})
+			.then((data) => {
+				if (!data) return;
+
+				this.token = data.lock_token;
+				this.renewLock(data.locks);
+			})
+			.catch(() => {
+				console.error("CONTENT_LOCK_ERROR: error renewing the lock");
+			});
 	}
-	renewLock(lockId, lockedUntil, token) {
-		this.calculateLockedUntil({ [lockId]: lockedUntil });
-		this.token = token;
+	renewLock(lockedUntil) {
+		this.calculateLockedUntil(lockedUntil);
 		this.renewNotified = false;
 		this.button.removeClass("show-pie-text");
 	}

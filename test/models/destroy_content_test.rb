@@ -82,7 +82,7 @@ module DataCycleCore
     test 'dont delete linked images with different external_source_id' do
       assert_not(@image.destroyed?)
 
-      @image.update_column(:external_source_id, @external_system.id)
+      @image.update!(external_source_id: @external_system.id)
 
       @article.destroy(destroy_linked: { template_names: ['Bild', 'Organization'] })
 
@@ -95,7 +95,7 @@ module DataCycleCore
     test 'delete linked images with external_source_id, but not organization with same external_source_id' do
       assert_not(@image.destroyed?)
 
-      @image.update_column(:external_source_id, @external_system.id)
+      @image.update!(external_source_id: @external_system.id)
 
       @article.destroy(destroy_linked: { template_names: ['Bild', 'Organization'], external_system_ids: [@external_system.id] })
 
@@ -108,7 +108,7 @@ module DataCycleCore
     test 'delete linked images with external_source_id and organization with same external_source_id' do
       assert_not(@image.destroyed?)
 
-      @image.update_column(:external_source_id, @external_system.id)
+      @image.update!(external_source_id: @external_system.id)
 
       @article.destroy(destroy_linked: { template_names: ['Bild', 'Organization'], external_system_ids: [@external_system.id, @article.external_source_id] })
 

@@ -1,0 +1,48 @@
+.dash_board {
+  h4 {
+    margin-top: 1rem;
+    margin-right: 0.5rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+
+    .fa {
+      font-size: inherit;
+    }
+
+    .module-count {
+      font-size: 0.8rem;
+      font-weight: 600;
+      line-height: 1;
+      // Open Sans' ascent exceeds its descent, so an untrimmed line box puts the digits about 1px low
+      text-box: trim-both cap alphabetic;
+      padding: 0.35rem 0.5rem;
+      border-radius: 1rem;
+      background-color: var(--light-gray);
+      color: var(--dark-gray);
+    }
+  }
+
+  // a summary may not hold the .row > .columns wrapper the other titles use, so it takes their gutter itself
+  details.collapsible-modules {
+    >summary {
+      @include grid-column-gutter;
+      list-style: none;
+      cursor: pointer;
+
+      &::-webkit-details-marker {
+        display: none;
+      }
+    }
+
+    .collapsible-modules-caret {
+      font-size: 0.8rem;
+      color: var(--dark-gray);
+      transition: transform 0.2s;
+    }
+
+    &[open] .collapsible-modules-caret {
+      transform: rotate(90deg);
+    }
+  }
+}

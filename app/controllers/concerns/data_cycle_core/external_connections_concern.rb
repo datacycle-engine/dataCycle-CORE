@@ -15,8 +15,16 @@ module DataCycleCore
         @content.switch_primary_external_system(@external_sync)
         flash[:success] = I18n.t('content_external_data.primary_system_switched', locale: helpers.active_ui_locale)
       rescue ActiveRecord::RecordNotUnique
-        existing = DataCycleCore::Thing.find_by(external_source_id: @external_sync.external_system_id, external_key: @external_sync.external_key)
-        flash[:error] = I18n.t('content_external_data.duplicate_record_html', url: existing ? thing_path(existing) : nil, locale: helpers.active_ui_locale)
+        # #33550: the switch drops this content's own syncs that would collide, so what remains is
+        # another content holding this (system, key) as its primary origin
+        # (index_ess_on_primary_external_system_key -> `existing` found), or a concurrent switch or
+        # import of this content, which gets the generic conflict message (and no broken link).
+        existing = DataCycleCore::Thing.with_primary_external_origin(@external_sync.external_system_id, @external_sync.external_key).first
+        flash[:error] = if existing
+                          I18n.t('content_external_data.duplicate_record_html', url: thing_path(existing), locale: helpers.active_ui_locale)
+                        else
+                          I18n.t('content_external_data.primary_system_switch_conflict', locale: helpers.active_ui_locale)
+                        end
       end
 
       respond_to do |format|
@@ -51,7 +59,8 @@ module DataCycleCore
       if switch_system_params[:external_system_sync_id].present?
         @content.external_system_syncs.find_by(id: switch_system_params[:external_system_sync_id])&.destroy
       else
-        @content.update_columns(external_source_id: nil, external_key: nil)
+        # #33550: clearing the primary origin = removing the primary sync
+        @content.primary_external_system_sync&.destroy
         @content.clear_mongo_source
       end
 

@@ -39,6 +39,18 @@ module DataCycleCore
         assert_includes restored.content_content_a.pluck(:content_b_id), @image.id
       end
 
+      test 'restore recreates a keyless primary origin without a key' do
+        system = DataCycleCore::ExternalSystem.first
+        content = create_content('Artikel', { name: 'Restorable Keyless Article' })
+        content.update!(external_source_id: system.id)
+        content.destroy_content
+
+        DataCycleCore::Thing::History.where(thing_id: content.id).where.not(deleted_at: nil).first.restore
+        restored = DataCycleCore::Thing.find(content.id)
+
+        assert_equal([system.id, nil], [restored.external_source_id, restored.external_key])
+      end
+
       test 'restore_concept_contents swallows uniqueness conflicts' do
         history = deletion_history
 

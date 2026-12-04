@@ -11,7 +11,9 @@ module DataCycleCore
           success: 'object_import_succeeded.datacycle.counter',
           failure: 'object_import_failed.datacycle.counter',
           archived: 'object_import_archived.datacycle.counter',
-          deleted: 'object_import_deleted.datacycle.counter'
+          deleted: 'object_import_deleted.datacycle.counter',
+          # the source deleted a translation, but the content stays with an imported or edited one
+          kept: 'object_import_kept.datacycle.counter'
         }.freeze
 
         # Publishes one outcome for one content; raises on a result without an event above.

@@ -83,7 +83,7 @@ module DataCycleCore
           agent = DataCycleCore::Thing.find(agent_ids(image).first)
 
           assert_equal(DataCycleCore::AiAgentService::TEMPLATE_NAME, agent.template_name)
-          assert_equal("#{DataCycleCore::AiAgentService::DEFAULT_NAME}#{DataCycleCore::AiAgentService::KEY_SEPARATOR}#{DEGREE}", agent.external_key)
+          assert_equal("#{DataCycleCore::AiAgentService::DEFAULT_NAME}#{DataCycleCore::AiAgentService::KEY_SEPARATOR}#{DEGREE}", agent.local_key)
         end
 
         test 'an editorially filled attribute is neither generated nor marked' do

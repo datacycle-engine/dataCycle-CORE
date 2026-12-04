@@ -2,18 +2,11 @@
 
 json ||= {}
 json['externalIdentifier'] ||= []
-if content.external?
-  json['externalIdentifier'] <<
-    {
-      '@type' => 'PropertyValue',
-      'propertyID' => content.external_source.identifier,
-      'value' => content.external_key
-    }
-  json
-end
+# #33550: the primary origin is an is_primary import sync now, emitted by the loop below and first,
+# where its column put it, and without a key as well, as the columns were.
 if content.synch?
-  content.external_system_syncs.each do |system_data|
-    next if system_data.external_key.blank?
+  content.external_system_syncs.sort_by { |sync| sync.is_primary? ? 0 : 1 }.each do |system_data|
+    next if system_data.external_key.blank? && !system_data.is_primary?
 
     json['externalIdentifier'] << {
       '@type' => 'PropertyValue',

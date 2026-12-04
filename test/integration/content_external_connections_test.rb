@@ -86,10 +86,24 @@ module DataCycleCore
       assert_equal I18n.t('external_connections.remove_external_system_sync.success', locale: @current_user.ui_locale), flash[:notice]
     end
 
+    test 'the connections show the primary system once and offer no switch onto it' do
+      content = DataCycleCore::TestPreparations.create_content(template_name: 'Artikel', data_hash: { name: 'TestArtikel Primary Once' })
+      content.update!(external_source_id: @external_system.id, external_key: 'primary-once')
+      primary = content.primary_external_system_sync
+      duplicate = content.external_system_syncs.create!(external_system_id: @external_system.id, external_key: 'duplicate-once', sync_type: 'duplicate')
+
+      get thing_path(content)
+
+      assert_response :success
+      assert_select '.sync-external-key [data-value="primary-once"]', 1
+      assert_select "a.switch-primary-external-system-link[href*='#{duplicate.id}']", 1
+      assert_select "a[href*='#{primary.id}']", 0
+    end
+
     test 'demote primary external system stores the external file and converts the system' do
       with_local_import_file do |path|
         image = DataCycleCore::TestPreparations.create_content(template_name: 'Bild', data_hash: { name: 'TestBild', content_url: path })
-        image.update_columns(external_source_id: @external_system.id, external_key: 'img-1')
+        image.update!(external_source_id: @external_system.id, external_key: 'img-1')
 
         post demote_primary_external_system_thing_path(image), headers: { referer: polymorphic_url(image) }
         follow_redirect!
@@ -105,7 +119,7 @@ module DataCycleCore
 
     test 'demote primary external system reports a file that cannot be fetched and converts nothing' do
       image = DataCycleCore::TestPreparations.create_content(template_name: 'Bild', data_hash: { name: 'TestBild kaputt', content_url: Rails.root.join('private', 'missing.jpeg').to_s })
-      image.update_columns(external_source_id: @external_system.id, external_key: 'img-2')
+      image.update!(external_source_id: @external_system.id, external_key: 'img-2')
 
       post demote_primary_external_system_thing_path(image), headers: { referer: polymorphic_url(image) }
       follow_redirect!
@@ -116,7 +130,7 @@ module DataCycleCore
     end
 
     test 'remove external_source with nil value' do
-      @content.update_columns(external_source_id: @external_system.id, external_key: 'test-1')
+      @content.update(external_source_id: @external_system.id, external_key: 'test-1')
 
       delete remove_external_connection_thing_path(@content), params: {
         external_system_sync_id: nil
@@ -131,7 +145,7 @@ module DataCycleCore
 
     test 'remove external_source clears the mongo document' do
       content = create_content('Artikel', { name: 'TestArtikel Mongo', dc_mongo_collection: 'places', dc_mongo_key: 'doc-1' })
-      content.update_columns(external_source_id: @external_system.id, external_key: 'test-mongo')
+      content.update!(external_source_id: @external_system.id, external_key: 'test-mongo')
 
       delete remove_external_connection_thing_path(content), headers: {
         referer: polymorphic_url(content)
@@ -142,7 +156,7 @@ module DataCycleCore
     end
 
     test 'remove external_source with missing param' do
-      @content.update_columns(external_source_id: @external_system.id, external_key: 'test-1')
+      @content.update(external_source_id: @external_system.id, external_key: 'test-1')
 
       delete remove_external_connection_thing_path(@content), headers: {
         referer: polymorphic_url(@content)

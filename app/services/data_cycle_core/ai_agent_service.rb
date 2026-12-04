@@ -4,10 +4,14 @@ module DataCycleCore
   # [#50050] Resolves a degree of AI involvement to an ArtificialIntelligenceAgent content
   # (transparency obligations of Art. 50 EU AI Act, in force from 02.08.2026).
   #
-  # The contents are created on demand and are reference data without an external_source_id, so
+  # The contents are created on demand and are reference data without an external origin, so
   # every producer of AI content links to the same agent per degree of involvement - and per name,
   # where one is given. Importers reach this through DataReferenceTransformations, everything else
   # calls find_or_create directly.
+  #
+  # #33550: an agent is identified by its local_key, the key of a content without an external
+  # system. It has none on purpose: `external?` gates editability, the admin sidebar and the api v3
+  # payload, so giving agents a synthetic system would present reference data as imported content.
   class AiAgentService
     CONCEPT_SCHEME = 'ODTA - AI-DegreeOfInvolvement'
     TEMPLATE_NAME = 'ArtificialIntelligenceAgent'
@@ -59,9 +63,9 @@ module DataCycleCore
         # a delivered name arrives as raw as the supplier sends it - the strip_all of an importer
         # runs on the data hash and never reaches a reference, and the name is part of the key
         name = reference.name.to_s.strip.presence
-        external_key = external_key_for(concept, name)
+        agent_key = agent_key_for(concept, name)
 
-        existing_agent(external_key) || create_agent(concept, name, external_key)
+        existing_agent(agent_key) || create_agent(concept, name, agent_key)
       end
 
       # Suppliers deliver the degree as the concept's external_key or uri (odta:AIGenerated, ...).
@@ -76,8 +80,8 @@ module DataCycleCore
         concepts.find_by(external_key: degree.to_s) || concepts.find_by(uri: degree.to_s)
       end
 
-      def existing_agent(external_key)
-        DataCycleCore::Thing.find_by(template_name: TEMPLATE_NAME, external_source_id: nil, external_key:)
+      def existing_agent(agent_key)
+        DataCycleCore::Thing.find_by(template_name: TEMPLATE_NAME, local_key: agent_key)
       end
 
       # Name plus degree ('AI agent-odta:AIGenerated'), so there is one agent per degree and name.
@@ -86,7 +90,7 @@ module DataCycleCore
       #
       # A concept scheme may identify its concepts by uri alone, so fall back to it; #concept_for
       # matched one of the two, so they are never both blank.
-      def external_key_for(concept, name)
+      def agent_key_for(concept, name)
         [name.presence || DEFAULT_NAME, concept.external_key.presence || concept.uri].compact_blank.join(KEY_SEPARATOR)
       end
 
@@ -98,12 +102,12 @@ module DataCycleCore
       # new_content pulls in the default_values missing from the data hash (without it: no data_pool),
       # but also counts the save as a creation - so first locale only, or the create webhook fires
       # once per locale. Both mirror Content::DataHash#set_data_hash_with_translations.
-      def create_agent(concept, name, external_key)
+      def create_agent(concept, name, agent_key)
         DataCycleCore::Thing.transaction(joinable: false, requires_new: true) do
-          lock!(external_key)
+          lock!(agent_key)
 
-          existing_agent(external_key) || begin
-            agent = DataCycleCore::Thing.new(template_name: TEMPLATE_NAME, external_key:)
+          existing_agent(agent_key) || begin
+            agent = DataCycleCore::Thing.new(template_name: TEMPLATE_NAME, local_key: agent_key)
             agent.save!(touch: false)
 
             locales_for(concept).each_with_index do |locale, index|
@@ -119,16 +123,16 @@ module DataCycleCore
         end
       end
 
-      # Serializes concurrent producers: external_source_id is nil for every agent, so the unique
-      # index on (external_source_id, external_key) misses the duplicate (NULLs are distinct), and a
-      # row that does not exist yet cannot be locked. The re-check inside covers the gap.
+      # Serializes concurrent producers: no unique index covers local_key (keys without a system
+      # repeat in older data), and a row that does not exist yet cannot be locked anyway, so this
+      # lock plus the re-check inside it is what keeps two producers from creating the same agent.
       #
       # xact, so a caller's open transaction (the compute path has one) holds the lock until its own
       # commit. Deliberate: the row is invisible to other sessions until then, so an earlier release
       # would let the next producer through the re-check.
-      def lock!(external_key)
+      def lock!(agent_key)
         DataCycleCore::Thing.connection.execute(
-          DataCycleCore::Thing.sanitize_sql_array(['SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))', TEMPLATE_NAME, external_key.to_s])
+          DataCycleCore::Thing.sanitize_sql_array(['SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))', TEMPLATE_NAME, agent_key.to_s])
         )
       end
 

@@ -4,47 +4,43 @@ module DataCycleCore
   module Filter
     module Common
       module External
+        # #33550: a Thing's primary external origin is the is_primary external_system_syncs row now
+        # (no things.external_source_id column). "external source" filters therefore test for the
+        # existence of that primary sync; the 'all'/typed filters already tested the sync table and
+        # no longer need their extra column arm, the primary origin being one of those sync rows.
         def with_external_system
-          reflect(
-            @query.where.not(thing[:external_source_id].eq(nil))
-          )
+          reflect(@query.where(primary_sync_exists))
         end
 
         def not_with_external_system
-          reflect(
-            @query.where(thing[:external_source_id].eq(nil))
-          )
+          reflect(@query.where.not(primary_sync_exists))
         end
 
         # @param ids [Array<String>, String] external system ids and/or identifiers (see #external_system_ids_for);
-        #   'nil' adds the contents without an external source
+        #   'nil' adds the contents without an external source, as one anti-join (see
+        #   Content::ExternalPrimarySync::ClassMethods#with_primary_external_origin_matching)
         def external_source(ids = nil)
           return self if ids.blank?
 
           ids = Array.wrap(ids)
-          where_clause = thing[:external_source_id].in(external_system_ids_for(ids - ['nil']))
-          where_clause = where_clause.or(thing[:external_source_id].eq(nil)) if ids.include?('nil')
+          system_ids = external_system_ids_for(ids - ['nil'])
+          return reflect(@query.where(external_source_id: [nil, *system_ids])) if ids.include?('nil')
 
-          reflect(
-            @query.where(where_clause)
-          )
+          reflect(@query.where(primary_sync_exists(system_ids)))
         end
 
-        # Without 'nil' a content without an external source stays in: `NOT IN` is NULL rather than true
-        # for its NULL external_source_id, so it needs the explicit IS NULL. 'nil' drops exactly those, so
-        # ['nil'] keeps the imported contents only.
+        # Without 'nil' a content without an external source stays in, as it has no primary sync to
+        # match. 'nil' drops exactly those, so ['nil'] keeps the imported contents only.
         #
         # @param ids [Array<String>, String] as for #external_source
         def not_external_source(ids = nil)
           return self if ids.blank?
 
           ids = Array.wrap(ids)
-          where_clause = thing[:external_source_id].not_in(external_system_ids_for(ids - ['nil']))
-          where_clause = ids.include?('nil') ? where_clause.and(thing[:external_source_id].not_eq(nil)) : where_clause.or(thing[:external_source_id].eq(nil))
+          scope = @query.where.not(primary_sync_exists(external_system_ids_for(ids - ['nil'])))
+          scope = scope.where(primary_sync_exists) if ids.include?('nil')
 
-          reflect(
-            @query.where(where_clause)
-          )
+          reflect(scope)
         end
 
         # @param ids [Array<String>, String] external system ids and/or identifiers (see #external_system_ids_for)
@@ -57,11 +53,7 @@ module DataCycleCore
           system_ids = external_system_ids_for(ids)
 
           if type == 'all'
-            reflect(
-              @query.where(sync_exists(external_system_ids: system_ids)).or(
-                @query.where(external_source_id: system_ids)
-              )
-            )
+            reflect(@query.where(sync_exists(external_system_ids: system_ids)))
           else
             reflect(@query.where(sync_exists(external_system_ids: system_ids, sync_type: type)))
           end
@@ -76,12 +68,7 @@ module DataCycleCore
           system_ids = external_system_ids_for(ids)
 
           if type == 'all'
-            reflect(
-              @query
-                .where.not(external_source_id: system_ids)
-                .or(@query.where(external_source_id: nil))
-                .where.not(sync_exists(external_system_ids: system_ids))
-            )
+            reflect(@query.where.not(sync_exists(external_system_ids: system_ids)))
           else
             reflect(@query.where.not(sync_exists(external_system_ids: system_ids, sync_type: type)))
           end
@@ -119,12 +106,11 @@ module DataCycleCore
         # An aggregate renders the entries of its members (Feature::Content::Aggregate#external_syncs_as_property_values),
         # but a match on one of them finds the member, not the aggregate.
         #
-        # Unlike #sync_exists this selects through an uncorrelated IN: correlated, the two sources would take
-        # an OR of two EXISTS, which Postgres cannot turn into a join and so probes for every row of things.
-        # The IN over their UNION lets the indexes on external_key drive the lookup instead.
+        # Unlike #sync_exists this selects through an uncorrelated IN, so the indexes on external_key drive
+        # the lookup rather than a probe for every row of things.
         #
         # @param conditions [Hash] :value and :property_id, each :equals and/or :like with comma-separated
-        #   alternatives; :primary true keeps to the primary source, false to the external system syncs
+        #   alternatives; :primary true keeps to the primary source, false to the other external system syncs
         def identifier(conditions = nil)
           return self unless conditions.is_a?(::Hash)
 
@@ -133,11 +119,7 @@ module DataCycleCore
           system = identifier_alternatives(conditions[:property_id])
           return self if key.blank? && system.blank? && conditions[:primary].nil?
 
-          sources = []
-          sources << primary_identifier_ids(key, system) unless conditions[:primary] == false
-          sources << synced_identifier_ids(key, system) unless conditions[:primary] == true
-
-          reflect(@query.where(thing[:id].in(Arel.sql(sources.map(&:to_sql).join(' UNION ')))))
+          reflect(@query.where(thing[:id].in(identifier_sync_ids(key, system, conditions[:primary]).arel)))
         end
 
         private
@@ -162,6 +144,16 @@ module DataCycleCore
           subquery = subquery.where(status: statuses) if statuses.present?
 
           subquery.select(1).arel.exists
+        end
+
+        # The Thing's primary external origin, optionally narrowed to a set of external systems -
+        # what the former things.external_source_id column answered.
+        # @param ids [Array, nil] as external_system_ids of #sync_exists
+        # @return [Arel::Nodes::Exists]
+        def primary_sync_exists(ids = nil)
+          origins = DataCycleCore::ExternalSystemSync.primary
+          origins = origins.where(external_system_id: ids) unless ids.nil?
+          DataCycleCore::Thing.primary_external_origins_held(origins).arel.exists
         end
 
         # Templates shared across instances name a system by its identifier ('eyebase'), as its id
@@ -216,24 +208,20 @@ module DataCycleCore
 
         module_function :export_status_values
 
-        def primary_identifier_ids(key, system)
-          DataCycleCore::Thing
-            .joins(:external_source)
-            .where(identifier_match(thing[:external_key], key))
-            .where(identifier_match(external_system_table[:identifier], system))
-            .select(:id)
-        end
-
-        # A sync without a key is left out, as Content::Extensions::Api#external_syncs_as_property_values
-        # does not render it.
-        def synced_identifier_ids(key, system)
-          DataCycleCore::ExternalSystemSync
+        # A sync without a key is left out unless it holds the primary origin, as
+        # Content::Extensions::Api#external_syncs_as_property_values renders only that one.
+        #
+        # @param primary [Boolean, nil] nil matches the primary origin and the other syncs alike
+        def identifier_sync_ids(key, system, primary)
+          keyed = external_system_sync[:external_key].not_eq(nil).and(external_system_sync[:external_key].not_eq(''))
+          syncs = DataCycleCore::ExternalSystemSync
             .joins(:external_system)
             .where(syncable_type: DataCycleCore::Thing.name)
-            .where.not(external_key: [nil, ''])
+            .where(external_system_sync[:is_primary].eq(true).or(keyed))
             .where(identifier_match(external_system_sync[:external_key], key))
             .where(identifier_match(external_system_table[:identifier], system))
-            .select(:syncable_id)
+          syncs = syncs.where(is_primary: primary) unless primary.nil?
+          syncs.select(:syncable_id)
         end
 
         # @return [Hash] :equals and :like as lists, without the ones that hold no value

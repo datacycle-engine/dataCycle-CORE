@@ -15,10 +15,11 @@ module DataCycleCore
         # A pending primary system change is the third exception: only the pass that detects it
         # carries the nil values #change_primary_system! merged in, and a later primary locale
         # pass no longer takes that branch - filtering them away would leak the old system's
-        # values forever.
+        # values forever. #33550: the change is staged on the primary external_system_syncs row,
+        # not on a things column, so it is the staged switch that is asked here, not a dirty attribute.
         def import_untranslatable?(content)
           return true if I18n.locale == I18n.default_locale || content.new_record?
-          return true if content.external_source_id_changed?
+          return true if content.primary_external_origin_switch_pending?
 
           # not #translated_locales: that loads every translation row (with its content jsonb)
           # for every item of every secondary locale pass

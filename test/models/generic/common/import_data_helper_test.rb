@@ -78,7 +78,9 @@ module DataCycleCore
 
       delete_hash = change_primary_system!(content: change_content, data:, new_external_source: @low_priority_system)
 
-      assert_predicate(change_content, :changed?)
+      # #33550: the primary origin is a sync now, so the pending change shows up on the syncs / the
+      # sync-backed accessors, not on ActiveRecord attribute dirty-tracking (the columns are gone).
+      assert(change_content.external_system_syncs.any?(&:changed?))
       assert_not_equal({}, delete_hash)
       assert_equal(@low_priority_system.id, change_content.external_source_id)
       assert_equal('medium-high-2', change_content.external_key)
@@ -96,17 +98,84 @@ module DataCycleCore
 
       delete_hash = change_primary_system!(content: change_content, data:, new_external_source: @high_priority_system)
 
-      assert_equal(['external_key', 'external_source_id'].sort, change_content.changed_attributes.keys.sort)
+      # #33550: external_source_id / external_key are backed by the primary sync now (no AR dirty
+      # attributes), so assert the pending accessor values rather than changed_attributes.
+      assert_equal(@high_priority_system.id, change_content.external_source_id)
+      assert_equal('medium-high-3', change_content.external_key)
 
       change_content.save
 
       assert_equal(@high_priority_system.id, change_content.external_source_id)
       assert_equal('medium-high-3', change_content.external_key)
 
-      secondary_ids = change_content.external_system_syncs.pluck(:external_system_id)
+      # the promoted origin (high) is the primary sync; the other systems remain as non-primary syncs
+      secondary_ids = change_content.external_system_syncs.where(is_primary: false).pluck(:external_system_id)
 
       assert_equal([@medium_priority_system.id, @low_priority_system.id].sort, secondary_ids.sort)
       assert_not_equal({}, delete_hash)
+    end
+
+    # #33550 #1: the switch is staged in-memory only and persists with the content save, so it is atomic
+    # with the import (a failed/rolled-back content save leaves the primary origin untouched) - for both
+    # the "new origin already exists as a sync" (target) and "brand-new origin" branches alike.
+    test 'change_primary_system does not persist the switch until the content is saved' do
+      content = create_content('POI', { name: 'Atomic Target', external_key: 'atom-med', external_source_id: @medium_priority_system.id })
+      content.add_external_system_data(@high_priority_system, { external_key: 'atom-high' }, 'success', 'duplicate', 'atom-high', false)
+
+      content.change_primary_system(@high_priority_system, 'atom-high')
+
+      # a fresh read from the DB still shows the original primary - nothing was eagerly committed
+      fresh = DataCycleCore::Thing.find(content.id)
+
+      assert_equal(@medium_priority_system.id, fresh.external_source_id)
+      assert_equal('atom-med', fresh.external_key)
+    end
+
+    test 'change_primary_system rolls back with the content-save transaction (target branch)' do
+      content = create_content('POI', { name: 'Rollback Target', external_key: 'rbt-med', external_source_id: @medium_priority_system.id })
+      content.add_external_system_data(@high_priority_system, { external_key: 'rbt-high' }, 'success', 'duplicate', 'rbt-high', false)
+
+      content.change_primary_system(@high_priority_system, 'rbt-high')
+      ActiveRecord::Base.transaction do
+        content.save!
+        raise ActiveRecord::Rollback
+      end
+
+      fresh = DataCycleCore::Thing.find(content.id)
+      high_sync = fresh.external_system_syncs.find_by(external_system_id: @high_priority_system.id, external_key: 'rbt-high')
+
+      assert_equal(@medium_priority_system.id, fresh.external_source_id)
+      assert_equal('rbt-med', fresh.external_key)
+      assert_not(high_sync.is_primary)
+    end
+
+    test 'change_primary_system persists the switch on save (target branch)' do
+      content = create_content('POI', { name: 'Persist Target', external_key: 'pt-med', external_source_id: @medium_priority_system.id })
+      content.add_external_system_data(@high_priority_system, { external_key: 'pt-high' }, 'success', 'duplicate', 'pt-high', false)
+
+      content.change_primary_system(@high_priority_system, 'pt-high')
+      content.save!
+
+      fresh = DataCycleCore::Thing.find(content.id)
+
+      assert_equal(@high_priority_system.id, fresh.external_source_id)
+      assert_equal('pt-high', fresh.external_key)
+      assert(fresh.external_system_syncs.exists?(external_system_id: @medium_priority_system.id, external_key: 'pt-med', is_primary: false))
+    end
+
+    # #33550 #2: demoting the old primary to a duplicate would collide with an already-existing same-Thing
+    # (system, key, duplicate) sync; the switch drops the redundant one instead of raising RecordNotUnique.
+    test 'change_primary_system merges a redundant duplicate sync on demote' do
+      content = create_content('POI', { name: 'Merge Demote', external_key: 'merge-a', external_source_id: @medium_priority_system.id })
+      DataCycleCore::ExternalSystemSync.create!(syncable: content, external_system_id: @medium_priority_system.id, external_key: 'merge-a', sync_type: 'duplicate', status: 'success', is_primary: false)
+
+      content.change_primary_system(@high_priority_system, 'merge-b')
+      assert_nothing_raised { content.save! }
+
+      medium_syncs = DataCycleCore::Thing.find(content.id).external_system_syncs.where(external_system_id: @medium_priority_system.id, external_key: 'merge-a')
+
+      assert_equal(1, medium_syncs.count)
+      assert_not(medium_syncs.first.is_primary)
     end
 
     test 'new_key is blank - should not become primary' do
@@ -169,7 +238,7 @@ module DataCycleCore
       content = create_or_update_content(utility_object: @utility_object, template:, data:)
 
       assert_nil(content)
-      assert_nil(DataCycleCore::Thing.find_by(external_key: 'rollback1', external_source_id: @utility_object.external_source.id))
+      assert_nil(DataCycleCore::Thing.with_primary_external_origin(@utility_object.external_source.id, 'rollback1').first)
     end
 
     test 'keeps id for lookup but excludes it from the data hash passed to set_data_hash' do

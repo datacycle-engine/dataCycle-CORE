@@ -13,7 +13,11 @@ delete_secondary_data = <<-SQL
   DELETE FROM data_links;
 SQL
 
+# The syncs and external_hashes of things lost their cascade from things with #33550; a primary
+# sync left behind would keep its (system, key) from a re-import.
 delete_contents = <<-SQL
+  DELETE FROM external_hashes;
+  DELETE FROM external_system_syncs WHERE syncable_type = 'DataCycleCore::Thing';
   DELETE FROM things;
   DELETE FROM thing_translations;
 

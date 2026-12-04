@@ -183,7 +183,7 @@ module DataCycleCore
           sources = DataCycleCore::Feature::AutoGeocode.excluded_external_sources(self)
           return false if sources.empty?
 
-          system = DataCycleCore::ExternalSystem.cached_by_id(source_id) || try(:external_source)
+          system = DataCycleCore::ExternalSystem.cached_by_id(source_id) || DataCycleCore::ExternalSystem.find_by(id: source_id)
           return false if system.blank?
 
           names = [system.name.to_s.downcase, system.identifier.to_s.downcase]

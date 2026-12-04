@@ -1,5 +1,34 @@
 # dataCycle CORE
 
+## 26.12.02 - 2026-12-04
+
+### Sicherheit
+
+Im Rahmen unserer regelmäßigen Sicherheitsprüfungen verbessert:
+
+- Anmeldung und Inhaltssperren
+- Bildverarbeitung
+- Echtzeitverbindungen
+
+### Für die Redaktion
+
+- **Behoben** (Oberfläche): Die Volltextsuche über alle Sprachen berücksichtigt jetzt die für die Installation konfigurierten Sprachen. Bisher durchsucht sie diese nicht durchgängig korrekt.
+
+### Für Admins
+
+- **Verbessert** (Administration): Administrator:innen sehen in jedem Bereich des Administrations-Dashboards die Anzahl der Module. Fremde Module sind zunächst eingeklappt.
+- **Behoben** (Import/Export): Importe überspringen jetzt Einträge ohne ID im Quellsystem. Solche Einträge konnten bisher die regelmäßige Datenübernahme beeinträchtigen.
+- **Behoben** (Import/Export): Wird eine Sprache eines importierten Inhalts im Quellsystem gelöscht, entfernt der Bereinigungslauf jetzt auch die daraus automatisch erzeugten Übersetzungen. Bisher blieben diese ohne ihren ursprünglichen Inhalt zurück; anderweitig entstandene Übersetzungen bleiben erhalten.
+
+### Für API-User & Agenturen
+
+- **Geändert** (API): API-User erhalten erzeugte API-Adressen jetzt ohne Subversions-Präfix; die Unterstützung für API-Subversionen entfällt, bestehende Anfragepfade mit einem solchen Präfix werden vorerst weiterhin angenommen und das Präfix ignoriert. Außerdem liefert die Sync-API unter `GET /api/sync/v1/things/deleted` gelöschte Inhalte wieder aus, statt bei Seiten mit gelöschten Inhalten mit einem Serverfehler zu antworten; Integrationen mit zusätzlichen Pfad-Präfixen bitte auf die regulären API-Pfade umstellen.
+
+### Weitere Korrekturen
+
+- Die Videovorschau beim Hochladen wird nicht mehr durch die Sicherheitseinstellungen des Browsers blockiert.
+- Die Markierung für neue Release Notes passt optisch zum Hintergrund des Seitenmenü-Buttons.
+
 ## 26.12.01 - 2026-12-01
 
 ### Das Wichtigste

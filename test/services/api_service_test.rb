@@ -48,5 +48,40 @@ module DataCycleCore
     ensure
       ENV['PUMA_MAX_THREADS'] = original if original
     end
+
+    # Either side of the first and the last day of November.
+    STAMPS = ['2026-10-31 23:59:59', '2026-11-01 00:00:00', '2026-11-30 23:59:59', '2026-12-01 00:00:00'].freeze
+
+    test 'apply_timestamp_query_string takes whole days from min to max' do
+      assert_equal STAMPS[1..2], stamps_in(min: '2026-11-01', max: '2026-11-30')
+      assert_equal STAMPS[1..], stamps_in(min: '2026-11-01T10:00')
+      assert_equal STAMPS[..2], stamps_in(max: '2026-11-30')
+      assert_equal STAMPS, stamps_in(min: '')
+    end
+
+    test 'apply_timestamp_query_string negated, as for notIn, leaves those days out' do
+      assert_equal [STAMPS[0], STAMPS[3]], stamps_not_in(min: '2026-11-01', max: '2026-11-30')
+      assert_equal STAMPS[..0], stamps_not_in(min: '2026-11-01T10:00')
+      assert_equal STAMPS[3..], stamps_not_in(max: '2026-11-30')
+      assert_empty stamps_not_in(min: '')
+    end
+
+    private
+
+    def stamps_in(bounds)
+      stamps_where(service.apply_timestamp_query_string(bounds, 'stamps.stamp'))
+    end
+
+    def stamps_not_in(bounds)
+      stamps_where("NOT (#{service.apply_timestamp_query_string(bounds, 'stamps.stamp')})")
+    end
+
+    # NULL as well, which neither in nor notIn takes.
+    def stamps_where(condition)
+      connection = ActiveRecord::Base.connection
+      rows = (STAMPS + [nil]).map { |stamp| "(#{connection.quote(stamp)}::timestamp)" }.join(', ')
+
+      connection.select_values("SELECT stamp::text FROM (VALUES #{rows}) stamps(stamp) WHERE #{condition} ORDER BY stamp")
+    end
   end
 end

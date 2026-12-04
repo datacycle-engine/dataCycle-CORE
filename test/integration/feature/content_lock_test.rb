@@ -19,6 +19,10 @@ module DataCycleCore
         sign_in(@current_user)
       end
 
+      def lock_token_in(response)
+        Nokogiri::HTML(response.body).at_css('[data-lock-token]')['data-lock-token']
+      end
+
       # test 'lock content in edit view' do
       #   get edit_thing_path(@content), params: {}, headers: {
       #     referer: thing_path(@content)
@@ -62,6 +66,28 @@ module DataCycleCore
         end
       end
 
+      test 'the edit view hands its editor a token that renews the lock' do
+        get edit_thing_path(@content), headers: { referer: thing_path(@content) }
+
+        assert_response :success
+
+        patch content_locks_path, params: { lock_token: lock_token_in(response) }
+
+        assert_response :ok
+        assert_equal [@content.reload.lock.id], response.parsed_body['locks'].keys
+      end
+
+      test 'the bulk edit view hands its editor a token that renews the locks' do
+        get bulk_edit_watch_list_path(@watch_list), headers: { referer: watch_list_path(@watch_list) }
+
+        assert_response :success
+
+        patch content_locks_path, params: { lock_token: lock_token_in(response) }
+
+        assert_response :ok
+        assert_equal @watch_list.things.map { |content| content.lock.id }.sort, response.parsed_body['locks'].keys.sort
+      end
+
       # test 'check locks for content' do
       #   @content.create_lock(user: @current_user)
 
@@ -86,79 +112,6 @@ module DataCycleCore
       #   assert_equal response.content_type, 'application/json; charset=utf-8'
       #   json_data = JSON.parse response.body
       #   assert_equal @watch_list.things.first.lock.id, json_data.dig('locks')&.keys&.first
-      # end
-
-      # test 'extend content lock' do
-      #   @content.create_lock(user: @current_user)
-      #   updated_at = @content.lock.updated_at
-      #   lock_token = DataCycleCore::JsonWebToken.encode(payload: { user_id: @current_user.id, lock_ids: Array(@content.lock&.id) }, exp: (Time.zone.now + DataCycleCore::Feature::ContentLock.lock_length.to_i)).token
-
-      #   travel 1.minute
-
-      #   patch content_locks_path, xhr: true, as: :json, params: {
-      #     token: lock_token
-      #   }, headers: {
-      #     referer: edit_thing_path(@content)
-      #   }
-
-      #   assert_response :success
-      #   assert_not_equal updated_at.to_i, @content.lock.reload.updated_at.to_i
-      # end
-
-      # test 'extend content lock (wrong user)' do
-      #   @content.create_lock(user: @current_user)
-      #   updated_at = @content.lock.updated_at
-
-      #   travel 1.minute
-
-      #   logout
-      #   new_user = User.find_by(email: 'admin@datacycle.at')
-      #   sign_in(new_user)
-
-      #   lock_token = DataCycleCore::JsonWebToken.encode(payload: { user_id: new_user.id, lock_ids: Array(@content.lock&.id) }, exp: (Time.zone.now + DataCycleCore::Feature::ContentLock.lock_length.to_i)).token
-
-      #   patch content_locks_path, xhr: true, as: :json, params: {
-      #     token: lock_token
-      #   }, headers: {
-      #     referer: edit_thing_path(@content)
-      #   }
-
-      #   assert_response :success
-      #   assert_equal updated_at.to_i, @content.lock.reload.updated_at.to_i
-      # end
-
-      # test 'remove content lock' do
-      #   @content.create_lock(user: @current_user)
-
-      #   lock_token = DataCycleCore::JsonWebToken.encode(payload: { user_id: @current_user.id, lock_ids: Array(@content.lock&.id) }, exp: (Time.zone.now + DataCycleCore::Feature::ContentLock.lock_length.to_i)).token
-
-      #   post content_locks_path, xhr: true, as: :json, params: {
-      #     token: lock_token
-      #   }, headers: {
-      #     referer: edit_thing_path(@content)
-      #   }
-
-      #   assert_response :success
-      #   assert_nil @content.reload.lock
-      # end
-
-      # test 'remove content lock (wrong user)' do
-      #   @content.create_lock(user: @current_user)
-
-      #   logout
-      #   new_user = User.find_by(email: 'admin@datacycle.at')
-      #   sign_in(new_user)
-
-      #   lock_token = DataCycleCore::JsonWebToken.encode(payload: { user_id: new_user.id, lock_ids: Array(@content.lock&.id) }, exp: (Time.zone.now + DataCycleCore::Feature::ContentLock.lock_length.to_i)).token
-
-      #   post content_locks_path, xhr: true, as: :json, params: {
-      #     token: lock_token
-      #   }, headers: {
-      #     referer: edit_thing_path(@content)
-      #   }
-
-      #   assert_response :success
-      #   assert @content.reload.lock.present?
       # end
 
       # test 'save content while locked' do

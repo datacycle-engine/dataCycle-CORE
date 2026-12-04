@@ -47,7 +47,9 @@ module DataCycleCore
         end
 
         # Removes the duplicate and import syncs of keys the external source deleted, whichever content
-        # they belong to, and refreshes the contents that lost one. Export and link syncs stay.
+        # they belong to, and refreshes the contents that lost one. Export and link syncs stay, and so
+        # does a primary origin, an import sync itself since #33550: the step hands over or deletes its
+        # content.
         # @param keys [String, Array<String>] the deleted external keys of utility_object.external_source
         # @param handled [String, ActiveRecord::Relation, nil] the contents the step deletes or hands over
         #   itself, left out of the refresh
@@ -58,7 +60,8 @@ module DataCycleCore
             external_system_id: utility_object.external_source.id,
             sync_type: ['duplicate', 'import'],
             external_key: keys,
-            syncable_type: 'DataCycleCore::Thing'
+            syncable_type: 'DataCycleCore::Thing',
+            is_primary: false
           )
           changed_ids = syncs.where.not(syncable_id: handled).pluck(:syncable_id)
           syncs.destroy_all

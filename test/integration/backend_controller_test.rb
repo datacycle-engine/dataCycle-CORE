@@ -15,7 +15,7 @@ module DataCycleCore
       @thing = DataCycleCore::TestPreparations.create_content(template_name: 'Artikel', data_hash: { name: 'Backend Cov Artikel' })
       @external_system = DataCycleCore::ExternalSystem.find_by(identifier: 'remote-system')
       @imported_thing = DataCycleCore::TestPreparations.create_content(template_name: 'Artikel', data_hash: { name: 'Backend Cov Imported' })
-      @imported_thing.update_columns(external_source_id: @external_system.id, external_key: 'backend-cov-import')
+      @imported_thing.update(external_source_id: @external_system.id, external_key: 'backend-cov-import')
     end
 
     setup do

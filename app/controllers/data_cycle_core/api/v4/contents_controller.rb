@@ -213,7 +213,7 @@ module DataCycleCore
         end
 
         def deleted
-          deleted_contents = DataCycleCore::Thing::History.where.not(deleted_at: nil).where.not(content_type: 'embedded')
+          deleted_contents = DataCycleCore::Thing::History.deleted_contents
 
           if permitted_params&.dig(:filter, :attribute, :'dct:deleted').present?
             filter = permitted_params[:filter][:attribute][:'dct:deleted'].to_h.deep_symbolize_keys

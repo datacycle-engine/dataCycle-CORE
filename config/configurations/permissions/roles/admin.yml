@@ -89,7 +89,7 @@ thing_edit:
 
 thing_destroy:
   actions: destroy
-  segment: SubjectNotExternal
+  segment: ThingNotExternal
   parameters: DataCycleCore::Thing
 
 stored_filter_actions:

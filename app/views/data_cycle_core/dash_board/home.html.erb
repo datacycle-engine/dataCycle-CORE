@@ -113,12 +113,13 @@
     </div>
   </div>
 
-  <% if @grouped_external_systems&.dig(:import).present? || @grouped_external_systems&.dig(:webhook).present? || (can?(:create, DataCycleCore::ExternalSystem) && DataCycleCore.external_system_template_paths.present?) %>
+  <% if @grouped_external_systems&.dig(:import).present? || (can?(:create, DataCycleCore::ExternalSystem) && DataCycleCore.external_system_template_paths.present?) %>
     <div class="row">
       <div class="small-12 columns">
         <h4>
           <i class="fa fa-arrow-circle-o-down" aria-hidden="true"></i>
           import modules
+          <%= module_count_badge(@grouped_external_systems[:import]) %>
           <% if can?(:create, DataCycleCore::ExternalSystem) && DataCycleCore.external_system_template_paths.present? %>
             <% random_id = SecureRandom.hex(10) %>
             <button type="button" class="add-external_system-button button small" data-open="<%= random_id %>">
@@ -149,6 +150,7 @@
         <h4>
           <i class="fa fa-arrow-circle-o-up" aria-hidden="true"></i>
           export modules
+          <%= module_count_badge(@grouped_external_systems[:export]) %>
         </h4>
       </div>
     </div>
@@ -165,6 +167,7 @@
         <h4>
           <i class="fa fa-wrench" aria-hidden="true"></i>
           service modules
+          <%= module_count_badge(@grouped_external_systems[:service]) %>
         </h4>
       </div>
     </div>
@@ -176,19 +179,21 @@
   <% end %>
 
   <% if @grouped_external_systems&.dig(:foreign).present? %>
-    <div class="row">
-      <div class="small-12 columns">
+    <details class="collapsible-modules">
+      <summary>
         <h4>
           <i class="fa fa-refresh" aria-hidden="true"></i>
           foreign modules
+          <%= module_count_badge(@grouped_external_systems[:foreign]) %>
+          <i class="fa fa-chevron-right collapsible-modules-caret" aria-hidden="true"></i>
         </h4>
+      </summary>
+      <div class="grid-external-modules">
+        <div class="grid-parent">
+          <%= render partial: 'export_modules', collection: @grouped_external_systems&.dig(:foreign), as: :external_system %>
+        </div>
       </div>
-    </div>
-    <div class="grid-external-modules">
-      <div class="grid-parent">
-        <%= render partial: 'export_modules', collection: @grouped_external_systems&.dig(:foreign), as: :external_system %>
-      </div>
-    </div>
+    </details>
   <% end %>
 
   <% if can?(:show, :live_logs) %>

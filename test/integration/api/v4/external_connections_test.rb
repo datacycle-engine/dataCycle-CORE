@@ -126,13 +126,13 @@ module DataCycleCore
         end
 
         test 'POST external_connections for the primary connection is unprocessable' do
-          @content.update_columns(external_source_id: @external_system.id, external_key: 'PRIMARY-1')
+          @content.update!(external_source_id: @external_system.id, external_key: 'PRIMARY-1')
 
           post api_v4_thing_external_connections_path(id: @content.id),
                params: { propertyID: @external_system.identifier, value: 'PRIMARY-1' }
 
           assert_response :unprocessable_content
-          assert_empty @content.external_system_syncs
+          assert_empty @content.external_system_syncs.where(is_primary: false)
         end
 
         test 'POST external_connections does not add a second connection next to an export one' do
@@ -184,7 +184,7 @@ module DataCycleCore
         end
 
         test 'DELETE external_connections for the primary connection is unprocessable' do
-          @content.update_columns(external_source_id: @external_system.id, external_key: 'PRIMARY-1')
+          @content.update!(external_source_id: @external_system.id, external_key: 'PRIMARY-1')
 
           delete api_v4_thing_external_connections_path(id: @content.id, propertyID: @external_system.identifier, value: 'PRIMARY-1')
 
@@ -214,7 +214,7 @@ module DataCycleCore
         # ---- promote ----
 
         test 'PATCH promote makes a duplicate connection the primary one and keeps the old primary' do
-          @content.update_columns(external_source_id: @other_system.id, external_key: 'OLD-PRIMARY')
+          @content.update!(external_source_id: @other_system.id, external_key: 'OLD-PRIMARY')
           @content.external_system_syncs.create!(external_system_id: @external_system.id, external_key: 'NEW-PRIMARY', sync_type: 'duplicate')
 
           patch api_v4_promote_thing_external_connections_path(id: @content.id),
@@ -238,7 +238,7 @@ module DataCycleCore
         end
 
         test 'PATCH promote for the current primary connection is unprocessable' do
-          @content.update_columns(external_source_id: @external_system.id, external_key: 'PRIMARY-1')
+          @content.update!(external_source_id: @external_system.id, external_key: 'PRIMARY-1')
 
           patch api_v4_promote_thing_external_connections_path(id: @content.id),
                 params: { propertyID: @external_system.identifier, value: 'PRIMARY-1' }
@@ -248,7 +248,7 @@ module DataCycleCore
 
         test 'PATCH promote conflicting with another content is a conflict' do
           other_content = create_content('Artikel', { name: "ExternalConnections other #{SecureRandom.hex(6)}" })
-          other_content.update_columns(external_source_id: @external_system.id, external_key: 'TAKEN')
+          other_content.update!(external_source_id: @external_system.id, external_key: 'TAKEN')
           @content.external_system_syncs.create!(external_system_id: @external_system.id, external_key: 'TAKEN', sync_type: 'duplicate')
 
           patch api_v4_promote_thing_external_connections_path(id: @content.id),
@@ -272,7 +272,7 @@ module DataCycleCore
         # ---- demote ----
 
         test 'PATCH demote turns the primary connection into a duplicate connection' do
-          @content.update_columns(external_source_id: @external_system.id, external_key: 'PRIMARY-1')
+          @content.update!(external_source_id: @external_system.id, external_key: 'PRIMARY-1')
 
           patch api_v4_demote_thing_external_connections_path(id: @content.id)
 
@@ -287,7 +287,7 @@ module DataCycleCore
         test 'PATCH demote stores the external file as an asset of the content first' do
           with_local_import_file do |path|
             image = create_content('Bild', { name: "ExternalConnections Bild #{SecureRandom.hex(6)}", content_url: path })
-            image.update_columns(external_source_id: @external_system.id, external_key: 'IMG-1')
+            image.update!(external_source_id: @external_system.id, external_key: 'IMG-1')
 
             patch api_v4_demote_thing_external_connections_path(id: image.id)
 
@@ -302,13 +302,13 @@ module DataCycleCore
 
         test 'PATCH demote with a file that cannot be fetched is unprocessable and demotes nothing' do
           image = create_content('Bild', { name: "ExternalConnections Bild #{SecureRandom.hex(6)}", content_url: Rails.root.join('private', 'missing.jpeg').to_s })
-          image.update_columns(external_source_id: @external_system.id, external_key: 'IMG-1')
+          image.update!(external_source_id: @external_system.id, external_key: 'IMG-1')
 
           patch api_v4_demote_thing_external_connections_path(id: image.id)
 
           assert_response :unprocessable_content
           assert_equal @external_system.id, image.reload.external_source_id
-          assert_empty image.external_system_syncs
+          assert_equal [[@external_system.id, 'IMG-1', true]], image.external_system_syncs.pluck(:external_system_id, :external_key, :is_primary)
         end
 
         test 'PATCH demote without a primary connection is unprocessable' do
@@ -318,7 +318,7 @@ module DataCycleCore
         end
 
         test 'PATCH demote without the ability is unauthorized' do
-          @content.update_columns(external_source_id: @external_system.id, external_key: 'PRIMARY-1')
+          @content.update!(external_source_id: @external_system.id, external_key: 'PRIMARY-1')
           sign_in(@restricted_user)
 
           patch api_v4_demote_thing_external_connections_path(id: @content.id)
@@ -343,14 +343,14 @@ module DataCycleCore
 
         test 'external_connections for a content outside the api scope is unauthorized' do
           other_content = create_content('Artikel', { name: "ExternalConnections Other #{SecureRandom.hex(6)}" })
-          @content.update_columns(external_source_id: @external_system.id, external_key: 'PRIMARY-1')
+          @content.update!(external_source_id: @external_system.id, external_key: 'PRIMARY-1')
           scope_to_content(other_content)
 
           post api_v4_thing_external_connections_path(id: @content.id),
                params: { propertyID: @other_system.identifier, value: 'ABC-123' }
 
           assert_response :unauthorized
-          assert_empty @content.external_system_syncs
+          assert_empty @content.external_system_syncs.where(is_primary: false)
 
           patch api_v4_demote_thing_external_connections_path(id: @content.id)
 
@@ -371,7 +371,7 @@ module DataCycleCore
         # ---- embedded contents ----
 
         test 'external_connections of an embedded content are managed like those of any other' do
-          @content.update_columns(content_type: 'embedded', external_source_id: @external_system.id, external_key: 'PRIMARY-1')
+          @content.update!(content_type: 'embedded', external_source_id: @external_system.id, external_key: 'PRIMARY-1')
           # the dummy app configures a forced api scope for every role (valid_contents), and no api
           # scope contains embedded contents - see the next test, which is that case
           DataCycleCore.user_filters = {}

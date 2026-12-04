@@ -171,13 +171,15 @@ $release-notes-indent: $release-notes-chevron + 0.75rem;
 // The dot on the menu button's initials while a module has a release the user has not been shown
 // (ReleaseNotesHelper), ringed in the button's background so it stands off the initials. Three
 // classes outrank the header's `button.show-sidebar span { position: relative }`.
+// The ring fades in step with the button's background.
 .show-sidebar .user-initials .release-notes-unread-dot {
   position: absolute;
   top: -0.125rem;
   right: -0.125rem;
   width: 0.625rem;
   height: 0.625rem;
-  border: 2px solid darken($black, 3%);
+  border: 2px solid var(--show-sidebar-background);
+  transition: border-color $button-transition-length $button-transition-timing;
   border-radius: 50%;
   background: var(--warning-color);
 }

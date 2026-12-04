@@ -35,7 +35,10 @@ module DataCycleCore
     # Tab: the content's stored data hash (system metadata + property values) in the requested locale.
     def admin_panel_datahash
       render_admin_panel(with_admin_panel_locale do
-        @content.as_json(only: DATAHASH_ATTRIBUTES).merge(@content.get_data_hash || {})
+        # #33550: external_key / external_source_id are backed by the primary sync (no column), so
+        # they are read as methods rather than serialized attributes.
+        @content.as_json(only: DATAHASH_ATTRIBUTES - [:external_key, :external_source_id], methods: [:external_key, :external_source_id])
+          .merge(@content.get_data_hash || {})
       end)
     end
 

@@ -33,10 +33,11 @@ module DataCycleCore
 
             raise "No external id found! Item: #{raw_data['Id']}, external_key_path: #{external_key_path}" if raw_data.dig(*external_key_path).blank?
 
-            update_item = DataCycleCore::Thing.find_by(
-              external_source_id: utility_object.external_source.id,
-              external_key: options.dig(:import, :external_key_prefix).present? ? options.dig(:import, :external_key_prefix) + raw_data.dig(*external_key_path).to_s : raw_data.dig(*external_key_path).to_s
-            )
+            external_key = options.dig(:import, :external_key_prefix).present? ? options.dig(:import, :external_key_prefix) + raw_data.dig(*external_key_path).to_s : raw_data.dig(*external_key_path).to_s
+
+            # #33550: the primary origin lives in external_system_syncs now, so match the thing via its
+            # primary sync instead of the dropped things.external_source_id / external_key columns.
+            update_item = DataCycleCore::Thing.with_primary_external_origin(utility_object.external_source.id, external_key).first
 
             return if update_item.blank?
 

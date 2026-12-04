@@ -27,15 +27,7 @@ module DataCycleCore
           timestamp = Time.zone.now
 
           additional_infos.each do |classification, locale_data_hash|
-            content = Thing.find_or_create_by(
-              template_name: template.template_name,
-              external_source_id:,
-              external_key: "#{classification}:#{external_key}"
-            ) do |new_content|
-              new_content.metadata ||= {}
-              new_content.thing_template = template
-              new_content.external_source_id = external_source_id
-            end
+            content = translation_content(template, "#{classification}:#{external_key}")
             translated_classification = content.translated_classification.presence&.pluck(:id) || Concept.ids_for_tree_with_name('Übersetzungstyp', 'Automatisch')
 
             translations_created[classification] = []
@@ -179,6 +171,21 @@ module DataCycleCore
 
             I18n.with_locale(i.available_locales.first || 'de') { i.destroy_content(save_history: false, destroy_locale: false) }
           end
+        end
+
+        private
+
+        # The Übersetzung content #create_update_translations keeps under +key+: as its origin under
+        # this content's external system, or as its local_key when this content has none - a key
+        # without a system cannot be an origin since #33550.
+        def translation_content(template, key)
+          origin = external_source_id.nil? ? { local_key: key } : { external_source_id:, external_key: key }
+
+          Thing.find_by(template_name: template.template_name, **origin) ||
+            Thing.create!(template_name: template.template_name, **origin) do |new_content|
+              new_content.metadata ||= {}
+              new_content.thing_template = template
+            end
         end
       end
     end

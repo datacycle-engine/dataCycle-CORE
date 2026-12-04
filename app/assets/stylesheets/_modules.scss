@@ -32,6 +32,7 @@
 @import 'modules/static';
 // modules/schema is NOT imported here: /schema loads it through entrypoints/schema.js
 @import 'modules/admin_board';
+@import 'modules/admin_board_sections';
 @import 'modules/exceptions';
 //load logs
 @import 'modules/logs';

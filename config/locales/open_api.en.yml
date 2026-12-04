@@ -169,7 +169,6 @@ en:
       section_flag_meta_extra: " Setting it to `0` also skips the total count query."
       page: "Pagination (size / number / offset / limit)."
       section: "Toggle envelope sections."
-      api_subversion: "Optional route version-prefix segment (`/api/v4(/:api_subversion)`); normally absorbed by the server base."
       external_source_id: "Id or identifier of the external system."
       external_key: "External key of a content within the external system."
       attribute: "api_name of a (timeseries) attribute addressed in the path."

@@ -9,6 +9,10 @@ module DataCycleCore
       duplicate: 'duplicate',
       import: 'import'
     }.freeze
+    # #33550: the sync_type a Thing's primary external origin (is_primary) always carries. The
+    # single authoritative constant for every "make this sync the primary origin" (promote) site -
+    # see Content::ExternalPrimarySync and Content::ExternalData.
+    PRIMARY_SYNC_TYPE = SYNC_TYPES[:import]
     FAILURE_STATUSES = ['error', 'failure'].freeze
     # Every status DataCycleCore::WebhookJob writes: 'pending' when it starts, then one of the
     # other three. A row created outside the job - Content::ExternalData#external_system_sync_by_system
@@ -24,10 +28,15 @@ module DataCycleCore
 
     scope :export, -> { where(sync_type: SYNC_TYPES[:export]) }
     scope :import, -> { where(sync_type: SYNC_TYPES[:import]) }
-    # Duplicate syncs that repeat an import sync or the primary source of their content, with the same
-    # system and external key: the backend and the api identifier then show that reference twice.
-    # Thing.by_external_key matches the primary source and syncs of any type, so imports still find
-    # the content without these rows.
+    # The syncs that hold a Thing's primary external origin (#33550), one per Thing: the rows that
+    # used to be things.external_source_id / external_key. Orthogonal to sync_type - the
+    # primary origin is always an `import`, but not every `import` is the primary origin.
+    # Every reader of a primary origin starts here, the SQL ones from its #to_sql.
+    scope :primary, -> { where(is_primary: true, syncable_type: 'DataCycleCore::Thing') }
+    # Duplicate syncs that repeat an import sync of their content, the primary source included (an
+    # import sync itself since #33550), with the same system and external key: the backend and the
+    # api identifier then show that reference twice. Thing.by_external_key matches syncs of any type,
+    # so imports still find the content without these rows.
     scope :redundant_duplicates, lambda {
       where(sync_type: SYNC_TYPES[:duplicate]).where(<<~SQL.squish, import: SYNC_TYPES[:import])
         EXISTS (
@@ -38,13 +47,6 @@ module DataCycleCore
             AND imports.external_system_id = external_system_syncs.external_system_id
             AND imports.external_key = external_system_syncs.external_key
             AND imports.sync_type = :import
-        ) OR EXISTS (
-          SELECT 1
-          FROM things
-          WHERE external_system_syncs.syncable_type = 'DataCycleCore::Thing'
-            AND things.id = external_system_syncs.syncable_id
-            AND things.external_source_id = external_system_syncs.external_system_id
-            AND things.external_key = external_system_syncs.external_key
         )
       SQL
     }

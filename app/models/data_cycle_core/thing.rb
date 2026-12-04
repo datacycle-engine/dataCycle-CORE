@@ -7,7 +7,13 @@ module DataCycleCore
     include Content::ContentLoader
     include Content::Extensions::OptimizedContentContents
     include Content::ExternalData
+    include Content::PrimaryExternalSystemChanges
     prepend Content::ContentOverlay
+    # #33550: external_source_id / external_key are backed by the primary external_system_syncs
+    # row, not columns (the things columns are dropped by this migration). Prepended so these
+    # accessors define the names. NOT included in History, which keeps its
+    # thing_histories.external_source_id / external_key columns as a snapshot.
+    prepend Content::ExternalPrimarySync
     include Content::Extensions::TemplateModels
     include Content::Extensions::TemplateConversion
 
@@ -37,12 +43,18 @@ module DataCycleCore
       # Scopes that filter on thing_templates columns join it explicitly (e.g. Searchable#with_schema_type).
       default_scope { i18n }
 
+      # What the deleted endpoints of every API list: a deleted thing's last version, embedded ones left out.
+      # AddDeletedAtIndexToThingHistories indexes exactly these rows, so a change here needs that index
+      # rebuilt to match, or ThingHistoryDeletedContentsTest fails.
+      scope :deleted_contents, -> { where.not(deleted_at: nil).where.not(content_type: 'embedded') }
+
       # deleted by FK ON DELETE CASCADE (thing_history_id): scheduled_history_data,
       # content_collection_link_histories, geometry_histories, embedding_histories
       # rubocop:disable Rails/HasManyOrHasOneDependent
       has_many :scheduled_history_data, class_name: 'DataCycleCore::Schedule::History', foreign_key: 'thing_history_id', inverse_of: :thing_history
 
       belongs_to :thing
+      belongs_to :external_source, class_name: 'DataCycleCore::ExternalSystem'
       has_many :content_collection_link_histories, class_name: 'DataCycleCore::ContentCollectionLinkHistory', foreign_key: :thing_history_id, inverse_of: :thing_history
       # :nullify must stay: it runs before the delete and preempts the FK ON DELETE CASCADE
       has_many :thing_history_links, class_name: 'DataCycleCore::ThingHistoryLink', dependent: :nullify, foreign_key: :thing_history_id, inverse_of: :thing_history

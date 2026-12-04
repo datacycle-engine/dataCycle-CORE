@@ -8,8 +8,7 @@ module DataCycleCore
       #   /things/{id}/{timeseries}(/{format})
       #   /things/select(/{uuids}), /things/deleted, /universal(/{id})
       # (the single-content /things/{id} read is intentionally not exposed)
-      # All GET and POST. Path keys are relative to the /api/v4 server base;
-      # the optional (/:api_subversion) route prefix is handled via the server.
+      # All GET and POST. Path keys are relative to the /api/v4 server base.
       module Contents
         module_function
 

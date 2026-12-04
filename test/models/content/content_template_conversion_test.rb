@@ -295,8 +295,8 @@ module DataCycleCore
 
         assert_equal id_before, result.id
         assert_equal 'Lift', result.reload.template_name
-        assert_equal 1, DataCycleCore::Thing.where(external_key: 'tc-inplace', external_source_id: @external_system.id).count
-        assert_equal id_before, DataCycleCore::Thing.find_by(external_key: 'tc-inplace', external_source_id: @external_system.id).id
+        assert_equal 1, DataCycleCore::Thing.with_primary_external_origin(@external_system.id, 'tc-inplace').count
+        assert_equal id_before, DataCycleCore::Thing.with_primary_external_origin(@external_system.id, 'tc-inplace').first.id
       end
 
       test 'a feasible conversion re-validates incoming stored_filter relations after the cast (AK3.1, post-conversion)' do
@@ -590,7 +590,7 @@ module DataCycleCore
         assert_equal id_before, thing.id, 'GUID is stable across repeated conversions'
         assert_equal 'POI', thing.template_name
         assert_equal 'Back As POI', thing.name
-        assert_equal 1, DataCycleCore::Thing.where(external_key: 'tc-reconvert', external_source_id: @external_system.id).count
+        assert_equal 1, DataCycleCore::Thing.with_primary_external_origin(@external_system.id, 'tc-reconvert').count
       end
 
       test '[#49217] regression: re-importing a deskline POI (essen & trinken) converts in-place to Gastronomischer Betrieb (FoodEstablishment)' do
@@ -626,7 +626,7 @@ module DataCycleCore
         assert_equal 'Gastronomischer Betrieb', poi.template_name
         assert_equal 'Restaurant Adler', poi.name, 'mapped via import (AK4)'
         assert_equal 0, poi.concept_contents.where(relation: 'poi_category').count, 'a POI-only attribute the target does not define is removed (Detail 1)'
-        assert_equal 1, DataCycleCore::Thing.where(external_key: 'deskline-gastro-1', external_source_id: @external_system.id).count, 'no new record'
+        assert_equal 1, DataCycleCore::Thing.with_primary_external_origin(@external_system.id, 'deskline-gastro-1').count, 'no new record'
         assert_equal 1, events.size
         assert_equal 'Gastronomischer Betrieb', events.first[:template_name]
       end

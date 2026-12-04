@@ -195,7 +195,7 @@ module DataCycleCore
       assert_not_equal exp, relevant_pipeline
     end
 
-    test 'assures that data with nil id and name are filtered out' do
+    test 'assures that data with a nil or empty id or name is filtered out' do
       options = {
         download: {
           data_id_path: 'id',
@@ -205,7 +205,7 @@ module DataCycleCore
       }
       locale = :de
       pipelines = DataCycleCore::Generic::Common::DownloadConceptsFromData.create_aggregate_pipeline(options: options, locale:, source_filter: {})
-      exp = { '$match' => { 'id' => { '$ne' => nil }, 'name' => { '$ne' => nil } } }
+      exp = { '$match' => { 'id' => { '$nin' => [nil, ''] }, 'name' => { '$nin' => [nil, ''] } } }
 
       assert_equal exp, pipelines.last
     end
@@ -413,7 +413,7 @@ module DataCycleCore
           { '$replaceRoot' => { 'newRoot' => '$data' } },
           { '$addFields' => { 'name' => { '$toString' => '$name' }, 'id' => { '$toString' => '$id' }, 'parent_id' => { '$toString' => '$parent_id' } } },
           { '$addFields' => { 'name' => { '$trim' => { 'input' => '$name' } } } },
-          { '$match' => { 'id' => { '$ne' => nil }, 'name' => { '$ne' => nil } } }
+          { '$match' => { 'id' => { '$nin' => [nil, ''] }, 'name' => { '$nin' => [nil, ''] } } }
         ]
 
         assert_equal exp, pipelines
@@ -444,7 +444,7 @@ module DataCycleCore
           { '$replaceRoot' => { 'newRoot' => '$data' } },
           { '$addFields' => { 'name' => { '$toString' => '$name' }, 'id' => { '$toString' => '$id' }, 'parent_id' => { '$toString' => '$parent_id' } } },
           { '$addFields' => { 'name' => { '$trim' => { 'input' => '$name' } } } },
-          { '$match' => { 'id' => { '$ne' => nil }, 'name' => { '$ne' => nil } } }
+          { '$match' => { 'id' => { '$nin' => [nil, ''] }, 'name' => { '$nin' => [nil, ''] } } }
         ]
 
         assert_equal exp, pipelines

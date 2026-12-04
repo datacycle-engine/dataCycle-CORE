@@ -98,7 +98,16 @@ module DataCycleCore
 
       I18n.with_locale(permitted_params[:locale]) do
         @objects = if permitted_params[:external]
-                     DataCycleCore::Thing.in_order_of(:external_key, permitted_params[:ids])
+                     # #33550: external_key lives on the primary external_system_syncs row now, so map the
+                     # requested keys to thing ids (preserving the requested order) instead of ordering by
+                     # the dropped things.external_key column. A key can be the primary origin under more
+                     # than one external system (matched here without a system), so order by updated_at/id
+                     # to pick the same Thing deterministically (to_h keeps the last value per key).
+                     key_to_id = DataCycleCore::ExternalSystemSync.primary
+                       .where(external_key: permitted_params[:ids])
+                       .order(:updated_at, :id)
+                       .pluck(:external_key, :syncable_id).to_h
+                     DataCycleCore::Thing.in_order_of(:id, permitted_params[:ids].filter_map { |key| key_to_id[key] })
                    else
                      DataCycleCore::Thing.in_order_of(:id, permitted_params[:ids])
                    end

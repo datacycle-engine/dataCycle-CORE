@@ -65,6 +65,28 @@ module DataCycleCore
       assert_not_includes(sql, 'pg_dict_mappings')
     end
 
+    # Filter::Common::Fulltext#fulltext_locales: "all languages" means every locale the instance lists
+    test 'fulltext search over all languages names each configured dictionary inline' do
+      search = DataCycleCore::Filter::Search.new(locale: nil).fulltext_search('Tag 3')
+      sql = search.query.to_sql
+
+      I18n.available_locales.each { |locale| assert_includes(sql, "websearch_to_prefix_tsquery(get_dict('#{locale}')") }
+      assert_not_includes(sql, 'pg_dict_mappings')
+      assert_equal(2, search.count)
+    end
+
+    test 'fulltext search over all languages skips rows in a locale the instance does not list' do
+      aaa = DataCycleCore::Thing.where(template_name: 'Artikel').find { |thing| thing.name == 'AAA' }
+      all_languages = -> { DataCycleCore::Filter::Search.new(locale: nil).fulltext_search('AAA').pluck(:id) }
+
+      assert_includes(all_languages.call, aaa.id)
+
+      DataCycleCore::Search.where(content_data_id: aaa.id).update_all(locale: 'cs')
+
+      assert_not_includes(I18n.available_locales.map(&:to_s), 'cs')
+      assert_not_includes(all_languages.call, aaa.id)
+    end
+
     test 'fulltext sorting names the dictionary inline' do
       sql = DataCycleCore::Filter::Search.new(locale: [:de]).sort_fulltext_search('DESC', 'Tag 3').query.to_sql
 

@@ -112,7 +112,7 @@ class JsonLdNodeRenderer
       url_parameters: {}, include_parameters: INCLUDE_PARAMETERS, fields_parameters: [], field_filter: false,
       classification_trees_parameters: [], classification_trees_filter: false, expand_language: false,
       section_parameters: { links: 0 }, permitted_params: { section: { links: 0 } },
-      language: @locales, api_subversion: nil, api_version: 4, api_context: 'api',
+      language: @locales, api_version: 4, api_context: 'api',
       watch_list: @watch_list, stored_filter: @stored_filter, linked_stored_filter: @linked_stored_filter,
       graph_references: references
     }

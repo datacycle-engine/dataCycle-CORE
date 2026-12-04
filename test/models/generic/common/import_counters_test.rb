@@ -19,7 +19,8 @@ module DataCycleCore
           success: 'object_import_succeeded.datacycle.counter',
           failure: 'object_import_failed.datacycle.counter',
           archived: 'object_import_archived.datacycle.counter',
-          deleted: 'object_import_deleted.datacycle.counter'
+          deleted: 'object_import_deleted.datacycle.counter',
+          kept: 'object_import_kept.datacycle.counter'
         },
         SUBJECT::EVENTS
       )

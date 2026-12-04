@@ -41,8 +41,7 @@ module DataCycleCore
         reflect(
           @query.includes(
             :translations,
-            :external_source,
-            :external_systems,
+            :external_systems, # #33550: preloads external_system_syncs; external_source is derived from the primary sync
             :parent,
             # ThingHelper#event_period_dates resolves the tile's overlay schedule through
             # Content#load_schedule, which answers from a loaded association - three queries per

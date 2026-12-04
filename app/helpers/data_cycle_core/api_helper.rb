@@ -36,11 +36,7 @@ module DataCycleCore
                    ].compact_blank
                  end
 
-      api_partials = partials.dup.map { |p| "data_cycle_core/api/v#{api_version}/api_base/attributes/#{p}" }
-      if @api_subversion.present?
-        subversion_partials = partials.dup.map { |p| "data_cycle_core/api/v#{api_version}/#{@api_subversion}/api_base/attributes/#{p}" }
-        api_partials = subversion_partials + api_partials
-      end
+      api_partials = partials.map { |p| "data_cycle_core/api/v#{api_version}/api_base/attributes/#{p}" }
 
       return first_existing_partial(api_partials), parameters.merge({ key:, definition:, value:, content: })
     end
@@ -172,21 +168,25 @@ module DataCycleCore
 
     # TODO: add section parameter
     #
+    # The empty field between the languages and updated_at held the API subversion until #53792. It
+    # stays, so the keys address the payloads cached before: without it, every APIv4 cache of every
+    # instance would start cold after the deploy.
+    #
     # @param linked_stored_filter [DataCycleCore::StoredFilter, nil] the filter +item+'s linked contents
     #   ran through, named by StoredFilterExtensions::ApiLinkedFilter#linked_contents_cache_key
-    def api_v4_cache_key(item, language, include_parameters, field_parameters, api_subversion = nil, _full = nil, linked_stored_filter = nil, classification_trees = [])
+    def api_v4_cache_key(item, language, include_parameters, field_parameters, linked_stored_filter = nil, classification_trees = [])
       include_params = include_parameters&.sort&.inject([]) { |carrier, param| carrier << param.join('.') }&.join(',')
       field_params = field_parameters&.sort&.inject([]) { |carrier, param| carrier << param.join('.') }&.join(',')
       tree_params = classification_trees&.compact&.sort&.join(',')
 
       if item.is_a?(DataCycleCore::Thing) || item.is_a?(DataCycleCore::Thing::History)
         add_params = Digest::MD5.hexdigest("include/#{include_params}_fields/#{field_params}_lsf/#{linked_stored_filter&.linked_contents_cache_key}_trees/#{tree_params}_expand_language/#{@expand_language}")
-        key = "#{item.class.name.underscore}/#{item.id}_#{Array(language)&.sort&.join(',')}_#{api_subversion}_#{item.updated_at&.iso8601(3)}_#{item.cache_valid_since&.iso8601(3)}_#{add_params}"
+        key = "#{item.class.name.underscore}/#{item.id}_#{Array(language)&.sort&.join(',')}__#{item.updated_at&.iso8601(3)}_#{item.cache_valid_since&.iso8601(3)}_#{add_params}"
       elsif item.is_a?(DataCycleCore::Concept) || item.is_a?(DataCycleCore::ConceptScheme) ||
             item.is_a?(DataCycleCore::Concept::History) || item.is_a?(DataCycleCore::ConceptScheme::History) ||
             item.is_a?(DataCycleCore::Schedule)
         add_params = Digest::MD5.hexdigest("include/#{include_params}_fields/#{field_params}_trees/#{tree_params}_expand_language/#{@expand_language}")
-        key = "#{item.class.name.underscore}/#{item.id}_#{Array(language)&.sort&.join(',')}_#{api_subversion}_#{item.updated_at&.iso8601(3)}_#{add_params}"
+        key = "#{item.class.name.underscore}/#{item.id}_#{Array(language)&.sort&.join(',')}__#{item.updated_at&.iso8601(3)}_#{add_params}"
       else
         raise NotImplementedError
       end

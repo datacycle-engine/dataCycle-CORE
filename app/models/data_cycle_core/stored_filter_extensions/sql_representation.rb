@@ -14,17 +14,18 @@ module DataCycleCore
       end
 
       class_methods do
-        # Rebuilds the SQL function of every named stored filter whose body names +id+, through its own
+        # Rebuilds the SQL function of every named stored filter whose body names +text+, through its own
         # filters or through a nested one, whose SQL filter_ids and union_filter_ids copy in
         # (Filter::Common::Union). Code that writes `parameters` in raw SQL skips the after_save, so it
         # calls this after the write: the rebuild reads the current parameters.
         #
         # A filter whose rebuild fails keeps its function, and the error goes to the error reporter: one
-        # broken filter must not block the concept merge or destroy that changed its parameters.
+        # broken filter must not block the concept merge or destroy that changed its parameters, nor a
+        # deploy whose migration rebuilds it.
         #
-        # @param id [String] the id the write replaced or removed
-        def sync_sql_representations_containing(id)
-          function_names = connection.select_values(sanitize_sql([<<~SQL.squish, "%#{id}%"]))
+        # @param text [String] the id the write replaced or removed, or a column a migration dropped
+        def sync_sql_representations_containing(text)
+          function_names = connection.select_values(sanitize_sql([<<~SQL.squish, "%#{text}%"]))
             SELECT proname
             FROM pg_proc
             WHERE pronamespace = 'public'::regnamespace

@@ -216,5 +216,31 @@ module DataCycleCore
       assert_equal "data_cycle_core/thing/#{thing.id}_de__#{thing.updated_at&.iso8601(3)}__51344a6ca055c2fa2817b05aa70bc0f2",
                    api_v4_cache_key(thing, ['de'], [['full', 'recursive']], [])
     end
+
+    # Pinned as the keys read before #53792 dropped the API subversion argument: the slot it filled
+    # stays empty, and the linked stored filter and concept schemes still reach the digest.
+    test 'api_v4_cache_key keeps the key of a thing with a linked stored filter and concept schemes' do
+      @expand_language = false
+      thing = DataCycleCore::Thing.instantiate({
+        'id' => '05a95ba0-b4b1-4c33-9c9e-0f4e2c9f1a03',
+        'updated_at' => Time.zone.parse('2026-01-02T04:04:05.678+01:00'),
+        'cache_valid_since' => Time.zone.parse('2026-02-03T05:05:06.789+01:00')
+      })
+      linked_stored_filter = Struct.new(:linked_contents_cache_key).new('lsf-key')
+
+      assert_equal 'data_cycle_core/thing/05a95ba0-b4b1-4c33-9c9e-0f4e2c9f1a03_de,en__2026-01-02T04:04:05.678+01:00_2026-02-03T05:05:06.789+01:00_bbc69513174f0554c9f44eb0e7fab4fa',
+                   api_v4_cache_key(thing, ['en', 'de'], [['image']], [['name']], linked_stored_filter, ['tree-b', 'tree-a'])
+    end
+
+    test 'api_v4_cache_key keeps the key of a concept' do
+      @expand_language = false
+      concept = DataCycleCore::Concept.instantiate({
+        'id' => '2b0c9a5e-7d4f-4b8e-9a61-3c2f0e6d1b74',
+        'updated_at' => Time.zone.parse('2026-01-02T04:04:05.678+01:00')
+      })
+
+      assert_equal 'data_cycle_core/concept/2b0c9a5e-7d4f-4b8e-9a61-3c2f0e6d1b74_de__2026-01-02T04:04:05.678+01:00_300274d19827d1cdc9c6b9f1a1a12a90',
+                   api_v4_cache_key(concept, ['de'], [['skos:broader']], [])
+    end
   end
 end

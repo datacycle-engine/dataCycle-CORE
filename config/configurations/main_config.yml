@@ -20,9 +20,6 @@
   :enabled: false
   :v1:
     :enabled: false
-#  :v2:
-#    :subversions:
-#      - 'test'
 #:ui:
 #  :dashboard:
 #    :page:

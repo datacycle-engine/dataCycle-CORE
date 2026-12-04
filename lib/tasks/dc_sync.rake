@@ -14,39 +14,22 @@ namespace :dc do
       abort('Unkown or missing current primary source!') if current_primary_source.nil?
       abort('Unkown or missing new primary source!') if new_primary_source.nil?
 
+      # #33550: the primary origin is an is_primary external_system_syncs row now (no external_source
+      # association / external_source_id column), so scope by the primary origin and join the syncs
+      # to require a connection to the new source.
       contents = DataCycleCore::Thing
-        .joins(:external_source, :external_system_syncs)
-        .where(external_source_id: current_primary_source.id, external_system_syncs: { external_system_id: new_primary_source.id })
+        .with_primary_external_origin(current_primary_source.id)
+        .joins(:external_system_syncs)
+        .where(external_system_syncs: { external_system_id: new_primary_source.id })
 
       contents = contents.where(id: DataCycleCore::StoredFilter.find(args[:stored_filter]).apply.select(:id)) if args[:stored_filter]
 
       progressbar = ProgressBar.create(total: contents.size, title: 'MIGRATING')
 
       contents.map do |thing|
-        unless thing.external_system_syncs.where(external_system_id: new_primary_source.id).one?
-          progressbar.increment
-          next
-        end
-
-        ActiveRecord::Base.transaction do
-          DataCycleCore::ExternalSystemSync.create_or_find_by!(
-            syncable_type: DataCycleCore::Thing,
-            syncable_id: thing.id,
-            external_system_id: current_primary_source.id,
-            external_key: thing.external_key,
-            sync_type: 'duplicate'
-          )
-
-          external_system_sync = thing.external_system_syncs.where(external_system_id: new_primary_source.id).first
-
-          thing.update!(external_key: external_system_sync.external_key,
-                        external_source_id: external_system_sync.external_system_id)
-          thing.clear_mongo_source
-
-          external_system_sync.destroy!
-
-          progressbar.increment
-        end
+        new_primary_syncs = thing.external_system_syncs.where(external_system_id: new_primary_source.id).to_a
+        thing.switch_primary_external_system(new_primary_syncs.first) if new_primary_syncs.one?
+        progressbar.increment
       end
     end
 

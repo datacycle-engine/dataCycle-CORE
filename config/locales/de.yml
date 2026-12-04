@@ -193,7 +193,10 @@ de:
     import: Import
     download: Download
     download_import: Download & Import
+    delta_hint: Lädt und importiert nur die Änderungen seit dem letzten erfolgreichen Lauf
     full_delta_hint: Lädt alle Daten herunter, importiert aber nur die tatsächlich geänderten
+    full_hint: Lädt und importiert alles, überspringt aber Datensätze ohne Änderungen
+    reset_hint: Lädt und importiert alles und schreibt auch unveränderte Datensätze neu
     delete: delete
     errors_were_encountered: errors were encountered
     schedule: "geplante Importe:"
@@ -576,6 +579,8 @@ de:
     primary_external_key_tooltip: Das ist der primäre externe Identifier
     tooltip: Dieses externe System als primäres externes System verwenden
     primary_system_switched: Das primäre externe System wurde erfolgreich getauscht
+    primary_system_switch_conflict: Das primäre externe System konnte nicht getauscht werden,
+      da bereits eine gleichartige Verknüpfung besteht.
     duplicate_record_html: Es existiert bereits ein <a href="%{url}"
       target="_blank">Inhalt</a> im externen Zielsystem
     warning_html: Dieses externe System wiklich als primäres externes System verwenden?

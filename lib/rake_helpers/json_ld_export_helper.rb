@@ -216,7 +216,7 @@ class JsonLdExportHelper
     model = node_renderer.model_for(bucket)
 
     model.where(id: id_slice).select(model.column_names & KEY_COLUMNS).to_h do |item|
-      [item.id, "jsonld_node/#{JsonLdNodeRenderer::NODE_SHAPE}/#{@helpers.api_v4_cache_key(item, @locales, JsonLdNodeRenderer::INCLUDE_PARAMETERS, [], nil, nil, linked_stored_filter)}"]
+      [item.id, "jsonld_node/#{JsonLdNodeRenderer::NODE_SHAPE}/#{@helpers.api_v4_cache_key(item, @locales, JsonLdNodeRenderer::INCLUDE_PARAMETERS, [], linked_stored_filter)}"]
     end
   end
 

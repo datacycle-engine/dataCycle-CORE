@@ -9,7 +9,7 @@
       <collection>
         <id><%=item.id%></id>
         <name><%=item.name%></name>
-        <url><%=xml_v1_collection_url(@api_subversion, id: item.id)%></url>
+        <url><%=xml_v1_collection_url(id: item.id)%></url>
         <item_count><%=item.watch_list_data_hashes.count%></item_count>
       </collection>
     <% end %>

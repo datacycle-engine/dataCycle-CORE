@@ -169,7 +169,6 @@ de:
       section_flag_meta_extra: " Der Wert `0` überspringt zusätzlich die Gesamtzahl-Abfrage."
       page: "Paginierung (size / number / offset / limit)."
       section: "Envelope-Abschnitte ein-/ausschalten."
-      api_subversion: "Optionales Versions-Präfixsegment der Route (`/api/v4(/:api_subversion)`); wird normalerweise von der Server-Basis absorbiert."
       external_source_id: "ID oder Identifier des externen Systems."
       external_key: "Externer Schlüssel eines Inhalts im externen System."
       attribute: "API-Name eines (Zeitserien-)Attributs im Pfad."

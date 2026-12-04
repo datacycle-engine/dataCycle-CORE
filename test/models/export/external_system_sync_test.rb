@@ -199,6 +199,23 @@ module DataCycleCore
         end
       end
 
+      # The columns named the system a content comes from with or without a key; another sync without
+      # one names nothing.
+      test 'external_syncs_as_property_values lists a primary origin without a key, with a null value' do
+        @external_system.update(default_options: {})
+        @content.add_external_system_data(@external_system, nil, 'success', 'link', 'test-link-1')
+        @content.add_external_system_data(DataCycleCore::ExternalSystem.find_by(identifier: 'remote-system'), nil, 'success', 'export', nil)
+        @content.update(external_source_id: @external_system.id, external_key: nil)
+
+        assert_equal(
+          [
+            { '@type' => 'PropertyValue', 'propertyID' => @external_system.identifier, 'value' => nil, 'valueReference' => 'import' },
+            { '@type' => 'PropertyValue', 'propertyID' => @external_system.identifier, 'value' => 'test-link-1', 'valueReference' => 'link' }
+          ],
+          @content.external_syncs_as_property_values
+        )
+      end
+
       test 'test external_syncs_as_property_values without configured external_detail_url' do
         @external_system.update(default_options: {})
         @content.add_external_system_data(@external_system, nil, 'success', 'link', 'test-link-1')

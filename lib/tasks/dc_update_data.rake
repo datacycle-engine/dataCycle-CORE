@@ -74,7 +74,7 @@ namespace :dc do
         next if default_value_names.present? && default_value_names.any? && !default_value_names.intersect?(template.default_value_property_names)
 
         items = selected_things.where(template_name: template.template_name)
-        items = items.where(external_source_id: nil) if args.imported&.to_s&.downcase == 'false'
+        items = items.without_primary_external_origin if args.imported&.to_s&.downcase == 'false'
 
         translated_properties = template.default_value_property_names.intersect?(template.translatable_property_names)
         progressbar = ProgressBar.create(total: items.size, title: template.template_name)

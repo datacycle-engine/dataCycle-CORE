@@ -321,6 +321,103 @@ module DataCycleCore
       assert_equal 'Wandern', items.first.dump.dig('de', 'folder')
     end
 
+    # [#53707] No run finds a document by an empty id again, so an item whose id resolved blank was
+    # stored as a new document on every run. intermaps sends `difficulty: ""` for some cross-country
+    # runs, and its translation step copied those documents per locale on every run, into the millions.
+    test 'download_content skips items without an external id and warns once per step with the total' do
+      object = download_object('dcf_blank_id')
+      delta = DataCycleCore::Generic::Common::Extensions::DownloadContentFunctions::DELTA
+      # a blank id in each of two full slices and in the remainder flushed after the loop: a count
+      # overwritten per slice, or a warning per slice, would show here
+      iterator = lambda { |**_kwargs|
+        items = (1..(2 * delta)).map { |i| { 'id' => "bl-#{i}", 'name' => "Blank id test #{i}" } }
+        items[0]['id'] = ''
+        items[delta]['id'] = nil
+        items << { 'id' => '  ', 'name' => 'Whitespace' }
+        items << { 'id' => 'bl-last', 'name' => 'Last' }
+      }
+      warnings = []
+
+      ActiveSupport::Notifications.subscribed(
+        ->(_name, _started, _finished, _unique_id, data) { warnings << data[:message] if data[:severity] == 'warning' },
+        'instrumentation_logging.datacycle'
+      ) do
+        2.times do
+          SUBJECT.download_content(
+            download_object: object,
+            iterator:,
+            data_id: ->(data) { data['id'] },
+            data_name: ->(data) { data['name'] },
+            options: { locales: [:de], download: {} }
+          )
+        end
+      end
+
+      stored_ids = all_items(object).map(&:external_id)
+
+      assert_equal (2 * delta) - 1, stored_ids.size
+      assert_empty stored_ids.select(&:blank?)
+      assert_includes stored_ids, 'bl-last'
+      assert_equal 2, warnings.size, 'one warning per step run, not one per slice'
+      warnings.each { |warning| assert_match(/skipped 3 item\(s\) without an external id/, warning) }
+    end
+
+    # [#53707] data_id is written for one payload, so a locale keyed item resolves on its first
+    # locale's payload. Resolved on the item itself, a data_id ending in .to_s (the style of
+    # DownloadFromData#data_id) returned '' for { 'de' => ..., 'en' => ... } and the item was skipped.
+    # The second run pins that lookup and store resolve the same id: it finds the document.
+    test 'download_content_all resolves a locale keyed item on its first locale payload' do
+      object = download_object('dcf_first_locale_id', locales: [:de, :en])
+      iterator = lambda { |**_kwargs|
+        [{ 'de' => { 'id' => 'fl-1', 'name' => 'DE name' }, 'en' => { 'id' => 'fl-1', 'name' => 'EN name' } }]
+      }
+
+      2.times do
+        SUBJECT.download_content_all(
+          download_object: object,
+          iterator:,
+          data_id: ->(data) { data['id'].to_s },
+          data_name: ->(data) { data['name'] },
+          options: { locales: [:de, :en], download: {} }
+        )
+      end
+
+      assert_equal ['fl-1'], all_items(object).map(&:external_id)
+    end
+
+    # [#53707] An item download_content iterates is one payload, so its first value never stands in for
+    # a missing id: a Hash there is a nested record, and two events at location loc-1 became one
+    # document loc-1 holding the second event; a string made an id up ('Bridge'['id'] is "id").
+    test 'download_content skips an item without an id instead of taking one from its first value' do
+      object = download_object('dcf_first_value_id')
+      iterator = lambda { |**_kwargs|
+        [
+          { 'location' => { 'id' => 'loc-1' }, 'name' => 'Event A' },
+          { 'location' => { 'id' => 'loc-1' }, 'name' => 'Event B' },
+          { 'name' => 'Bridge' },
+          { 'id' => 'sv-1', 'name' => 'Real' }
+        ]
+      }
+      warnings = []
+
+      ActiveSupport::Notifications.subscribed(
+        ->(_name, _started, _finished, _unique_id, data) { warnings << data[:message] if data[:severity] == 'warning' },
+        'instrumentation_logging.datacycle'
+      ) do
+        SUBJECT.download_content(
+          download_object: object,
+          iterator:,
+          data_id: ->(data) { data['id'] },
+          data_name: ->(data) { data['name'] },
+          options: { locales: [:de], download: {} }
+        )
+      end
+
+      assert_equal ['sv-1'], all_items(object).map(&:external_id)
+      assert_equal 1, warnings.size
+      assert_match(/skipped 3 item\(s\) without an external id/, warnings.first)
+    end
+
     # [#51228] A single item mongo refuses to store (#51161: a Feratel document past the 16 MB BSON
     # limit) used to raise out of item.save!, through with_logging's rescue, and abort the whole step.
     # An oversized payload is built rather than stubbed: MaxBSONSize comes out of the driver's own

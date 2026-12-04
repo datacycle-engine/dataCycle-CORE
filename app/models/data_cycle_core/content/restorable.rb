@@ -49,6 +49,18 @@ module DataCycleCore
                                                  'deleted_by' => nil
                                                ))
 
+        # #33550: things no longer has external_source_id/external_key columns, so recreate the
+        # primary origin as a sync from the history snapshot (thing_histories keeps the columns).
+        if external_source_id.present?
+          content.external_system_syncs.create!(
+            external_system_id: external_source_id,
+            external_key: external_key.presence,
+            sync_type: DataCycleCore::ExternalSystemSync::PRIMARY_SYNC_TYPE,
+            is_primary: true,
+            status: 'success'
+          )
+        end
+
         translations.each do |translated_entry|
           DataCycleCore::Thing::Translation.create!(translated_entry.attributes.slice(*DataCycleCore::Thing::Translation.column_names.except('id')).merge('thing_id' => thing_id))
         end

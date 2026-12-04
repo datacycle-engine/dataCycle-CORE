@@ -55,7 +55,7 @@ module DataCycleCore
       validate_proxy_urls(DataCycleCore::Feature::ImageProxy.config, content)
 
       external_content = DataCycleCore::TestPreparations.create_content(template_name: 'Bild', data_hash: { name: 'Test Bild 2', content_url: 'https://url.to.image/image.png' })
-      external_content.update_columns(external_source_id: DataCycleCore::ExternalSystem.first.id, external_key: 'external_image_key')
+      external_content.update(external_source_id: DataCycleCore::ExternalSystem.first.id, external_key: 'external_image_key')
 
       assert_predicate external_content, :external?
 

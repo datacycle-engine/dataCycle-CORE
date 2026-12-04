@@ -226,7 +226,8 @@ module DataCycleCore
       image3 = create_content('Bild', { name: 'Test Bild 3', asset: asset3.id })
 
       DataCycleCore::Thing
-        .where(external_source_id: nil, external_key: nil, template_name: 'Bild')
+        .without_primary_external_origin
+        .where(template_name: 'Bild')
         .without_embedded
         .find_each(&:create_duplicate_candidates)
 
@@ -535,6 +536,29 @@ module DataCycleCore
         assert_includes(sql, %("searches"."locale" = '#{locale}'))
       end
       assert_not_includes(sql, 'pg_dict_mappings')
+    end
+
+    test 'legacy fulltext search over all languages names each configured dictionary inline' do
+      search = DataCycleCore::Filter::Search.new(locale: nil).fulltext_search('HEADLINE')
+      sql = search.query.to_sql
+
+      I18n.available_locales.each { |locale| assert_includes(sql, "plainto_tsquery(get_dict('#{locale}')") }
+      assert_not_includes(sql, 'pg_dict_mappings')
+      assert_operator(search.count, :>, 0)
+    end
+
+    # The all_text ILIKE branch carries no locale guard of its own: only the searches.locale
+    # restriction keeps a row in an unlisted locale out.
+    test 'legacy fulltext search over all languages skips rows in a locale the instance does not list' do
+      aaa = DataCycleCore::Thing.where(template_name: 'Artikel').find { |thing| thing.name == 'AAA' }
+      all_languages = -> { DataCycleCore::Filter::Search.new(locale: nil).fulltext_search('AAA').pluck(:id) }
+
+      assert_includes(all_languages.call, aaa.id)
+
+      DataCycleCore::Search.where(content_data_id: aaa.id).update_all(locale: 'cs')
+
+      assert_not_includes(I18n.available_locales.map(&:to_s), 'cs')
+      assert_not_includes(all_languages.call, aaa.id)
     end
 
     private

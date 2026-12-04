@@ -37,13 +37,19 @@ module DataCycleCore
           end
       end
 
+      # Finds or creates this content's sync with external_system and gives it sync_type and
+      # external_key: one of that type first, then one of any type, then a new one; use_key narrows
+      # the first two to external_key. The primary origin is passed over (#33550): it is a sync of its
+      # system too, and the first push to that system (WebhookJob#init_external_sync) would turn it
+      # into the export sync, which a delete push's SyncCleanup then deletes.
+      # @return [DataCycleCore::ExternalSystemSync, nil] nil when the update collides with another sync
       def external_system_sync_by_system(external_system:, sync_type: 'export', external_key: nil, use_key: false)
         attr_hash = { external_system_id: external_system.id }
         attr_hash[:external_key] = external_key if use_key && external_key.present?
 
         external_sync =
-          external_system_syncs.find_by(**attr_hash, sync_type:) ||
-          external_system_syncs.find_by(**attr_hash) ||
+          external_system_syncs.find_by(**attr_hash, sync_type:, is_primary: false) ||
+          external_system_syncs.find_by(**attr_hash, is_primary: false) ||
           external_system_syncs.create_or_find_by!(**attr_hash, external_key:, sync_type:)
 
         update_data = {}
@@ -70,27 +76,6 @@ module DataCycleCore
 
       def external_system_data_with_key(external_system, sync_type = 'export', external_key = nil)
         external_system_syncs.find_by(external_system_id: external_system.id, sync_type:, external_key:)&.data
-      end
-
-      def external_source_to_external_system_syncs(sync_type = ExternalSystemSync::SYNC_TYPES[:import])
-        return if external_source_id.nil?
-
-        begin
-          external_system_syncs.where(external_system_id: external_source_id, sync_type:, external_key: external_key || id).first_or_create do |sync|
-            sync.status = 'success'
-          end
-        rescue ActiveRecord::RecordNotUnique
-          nil
-        end
-
-        update_columns(external_key: nil, external_source_id: nil, cache_valid_since: Time.zone.now)
-        clear_mongo_source
-
-        # a flag this template does not carry is sliced away in set_data_hash, but not before
-        # that call resets the deferred computed keys and warns 'no changes'
-        data_hash = imported_flags { false }.select { |key, _| respond_to?(key) }
-
-        set_data_hash(data_hash:, prevent_history: true) if data_hash.present?
       end
 
       # Fetches the file behind +content_url+ into an asset of this content's own, so the content no
@@ -152,152 +137,17 @@ module DataCycleCore
       end
 
       def view_all_external_data
-        all_data = []
-
-        if external_source_id.present? && external_key.present?
-          all_data.push({
-            external_system_id: external_source_id,
-            external_identifier: DataCycleCore::ExternalSystem.cached_by_id(external_source_id)&.identifier,
-            external_key:
-          }.with_indifferent_access)
-        end
-
-        all_data.concat(external_system_syncs.to_external_data_hash)
+        # #33550: the primary origin is now a sync row (is_primary), so it is already included here.
+        external_system_syncs.to_external_data_hash
       end
 
       def external_keys_by_system_id(external_system_id)
         return [] if external_system_id.blank?
 
-        [
-          (external_key if external_source_id == external_system_id),
-          external_system_syncs.where(external_system_id:).pluck(:external_key)
-        ].flatten.compact
-      end
-
-      # Makes the given connection the primary external system of this content and keeps the
-      # previous one as a +duplicate+ connection.
-      #
-      # @param external_system_sync [DataCycleCore::ExternalSystemSync] a connection of this content
-      def switch_primary_external_system(external_system_sync)
-        transaction(joinable: false, requires_new: true) do
-          add_external_system_data(external_source, { external_key: }, 'success', 'duplicate', external_key) if external_source_id.present? && external_key.present?
-
-          if external_system_sync.external_key.present? && external_system_sync.external_system_id.present?
-            update_columns(
-              external_source_id: external_system_sync.external_system_id,
-              external_key: external_system_sync.external_key,
-              cache_valid_since: Time.zone.now
-            )
-            clear_mongo_source
-            carry_external_source_to_embedded_contents
-
-            external_system_sync.destroy
-          end
-        end
-      end
-
-      # Turns the primary external system of this content into a +duplicate+ connection: the content
-      # is no longer owned by that system, but keeps its external key in that connection.
-      #
-      # The file behind +content_url+ is fetched first (download_external_asset): once demoted the
-      # content is no longer imported, so a file the source system later deletes would leave it
-      # broken (#50337). A download that fails raises before anything is demoted, so the caller can
-      # report it and the content stays with its source.
-      # @param user [DataCycleCore::User, nil] becomes the creator of the downloaded asset
-      def demote_primary_external_system(user = nil)
-        return if external_source_id.nil?
-
-        download_external_asset(user&.id)
-        external_source_to_external_system_syncs(ExternalSystemSync::SYNC_TYPES[:duplicate])
-        carry_external_source_to_embedded_contents
-      end
-
-      # Makes another system that imports this content its primary, once the primary external system
-      # no longer delivers it: the import sync synced last among the active imports wins. A duplicate
-      # sync never qualifies, as nothing proves that its system imports the content (#46929). Neither
-      # does an import sync with the primary's own system and key.
-      # An import sync whose key another content already holds is passed over, as its system's import
-      # updates that content instead. If that leaves none, this content keeps its old primary and all
-      # its syncs until the primary moves into external_system_syncs (#33550).
-      # The primary is part of the payload's identifier, so a handover refreshes and re-exports the
-      # content as a save would. The update reaches every receiver but the system that deleted it.
-      # @param invalidate_related_cache [Boolean] false when the import opts out, see #execute_update_webhooks
-      # @return [Boolean] true when the content stays: it was handed over, or kept unchanged because
-      #   other contents hold the keys of all import syncs that qualify. false when none qualifies, so
-      #   the caller deletes it
-      def hand_over_to_another_importer(invalidate_related_cache: true) # rubocop:disable Naming/PredicateMethod
-        import_syncs = external_system_syncs.import
-          .with_import_config
-          .with_active_config
-          .where.not('external_system_syncs.external_system_id = ? AND external_system_syncs.external_key = ?', external_source_id, external_key)
-          .order(ExternalSystemSync.arel_table[:last_successful_sync_at].desc.nulls_last, updated_at: :desc).to_a
-        return false if import_syncs.empty?
-
-        import_sync = import_syncs.detect { |sync| !DataCycleCore::Thing.exists?(external_source_id: sync.external_system_id, external_key: sync.external_key) }
-        return true if import_sync.nil?
-
-        deleted_by = external_source&.name
-        update_columns(external_source_id: import_sync.external_system_id, external_key: import_sync.external_key, cache_valid_since: Time.zone.now)
-        clear_mongo_source
-        import_sync.destroy
-        # an import skips the system it came from, the handover the one that deleted the content
-        self.webhook_source = deleted_by
-        execute_update_webhooks(invalidate_related_cache:)
-        true
-      end
-
-      def change_primary_system(new_external_system, new_external_key)
-        external_system_syncs.detect { |s|
-          s.external_system_id == new_external_system&.id &&
-            s.external_key == new_external_key
-        }&.mark_for_destruction
-
-        if external_source_id.present? && external_system_syncs.none? do |s|
-          s.external_system_id == external_source_id &&
-          s.external_key == external_key &&
-          s.sync_type == 'duplicate'
-        end
-          external_system_syncs.build(
-            external_system_id: external_source_id,
-            external_key: external_key,
-            sync_type: 'duplicate',
-            status: 'success'
-          )
-        end
-
-        self.external_key = new_external_key
-        self.external_source_id = new_external_system&.id
-        # Content::DataHash#no_content_change? only fills a blank mongo source, so the old primary's one
-        # goes with this switch. In memory only: a rolled back import keeps both. After a key switch in a
-        # secondary-locale pass, the next primary-locale pass writes the new one (ImportLocaleFilter).
-        forget_mongo_source
+        external_system_syncs.where(external_system_id:).pluck(:external_key).compact.uniq
       end
 
       private
-
-      # The embedded contents follow the primary external system of this content right away, on a
-      # promote and on a demote, as they do whenever it saves them (Content::DataHash#upsert_content).
-      # A push only writes embedded contents of its own system, so with them left behind it would treat
-      # each one addressed by external key as new and reject one addressed by id after a promote, and
-      # could still write them after a demote, while the editors own the content. They keep their
-      # external key, which the push after a promote back addresses them by.
-      # Only one whose key the new system already uses for another content stays behind (e.g. after a
-      # push recreated that module while the page was demoted), since
-      # index_things_on_external_source_id_and_external_key would reject the whole switch.
-      #
-      # A block another content holds as well keeps its system, with its own embedded contents, on a
-      # demote and in Content::DataHash#upsert_content: it is that content's block too, and a push
-      # links such a block, unless it is flagged reusable, only while it belongs to the push's system
-      # (EmbeddedReferenceGuard#adoptable_embedded?). A demote of one page sharing the block would
-      # otherwise lock it for every other page of that system (#53172). A promote takes it along
-      # once all its other contents belong to the new system already, e.g. a module the editors
-      # linked into a second handed-over page goes back with the last of the two; nothing else would
-      # ever hand it back, and the push would answer every write to it with a 403.
-      def carry_external_source_to_embedded_contents
-        exclusive_embedded_contents(shared_within: external_source_id)
-          .where.not('EXISTS (SELECT 1 FROM things t WHERE t.external_key = things.external_key AND t.external_source_id = ?)', external_source_id)
-          .update_all(external_source_id:, cache_valid_since:)
-      end
 
       # Drops dc_mongo_collection and dc_mongo_key from this instance; writes nothing itself.
       def forget_mongo_source

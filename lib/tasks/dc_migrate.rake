@@ -18,7 +18,7 @@ namespace :dc do
 
       stored_filter = DataCycleCore::StoredFilter.new if stored_filter.nil?
       query = stored_filter.things
-      query = query.where(external_source_id: external_system.id) if external_system.present?
+      query = query.with_primary_external_origin(external_system.id) if external_system.present?
 
       raw_sql = <<~SQL.squish
         WITH RECURSIVE
@@ -304,7 +304,7 @@ namespace :dc do
         es = DataCycleCore::ExternalSystem.find_by(identifier:)
         next if es.blank?
 
-        DataCycleCore::Thing.where(template_name: 'Örtlichkeit', external_source_id: es.id).find_each do |place|
+        DataCycleCore::Thing.with_primary_external_origin(es.id).where(template_name: 'Örtlichkeit').find_each do |place|
           # update data-type
           DataCycleCore::ConceptContent.where(content_data_id: place.id, relation: 'data_type').update_all(concept_id: poi_class)
           # update template, template definition
@@ -322,7 +322,8 @@ namespace :dc do
       es = DataCycleCore::ExternalSystem.find_by(identifier: 'outdooractive')
       exit(1) if es.blank?
 
-      contents = DataCycleCore::Thing.where(template_name: 'Ergänzende Information', external_source_id: es.id, external_key: nil).includes(:concepts, :translations)
+      unkeyed = DataCycleCore::ExternalSystemSync.primary.where(external_system_id: es.id, external_key: nil)
+      contents = DataCycleCore::Thing.where(template_name: 'Ergänzende Information', id: unkeyed.select(:syncable_id)).includes(:concepts, :translations)
       progressbar = ProgressBar.create(total: contents.size, title: 'Ergänzende Information')
       contents.each do |item|
         desc = item.concepts.first.name
@@ -572,8 +573,8 @@ namespace :dc do
       ]
 
       places = outdoor_active.query('places') { |i| i.collection.aggregate(aggregation).to_a }.to_h { |p| [p['external_id'], p['external_key']] }
-      contents = DataCycleCore::Thing.where(external_source_id: outdoor_active.id, template_name: 'Örtlichkeit', external_key: places.keys)
-      existing_feratel = DataCycleCore::Thing.where(external_source_id: feratel.id, external_key: places.values).pluck(:external_key, :id).to_h
+      contents = DataCycleCore::Thing.with_primary_external_origin(outdoor_active.id, places.keys).where(template_name: 'Örtlichkeit')
+      existing_feratel = DataCycleCore::ExternalSystemSync.primary.where(external_system_id: feratel.id, external_key: places.values).pluck(:external_key, :syncable_id).to_h
 
       progressbar = ProgressBar.create(total: contents.size, title: 'Progress')
 
@@ -610,7 +611,7 @@ namespace :dc do
       # migrate Pimcore Events
       external_source = DataCycleCore::ExternalSystem.find_by(identifier: 'pimcore')
       if external_source.present?
-        contents = DataCycleCore::Thing.includes(:external_source).where(template_name: 'Event', external_source_id: external_source.id).where("EXISTS(SELECT 1 FROM thing_translations WHERE thing_translations.thing_id = things.id AND thing_translations.content ->> 'potential_action' IS NOT NULL AND thing_translations.content ->> 'potential_action' != '')")
+        contents = DataCycleCore::Thing.with_primary_external_origin(external_source.id).where(template_name: 'Event').where("EXISTS(SELECT 1 FROM thing_translations WHERE thing_translations.thing_id = things.id AND thing_translations.content ->> 'potential_action' IS NOT NULL AND thing_translations.content ->> 'potential_action' != '')")
         action_type = DataCycleCore::Concept.ids_for_tree_with_name('ActionTypes', 'View')
         progressbar = ProgressBar.create(total: contents.size, title: 'Progress')
 
@@ -695,7 +696,7 @@ namespace :dc do
       count = 0
 
       template_names.each do |template_name|
-        contents = DataCycleCore::Thing.where(template_name:, external_source_id: nil)
+        contents = DataCycleCore::Thing.without_primary_external_origin.where(template_name:)
         progressbar = ProgressBar.create(total: contents.size, title: template_name)
 
         contents.find_each do |content|

@@ -44,17 +44,14 @@ module DataCycleCore
         def external_syncs_as_property_values
           external_connections_hash = []
 
-          if external?
-            external_connections_hash << external_sync_property_value(
-              property_id: external_source.identifier,
-              value: external_key,
-              value_reference: 'import',
-              url: external_source.external_detail_url(self)
-            )
-          end
-
-          external_system_syncs.includes(:external_system).find_each do |system_data|
-            next if system_data.external_key.blank?
+          # #33550: the primary origin is now an is_primary import sync, so the loop below already
+          # emits it (valueReference 'import') like any other sync - no separate column-based entry.
+          # It led the list when it came from the columns, hence is_primary first; find_each would
+          # order by the (random) uuid primary key instead and shuffle the payload between calls.
+          # Unlike the other syncs it is emitted without a key as well, with a null value, as the
+          # columns named the system a content comes from whether they held a key or not.
+          external_system_syncs.includes(:external_system).order(is_primary: :desc, updated_at: :asc, id: :asc).each do |system_data|
+            next if system_data.external_key.blank? && !system_data.is_primary?
 
             external_connections_hash << external_sync_property_value(
               property_id: system_data.external_system.identifier,

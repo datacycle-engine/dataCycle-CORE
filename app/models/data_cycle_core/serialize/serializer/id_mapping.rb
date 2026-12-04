@@ -146,8 +146,11 @@ module DataCycleCore
               ) AS external_relations
             SQL
 
+            # #33550: exclude the primary origin sync - it is reported as the top-level
+            # external_system / external_key, not among the external_relations.
             sql = <<~SQL.squish
               LEFT OUTER JOIN external_system_syncs ess ON ess.syncable_id = contents.id
+              AND ess.is_primary = FALSE
               AND ess.external_key != contents.id::VARCHAR
               LEFT OUTER JOIN external_systems es2 ON es2.id = ess.external_system_id
             SQL
@@ -164,19 +167,22 @@ module DataCycleCore
             dcl_sql = dc_link_sql
             n_sql = name_sql
 
+            # #33550: the primary origin (external_system + external_key) comes from the is_primary
+            # external_system_syncs row now, not things columns.
             sql = <<~SQL.squish
               WITH contents AS (
-                #{contents.select(:id, :external_source_id, :external_key).reorder(nil).to_sql}
+                #{contents.select(:id).reorder(nil).to_sql}
               )
               SELECT contents.id,
                 MAX(es1.name) AS "external_system",
-                MAX(contents.external_key) AS "external_key"
+                MAX(esp.external_key) AS "external_key"
                 #{ess_sql[0]}
                 #{cs_sql[0]}
                 #{dcl_sql}
                 #{n_sql[0]}
               FROM contents
-                LEFT OUTER JOIN external_systems es1 ON es1.id = contents.external_source_id
+                LEFT OUTER JOIN (#{DataCycleCore::ExternalSystemSync.primary.to_sql}) esp ON esp.syncable_id = contents.id
+                LEFT OUTER JOIN external_systems es1 ON es1.id = esp.external_system_id
                 #{ess_sql[1]}
                 #{cs_sql[1]}
                 #{n_sql[1]}

@@ -50,7 +50,7 @@ def render_score_for_template(sheet, template, styles)
 
   infer_row_height(row)
 
-  contents = @contents.where(template_name: template.template_name).reorder(nil).reorder(id: :asc).preload(:translations, :external_source)
+  contents = @contents.where(template_name: template.template_name).reorder(nil).reorder(id: :asc).preload(:translations, external_system_syncs: :external_system)
 
   contents.find_in_batches(batch_size: 100) do |batch|
     linked_attributes = template.content_score_property_names.intersection(template.linked_property_names + template.embedded_property_names)
@@ -72,7 +72,7 @@ def render_score_for_template(sheet, template, styles)
         relation_a: linked_attributes
       ).group_by { |v| [v.content_a_id, v.relation_a] }
 
-      related_things = DataCycleCore::Thing.preload(:translations, :external_source).where(id: content_contents.values.flatten.map(&:content_b_id))
+      related_things = DataCycleCore::Thing.preload(:translations, external_system_syncs: :external_system).where(id: content_contents.values.flatten.map(&:content_b_id))
     end
 
     if schedule_attributes.present?

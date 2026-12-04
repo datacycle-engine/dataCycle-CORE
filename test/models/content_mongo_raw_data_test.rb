@@ -43,7 +43,7 @@ module DataCycleCore
         template_name: 'Artikel',
         data_hash: { name:, dc_mongo_collection: collection_name, dc_mongo_key: key }
       )
-      content.update_columns(external_source_id: external_source&.id)
+      content.update(external_source_id: external_source&.id)
       content
     end
 
@@ -79,7 +79,7 @@ module DataCycleCore
 
     test 'returns nil when the mongo_collection/mongo_key properties are left unset' do
       content = DataCycleCore::TestPreparations.create_content(template_name: 'Artikel', data_hash: { name: 'No Mongo Ref' })
-      content.update_columns(external_source_id: @external_source.id)
+      content.update(external_source_id: @external_source.id)
 
       assert_nil(content.mongo_raw_data)
     end

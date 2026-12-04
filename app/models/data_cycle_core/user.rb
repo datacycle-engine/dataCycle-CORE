@@ -232,6 +232,9 @@ module DataCycleCore
     end
 
     def self.find_with_token(token)
+      # until #53956, content lock tokens were JWTs naming their user: none of them signs in
+      return if token.key?(:lock_ids)
+
       if token[:iss] == DataCycleCore::Feature::UserApi.issuer && token[:jti].present?
         User.find_by(id: token[:user_id], jti: token[:jti])
       elsif token[:token].present?

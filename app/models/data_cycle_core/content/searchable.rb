@@ -90,35 +90,32 @@ module DataCycleCore
             .order("#{joined_name}.order_column ASC")
         end
 
+        # For a uuid key the content with that id, else the one that holds +external_key+ as its
+        # primary origin under the system. Two lookups, as `id IN (origin) OR id = key` has no index
+        # to answer it: Postgres walked all 921,965 contents of VTG for a key nobody holds.
+        # @param external_key [String] the key the system addresses the content by
+        # @param external_system_id [String, nil]
+        # @return [DataCycleCore::Thing, nil]
         def first_by_external_key_or_id(external_key, external_system_id)
           return if external_key.blank?
 
-          query = '(external_source_id = :external_system_id AND external_key = :external_key)'
-          query += ' OR id = :external_key' if external_key.to_s.uuid?
-
-          DataCycleCore::Thing.find_by(query, external_system_id:, external_key:)
+          (DataCycleCore::Thing.find_by(id: external_key) if external_key.to_s.uuid?) ||
+            DataCycleCore::Thing.with_primary_external_origin(external_system_id, external_key).first
         end
 
         def by_external_system(external_system_id, joined_name = 'merged_external_systems')
           return all.none if external_system_id.blank?
 
+          # #33550: things.external_source_id is gone - all external connections (including the
+          # primary origin) are external_system_syncs rows now; the primary origins still lead.
           join_external_connections_query = <<~SQL.squish
             INNER JOIN (
               SELECT DISTINCT on (thing_id) *
               FROM (
                 SELECT
-                  things.id AS thing_id,
-                  things.external_source_id AS external_system_id,
-                  0 AS order_column
-                FROM
-                  things
-                WHERE
-                  things.external_source_id = :external_system_id
-                UNION
-                SELECT
                   external_system_syncs.syncable_id AS thing_id,
                   external_system_syncs.external_system_id AS external_system_id,
-                  1 AS order_column
+                  CASE WHEN external_system_syncs.is_primary THEN 0 ELSE 1 END AS order_column
                 FROM
                   external_system_syncs
                 WHERE
@@ -178,10 +175,12 @@ module DataCycleCore
 
           key = :"id#{starting_order}"
 
+          # #33550: external_system_id / external_key here are only placeholders to keep the UNION
+          # column shape (only thing_id + order_column are consumed downstream); the columns are gone.
           subquery = <<~SQL.squish
             SELECT things.id AS thing_id,
-              things.external_source_id AS external_system_id,
-              things.external_key AS external_key,
+              NULL::uuid AS external_system_id,
+              NULL::varchar AS external_key,
               #{starting_order.to_i} AS order_column
             FROM things
             WHERE things.id IN (:#{key})
@@ -196,19 +195,14 @@ module DataCycleCore
           es_key = :"id#{starting_order}"
           ek_key = :"ek#{starting_order}"
 
+          # #33550: match via external_system_syncs only (the primary origin is the is_primary row);
+          # the former things.external_source_id/external_key union arm is gone, its precedence stays:
+          # the content whose primary origin the key is comes before one holding it in another sync.
           subquery = <<~SQL.squish
-              SELECT things.id AS thing_id,
-                things.external_source_id AS external_system_id,
-                things.external_key AS external_key,
-                #{starting_order.to_i} AS order_column
-              FROM things
-              WHERE things.external_source_id = :#{es_key}
-                AND things.external_key IN (:#{ek_key})
-            UNION
             SELECT external_system_syncs.syncable_id AS thing_id,
               external_system_syncs.external_system_id AS external_system_id,
               external_system_syncs.external_key AS external_key,
-              #{starting_order.to_i + 1} AS order_column
+              CASE WHEN external_system_syncs.is_primary THEN #{starting_order.to_i} ELSE #{starting_order.to_i + 1} END AS order_column
             FROM external_system_syncs
             WHERE external_system_syncs.syncable_type = 'DataCycleCore::Thing'
               AND external_system_syncs.external_system_id = :#{es_key}

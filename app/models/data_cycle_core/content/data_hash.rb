@@ -737,7 +737,7 @@ module DataCycleCore
       #
       # @param keep_external_source [Boolean] true for a block another content holds as well, which
       #   keeps its external system rather than taking this content's
-      #   (Content::ExternalData#carry_external_source_to_embedded_contents says why)
+      #   (Content::PrimaryExternalSystemChanges#carry_external_source_to_embedded_contents says why)
       # @return [DataCycleCore::Thing] the block
       def upsert_content(name, item, options, single_locale = false, keep_external_source: false)
         item_id = embedded_item_id(item)
@@ -758,6 +758,9 @@ module DataCycleCore
                         DataCycleCore::Thing.new(template_name:)
                       end
         upsert_item.external_source_id = external_source_id unless keep_external_source
+        # the generated translations find their per-locale copy again by it (see AddLocalKeyToThings)
+        local_key = item&.dig('datahash', 'local_key') || item&.dig('local_key')
+        upsert_item.local_key = local_key if local_key.present?
         created = upsert_item.new_record?
         upsert_item.created_at = options.save_time if created
         upsert_item.save

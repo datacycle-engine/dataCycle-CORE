@@ -127,37 +127,46 @@ module DataCycleCore
             end
           end
 
+          # Stores one slice of source items as mongo documents keyed by the external id +data_id+ resolves.
+          #
+          # An item whose id resolves blank (nil, '' or whitespace) is skipped: the lookup below never
+          # queries a blank id, so every run stored another document for it (#53707). Each id is resolved
+          # once, for the lookup and the store alike: an item stored under an id the lookup did not
+          # resolve was never found again, and every run stored it anew.
+          #
+          # @param item_data_slice [Array<Hash>] source payloads, locale keyed unless iterating locales
+          # @return [Integer] the number of items skipped for a blank external id
           def download_item_slice(download_object:, item_data_slice:, options:, data_id: nil, data_name: nil, cleanup_data: nil, credential_key: nil, step_label: nil, **_keyword_args)
-            return if item_data_slice.blank?
+            return 0 if item_data_slice.blank?
 
             iterate_locales = options[:iterate_locales]
             locales = Array.wrap(iterate_locales ? options[:locales].first : options[:locales]).map(&:to_s)
+            skipped = 0
 
             download_object.with_mongodb do
               download_object.source_object.with(download_object.source_type) do |mongo_item|
-                mongo_ids = if iterate_locales
-                              item_data_slice.map { |item_data| data_id.call(item_data)&.to_s }.compact_blank
-                            else
-                              item_data_slice.map { |item_data| data_id.call(item_data.values&.first)&.to_s }.compact_blank
-                            end
-
-                mongo_items = mongo_item.where(external_id: { '$in' => mongo_ids }).index_by(&:external_id)
+                item_ids = item_data_slice.map { |item_data| item_external_id(data_id, item_data, iterate_locales:) }
+                mongo_items = mongo_item.where(external_id: { '$in' => item_ids.compact_blank }).index_by(&:external_id)
                 touch_ids = []
-                item_data_slice.each do |item_data|
+                item_data_slice.zip(item_ids).each do |item_data, item_id|
                   loaded_data = item_data
-                  item_id = data_id.call(item_data)&.to_s || data_id.call(item_data.values&.first)&.to_s
+                  if item_id.blank?
+                    skipped += 1
+                    next
+                  end
+
                   item = mongo_items[item_id] || mongo_item.new(external_id: item_id)
                   # a source can list one id twice in a slice (Eyebase: an asset once per folder it sits in)
-                  mongo_items[item_id] = item if item_id.present?
+                  mongo_items[item_id] = item
                   item.dump ||= {}
 
                   locales.each do |locale|
                     local_item = item.dump[locale]
                     item_data = get_item_data(loaded_data, locale, iterate_locales:)
                     strip_internal_keys!(item_data) # before anything of ours is written into it
-                    item_data['id'] = item_id if item_data['id'].blank? && item_id.present? # check if item_data['id'].blank? is required, because this skips the external_id_hash_method
+                    item_data['id'] = item_id if item_data['id'].blank? # check if item_data['id'].blank? is required, because this skips the external_id_hash_method
                     item_data['name'] = data_name&.call(item_data)&.to_s if item_data['name'].blank?
-                    item_data['dc_external_id'] = item_id if item_id.present? # make external_id available under dump.de.dc_external_id
+                    item_data['dc_external_id'] = item_id # make external_id available under dump.de.dc_external_id
 
                     next unless item_allowed?(local_item:, options:)
 
@@ -197,13 +206,23 @@ module DataCycleCore
                 end
               end
             end
+
+            skipped
           end
 
+          # Feeds the source items to #download_item_slice in slices of DELTA and warns once per step
+          # about the items it skipped for a blank external id, so a connector whose data_id resolves
+          # nothing shows up in the step log. It warns where #external_keys_from raises: a step whose
+          # items all lack an id stores nothing, as a step whose source sends nothing does, and neither
+          # fails.
+          #
+          # @return [Integer] the number of items read from the source, skipped ones included
           def download_in_parallel(download_object:, items:, options:, step_label:, **kw_args)
             item_counts = []
             slice_counts = []
             times = [Time.current]
             queue = []
+            skipped = 0
 
             items.each do |item_data|
               break if options[:max_count] && item_counts.sum >= options[:max_count]
@@ -214,13 +233,14 @@ module DataCycleCore
 
               next unless queue.size >= DELTA
 
-              download_item_slice(item_data_slice: queue.shift(DELTA), download_object:, items:, options:, step_label:, **kw_args)
+              skipped += download_item_slice(item_data_slice: queue.shift(DELTA), download_object:, items:, options:, step_label:, **kw_args)
               times << Time.current
               slice_counts << DELTA
               download_object.logger.phase_partial(step_label, slice_counts.sum, times)
             end
 
-            download_item_slice(item_data_slice: queue, download_object:, items:, options:, step_label:, **kw_args)
+            skipped += download_item_slice(item_data_slice: queue, download_object:, items:, options:, step_label:, **kw_args)
+            download_object.logger.warning(step_label, "skipped #{skipped} item(s) without an external id") if skipped.positive?
 
             item_counts.sum
           end
@@ -292,6 +312,19 @@ module DataCycleCore
           end
 
           private
+
+          # The id +data_id+ resolves for an item. +data_id+ is written for one payload, so a locale keyed
+          # item (download_content_all: { 'de' => payload, 'en' => payload }) resolves on its first
+          # locale's payload, and any other item on itself: its first value is a nested record or a
+          # plain value, never a stand-in for a missing id.
+          # @param iterate_locales [Boolean] false for a locale keyed item
+          # @return [String, nil] nil also for a locale keyed item whose first locale carries no payload
+          def item_external_id(data_id, item_data, iterate_locales:)
+            return data_id.call(item_data)&.to_s if iterate_locales
+
+            first_locale_payload = item_data.values.first
+            data_id.call(first_locale_payload)&.to_s if first_locale_payload.is_a?(::Hash)
+          end
 
           def source_filter(download_object:, options:, locale:)
             source_filter = source_filter_base(download_object: download_object, options: options, locale: locale)

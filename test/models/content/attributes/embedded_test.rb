@@ -54,6 +54,22 @@ module DataCycleCore
           assert_equal(2, DataCycleCore::ContentContent.count)
         end
 
+        test 'an embedded item keeps the local_key it carries, and a later push without one leaves it' do
+          embedded_data = DataCycleCore::TestPreparations.load_dummy_data_hash('creative_works', 'embedded')
+          data_set = DataCycleCore::TestPreparations.create_content(
+            template_name: 'Embedded-Entity-Creative-Work-1',
+            data_hash: embedded_data.merge('name' => 'Local Key Parent', 'embedded_creative_work' => [embedded_data.merge('local_key' => 'embedded-local-key')]),
+            prevent_history: true
+          )
+          embedded = data_set.embedded_creative_work.first
+
+          assert_equal('embedded-local-key', embedded.local_key)
+
+          data_set.set_data_hash(data_hash: { 'embedded_creative_work' => [embedded_data.merge('id' => embedded.id, 'name' => 'renamed')] }, prevent_history: true)
+
+          assert_equal('embedded-local-key', embedded.reload.local_key)
+        end
+
         test 'insert embedded (embedded includes linked) then delete embedded' do
           data_set = @data_set
 

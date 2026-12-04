@@ -48,7 +48,6 @@ module DataCycleCore
             'sectionLinks' => section_flag('links'),
             'token' => token,
             'format' => format,
-            'api_subversion' => api_subversion,
             'external_source_id' => external_source_id,
             'external_key' => external_key,
             'attribute' => attribute
@@ -142,15 +141,6 @@ module DataCycleCore
             'description' => description,
             'schema' => { 'type' => 'string', **schema_opts.transform_keys(&:to_s) }
           }
-        end
-
-        # `api_subversion` — optional route-prefix segment (config/routes.rb →
-        # `scope path: '(/:api_subversion)'`). Every v4 path may be prefixed with a
-        # sub-version segment. The prefix is normally absorbed by the `/api/v4`
-        # server base (see Paths::Common), so this component is provided for
-        # reference/tooling and is not templated into the individual path keys.
-        def api_subversion
-          path_string('api_subversion', t('parameters.api_subversion'))
         end
 
         # `external_source_id` — id or identifier of the external system

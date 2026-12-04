@@ -47,33 +47,24 @@ module DataCycleCore
         private
 
         def external_subquery(operator = '=')
-          alias1 = "th#{SecureRandom.hex(5)}"
-
+          # #33550: external keys live only in external_system_syncs now (no things.external_key column)
           <<~SQL.squish
             "things"."id" IN (
               SELECT "ess"."syncable_id"
               FROM "external_system_syncs" "ess"
               WHERE "ess"."external_key" #{operator} :key_string
-              UNION ALL
-              SELECT "#{alias1}"."id"
-              FROM "things" "#{alias1}"
-              WHERE "#{alias1}"."external_key" #{operator} :key_string
             )
           SQL
         end
 
         def all_subquery(operator = '=', is_uuid = false, id_cast = '')
-          alias1 = "th#{SecureRandom.hex(5)}"
           alias2 = "th#{SecureRandom.hex(5)}"
 
+          # #33550: external keys live only in external_system_syncs now
           base_query = <<~SQL.squish
             SELECT "ess"."syncable_id"
             FROM "external_system_syncs" "ess"
             WHERE "ess"."external_key" #{operator} :key_string
-            UNION ALL
-            SELECT "#{alias1}"."id"
-            FROM "things" "#{alias1}"
-            WHERE "#{alias1}"."external_key" #{operator} :key_string
           SQL
 
           if is_uuid

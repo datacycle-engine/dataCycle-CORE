@@ -1,31 +1,12 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require 'helpers/delete_contents_safe_test_helper'
 
 module DataCycleCore
+  # the step without the GeneratedTranslation feature; with it: delete_contents_safe_generated_translations_test.rb
   class DeleteContentsSafeTest < DataCycleCore::TestCases::ActiveSupportTestCase
-    DummyUtilityObject = Struct.new(:external_source, :step_name) do
-      def step_config(config)
-        (config || {}).with_indifferent_access
-      end
-    end
-    RawItem = Struct.new(:dumped) do
-      def dump
-        dumped
-      end
-    end
-
-    before(:all) do
-      @subject = DataCycleCore::Generic::Common::DeleteContentsSafe
-      @local_system = DataCycleCore::ExternalSystem.find_by(identifier: 'local-system')
-      @importing_system = DataCycleCore::ExternalSystem.find_by(identifier: 'remote-system')
-      @utility_object = DummyUtilityObject.new(@local_system, 'delete_safe')
-    end
-
-    # raw_data items respond to #dump → { locale => { path => external_key, 'deleted_at' => time } }
-    def raw_for(*keys)
-      keys.map { |key| RawItem.new({ de: { 'id' => key, 'deleted_at' => Time.zone.now } }) }
-    end
+    include DataCycleCore::DeleteContentsSafeTestHelper
 
     test 'import_data delegates to ImportFunctions.delete_data' do
       received = {}
@@ -104,9 +85,8 @@ module DataCycleCore
     test 'process_content deletes a matching single-locale content and counts it as deleted' do
       create_content('POI', { name: 'DCS One', external_key: 'dcs-1', external_source_id: @local_system.id })
       options = { import: { external_key_path: 'id', template_name: 'POI' } }
-      events = []
 
-      ActiveSupport::Notifications.subscribed(->(_name, _s, _f, _id, payload) { events << payload }, DataCycleCore::Generic::Common::ImportCounters::EVENTS[:deleted]) do
+      events = counted(:deleted) do
         assert_equal(1, @subject.process_content(utility_object: @utility_object, raw_data: raw_for('dcs-1'), locale: :de, options:))
       end
 
@@ -120,9 +100,8 @@ module DataCycleCore
       content = create_content('POI', { name: 'DCS Three', external_key: 'dcs-3', external_source_id: @local_system.id })
       DataCycleCore::ExternalSystemSync.create!(syncable: content, external_system: @importing_system, external_key: 'dcs-3-import', sync_type: 'import')
       options = { import: { external_key_path: 'id' } }
-      events = []
 
-      ActiveSupport::Notifications.subscribed(->(_name, _s, _f, _id, payload) { events << payload }, DataCycleCore::Generic::Common::ImportCounters::EVENTS[:deleted]) do
+      events = counted(:deleted) do
         @subject.process_content(utility_object: @utility_object, raw_data: raw_for('dcs-3'), locale: :de, options:)
       end
 
@@ -130,16 +109,97 @@ module DataCycleCore
       assert_empty(events)
     end
 
-    test 'process_content deletes only the translation of a content in several locales and hands nothing over' do
+    test 'process_content deletes only the translation the source dropped and hands nothing over while it delivers another' do
       content = create_content('POI', { name: 'DCS Four', external_key: 'dcs-4', external_source_id: @local_system.id })
       I18n.with_locale(:en) { update_content(content, { name: 'DCS Four' }) }
       DataCycleCore::ExternalSystemSync.create!(syncable: content, external_system: @importing_system, external_key: 'dcs-4-import', sync_type: 'import')
-      options = { import: { external_key_path: 'id' } }
+      raw_data = [RawItem.new({ de: { 'id' => 'dcs-4', 'deleted_at' => Time.zone.now }, en: { 'id' => 'dcs-4' } })]
 
-      @subject.process_content(utility_object: @utility_object, raw_data: raw_for('dcs-4'), locale: :de, options:)
+      @subject.process_content(utility_object: @utility_object, raw_data:, locale: :de, options: { import: { external_key_path: 'id' } })
 
       assert_equal([:en], content.reload.available_locales)
       assert_equal([@local_system.id, 'dcs-4'], [content.external_source_id, content.external_key])
+    end
+
+    test 'process_content hands a content the source delivers in no locale over before its first translation goes' do
+      content = create_content('POI', { name: 'DCS Gone', external_key: 'dcs-gone', external_source_id: @local_system.id })
+      I18n.with_locale(:en) { update_content(content, { name: 'DCS Gone EN' }) }
+      DataCycleCore::ExternalSystemSync.create!(syncable: content, external_system: @importing_system, external_key: 'dcs-gone-import', sync_type: 'import')
+
+      [:de, :en].each { |locale| @subject.process_content(utility_object: @utility_object, raw_data: raw_deleted_in_all('dcs-gone'), locale:, options: { import: { external_key_path: 'id' } }) }
+
+      assert_equal([@importing_system.id, 'dcs-gone-import'], [content.reload.external_source_id, content.external_key])
+      assert_equal([:de, :en], content.available_locales.sort)
+    end
+
+    test 'process_content destroys a content the source deletes in every locale in the first phase and counts it once' do
+      content = create_content('POI', { name: 'DCS All Gone', external_key: 'dcs-all-gone', external_source_id: @local_system.id })
+      I18n.with_locale(:en) { update_content(content, { name: 'DCS All Gone EN' }) }
+      deleted = []
+
+      kept = counted(:kept) do
+        deleted = counted(:deleted) do
+          [:de, :en].each { |locale| @subject.process_content(utility_object: @utility_object, raw_data: raw_deleted_in_all('dcs-all-gone'), locale:, options: { import: { external_key_path: 'id' } }) }
+        end
+      end
+
+      assert_nil(DataCycleCore::Thing.find_by(id: content.id))
+      assert_equal([0, 1], [kept.size, deleted.size])
+      # dc:restore:contents:from_ids restores every deleted version
+      assert_equal([[:de, :en]], DataCycleCore::Thing::History.where(thing_id: content.id).where.not(deleted_at: nil).map { |history| history.available_locales.sort })
+    end
+
+    test 'process_content destroys a content the source marks deleted as a whole in the first phase' do
+      content = create_content('POI', { name: 'DCS Document Gone', external_key: 'dcs-document-gone', external_source_id: @local_system.id })
+      I18n.with_locale(:en) { update_content(content, { name: 'DCS Document Gone EN' }) }
+      # dc-sync marks the whole item, so no locale carries a marker of its own
+      raw_data = [RawItem.new({ 'deleted_at' => Time.zone.now, de: { 'id' => 'dcs-document-gone' }, en: {} })]
+
+      deleted = counted(:deleted) do
+        @subject.process_content(utility_object: @utility_object, raw_data:, locale: :de, options: { import: { external_key_path: 'id' } })
+      end
+
+      assert_nil(DataCycleCore::Thing.find_by(id: content.id))
+      assert_equal(1, deleted.size)
+    end
+
+    test 'process_content takes along only the marked locales the step runs' do
+      content = create_content('POI', { name: 'DCS Step Locales', external_key: 'dcs-step-locales', external_source_id: @local_system.id })
+      I18n.with_locale(:en) { update_content(content, { name: 'DCS Step Locales EN' }) }
+      utility_object = DummyUtilityObject.new(@local_system, 'delete_safe')
+      utility_object.define_singleton_method(:locales) { [:de] }
+
+      @subject.process_content(utility_object:, raw_data: raw_deleted_in_all('dcs-step-locales'), locale: :de, options: { import: { external_key_path: 'id' } })
+
+      assert_equal([:en], content.reload.available_locales)
+    end
+
+    test 'process_content keeps the import syncs while a translation stays and drops them with the last one when delete_all_duplicates is set' do
+      content = create_content('POI', { name: 'DCS Gone Duplicates', external_key: 'dcs-gone-duplicates', external_source_id: @local_system.id })
+      I18n.with_locale(:en) { update_content(content, { name: 'DCS Gone Duplicates EN' }) }
+      sync = DataCycleCore::ExternalSystemSync.create!(syncable: content, external_system: @importing_system, external_key: 'dcs-gone-duplicates-import', sync_type: 'import')
+      options = { import: { external_key_path: 'id', delete_all_duplicates: true } }
+
+      @subject.process_content(utility_object: @utility_object, raw_data: raw_for('dcs-gone-duplicates'), locale: :de, options:)
+
+      # with a translation left the content stays findable for the other system's import
+      assert_equal([:en], content.reload.available_locales)
+      assert(DataCycleCore::ExternalSystemSync.exists?(sync.id))
+
+      @subject.process_content(utility_object: @utility_object, raw_data: raw_deleted_in_all('dcs-gone-duplicates'), locale: :en, options:)
+
+      assert_nil(DataCycleCore::Thing.find_by(id: content.id))
+      assert_not(DataCycleCore::ExternalSystemSync.exists?(sync.id))
+    end
+
+    test 'process_content hands a content over once nothing else would remain, also while the source delivers its key in another locale' do
+      content = create_content('POI', { name: 'DCS Last', external_key: 'dcs-last', external_source_id: @local_system.id })
+      DataCycleCore::ExternalSystemSync.create!(syncable: content, external_system: @importing_system, external_key: 'dcs-last-import', sync_type: 'import')
+      raw_data = [RawItem.new({ de: { 'id' => 'dcs-last', 'deleted_at' => Time.zone.now }, en: { 'id' => 'dcs-last' } })]
+
+      @subject.process_content(utility_object: @utility_object, raw_data:, locale: :de, options: { import: { external_key_path: 'id' } })
+
+      assert_equal([@importing_system.id, 'dcs-last-import'], [content.reload.external_source_id, content.external_key])
     end
 
     test 'process_content hands a content over to its import sync and clears its mongo document' do
@@ -172,6 +232,17 @@ module DataCycleCore
 
       assert_equal(1, @subject.process_content(utility_object: @utility_object, raw_data: raw_for('dcs-2'), locale: :de, options:))
       assert_nil(DataCycleCore::Thing.find_by(id: content.id))
+    end
+
+    # the primary origin is an import sync since #33550, and the deletion history reads it from there
+    test 'process_content with delete_all_duplicates keeps the origin in the deletion history' do
+      content = create_content('POI', { name: 'DCS History', external_key: 'dcs-history', external_source_id: @local_system.id })
+      DataCycleCore::ExternalSystemSync.create!(syncable: content, external_system: @importing_system, external_key: 'dcs-history-import', sync_type: 'import')
+      options = { import: { external_key_path: 'id', delete_all_duplicates: true } }
+
+      @subject.process_content(utility_object: @utility_object, raw_data: raw_for('dcs-history'), locale: :de, options:)
+
+      assert_equal([@local_system.id, 'dcs-history'], DataCycleCore::Thing::History.where(thing_id: content.id).where.not(deleted_at: nil).pick(:external_source_id, :external_key))
     end
 
     test 'process_content refreshes the contents that lost a sync and keeps the opt-out for the ones linking them' do
@@ -207,6 +278,20 @@ module DataCycleCore
       # a delete enqueues invalidate: false as well
       assert_equal([@importing_system.id, 'dcs-opt-out-import'], [content.reload.external_source_id, content.external_key])
       assert_equal([[content.id, false]], enqueued)
+    end
+
+    test 'process_content leaves a content without the deleted translation alone and counts nothing' do
+      content = I18n.with_locale(:en) { create_content('POI', { name: 'DCS Other Locale', external_key: 'dcs-other-locale', external_source_id: @local_system.id }) }
+      deleted = []
+
+      kept = counted(:kept) do
+        deleted = counted(:deleted) do
+          @subject.process_content(utility_object: @utility_object, raw_data: raw_for('dcs-other-locale'), locale: :de, options: { import: { external_key_path: 'id' } })
+        end
+      end
+
+      assert_equal([:en], content.reload.available_locales)
+      assert_equal([0, 0], [kept.size, deleted.size])
     end
   end
 end

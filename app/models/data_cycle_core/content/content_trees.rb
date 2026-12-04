@@ -106,8 +106,9 @@ module DataCycleCore
       # block's own embedded contents with it. One parent holding a block under two attributes still
       # counts as one.
       #
-      # @param shared_within [String, nil] the id of an external system whose contents do not count
-      #   as other holders, so a block only they hold as well stays in the tree; nil counts them all
+      # @param shared_within [String, nil] the id of an external system whose contents, those it is the
+      #   primary origin of, do not count as other holders, so a block only they hold as well stays in
+      #   the tree; nil counts them all
       # @return [ActiveRecord::Relation<DataCycleCore::Thing>]
       def exclusive_embedded_contents(shared_within: nil)
         other_holders = <<~SQL.squish
@@ -116,9 +117,13 @@ module DataCycleCore
           WHERE #{content_b_id_column('other_parents')} = #{self.class.table_name}.id
           AND #{content_a_id_column('other_parents')} <> #{content_a_id_column}
         SQL
-        other_holders += ' AND other_contents.external_source_id IS DISTINCT FROM :shared_within' if shared_within.present?
+        if shared_within.present?
+          origin_within = DataCycleCore::ExternalSystemSync.primary.where(external_system_id: shared_within)
+            .where('external_system_syncs.syncable_id = other_contents.id').select(1)
+          other_holders += " AND NOT EXISTS (#{origin_within.to_sql})"
+        end
 
-        embedded_tree("NOT EXISTS (#{other_holders})", shared_within:)
+        embedded_tree("NOT EXISTS (#{other_holders})")
       end
 
       private

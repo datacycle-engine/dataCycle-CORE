@@ -18,7 +18,6 @@ module DataCycleCore
         :expand_language,
         :api_context,
         :api_version,
-        :api_subversion,
         :full_text_search,
         :permitted_params,
         :watch_list,

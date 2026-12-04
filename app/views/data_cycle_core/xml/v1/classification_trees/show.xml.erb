@@ -8,6 +8,6 @@
     about="<%= root_url(mode: 'tree', ctl_id: @concept_scheme.id, reset: true) %>">
     <id><%=@concept_scheme.id%></id>
     <name><%=@concept_scheme.name%></name>
-    <url><%=xml_v1_classification_tree_url(@concept_scheme, language: @language, api_subversion: @api_subversion)%></url>
+    <url><%=xml_v1_classification_tree_url(@concept_scheme, language: @language)%></url>
   </classificationTree>
 </rdf:RDF>

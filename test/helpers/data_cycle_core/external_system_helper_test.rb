@@ -12,14 +12,10 @@ module DataCycleCore
       assert_equal '', external_systems_tooltip(nil, nil)
     end
 
-    test 'external_systems_tooltip marks the primary source and counts duplicates' do
-      source = struct_double(name: 'Feratel')
-      syncs = [
-        struct_double(external_system: struct_double(name: 'Feratel')),
-        struct_double(external_system: struct_double(name: 'Outdooractive'))
-      ]
+    test 'external_systems_tooltip marks the primary source and counts its sync once' do
+      content = primary_and_duplicates_content('Tooltip')
 
-      assert_equal 'Feratel * (2)<br>Outdooractive', external_systems_tooltip(source, syncs)
+      assert_equal "#{@system.name} * (2)<br>#{@other_system.name}", external_systems_tooltip(content.external_source, content.external_system_syncs)
     end
 
     test 'external_sync_status_icon picks an icon per sync type' do
@@ -119,6 +115,14 @@ module DataCycleCore
       assert_equal 'key-1', result[es]['import'].first[:external_key]
     end
 
+    test 'external_systems_with_details lists the primary source once, without an id to switch onto' do
+      content = primary_and_duplicates_content('Details')
+      entries = external_systems_with_details(content).values.flat_map { |details| details.except('meta').values.flatten }
+
+      assert_equal([[nil, true]], entries.select { |entry| entry[:external_key] == 'Details-primary' }.map { |entry| [entry[:id], entry[:primary]] })
+      assert_equal 2, external_systems_with_details(content)[@system]['meta']['count']
+    end
+
     test 'external_system_template_options lists templates not yet configured' do
       dir = Dir.mktmpdir
       path = File.join(dir, 'my_new_system.yml.erb')
@@ -198,6 +202,19 @@ module DataCycleCore
       html = last_step_tooltip(data, 'finished')
 
       assert_includes html, '14.01.2024'
+    end
+
+    private
+
+    # a content imported from @system, with a duplicate sync of @system and one of @other_system
+    def primary_and_duplicates_content(name)
+      @system = DataCycleCore::ExternalSystem.find_by!(identifier: 'local-system')
+      @other_system = DataCycleCore::ExternalSystem.find_by!(identifier: 'remote-system')
+      content = DataCycleCore::TestPreparations.create_content(template_name: 'Artikel', data_hash: { name: "External System Helper #{name}" })
+      content.update!(external_source_id: @system.id, external_key: "#{name}-primary")
+      content.external_system_syncs.create!(external_system: @system, external_key: "#{name}-duplicate", sync_type: 'duplicate')
+      content.external_system_syncs.create!(external_system: @other_system, external_key: "#{name}-other", sync_type: 'duplicate')
+      content.reload
     end
   end
 end

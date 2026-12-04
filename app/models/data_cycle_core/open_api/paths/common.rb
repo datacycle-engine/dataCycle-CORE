@@ -9,9 +9,9 @@ module DataCycleCore
       # (classifications, collections, …) DRY.
       #
       # Path keys are relative to the `/api/v4` server base (set by the
-      # DocumentBuilder). The optional `(/:api_subversion)` route prefix is not
-      # expressed as a path template (OpenAPI has no optional path params); it is
-      # absorbed by the server base URL.
+      # DocumentBuilder). The optional `(/:api_subversion)` route prefix stays
+      # undocumented: the API ignores its value, and it is kept only for clients
+      # that still send it (#53792).
       module Common
         module_function
 

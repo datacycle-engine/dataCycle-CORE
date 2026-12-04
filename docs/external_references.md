@@ -57,6 +57,12 @@ Wenn ein Inhalt aus seinem primären Import-System gelöscht wird (z.B. feratel 
 **Aktion**:
 - **Der Inhalt wird gelöscht**
 
+### Löschen einzelner Sprachen
+
+Löscht das Quellsystem eine Sprache, entfernt dataCycle diese Übersetzung und alle automatischen Übersetzungen, die aus ihr oder aus einer dieser Übersetzungen erzeugt wurden (Häkchen „Automatisch übersetzen“ gesetzt). Sprachen ohne dieses Häkchen bleiben bestehen: importierte, von Hand gepflegte und automatische Übersetzungen, bei denen die Redaktion das Häkchen entfernt hat. Ebenso bleibt jede Sprache, die das Quellsystem selbst noch liefert.
+
+Liefert das Quellsystem den Inhalt in keiner Sprache mehr oder bliebe keine Sprache übrig, gilt das Verhalten oben, bevor die erste Sprache entfernt wird: Der Inhalt wird mit allen Sprachen übergeben (Szenario A). Ohne alternative Import-Verknüpfung entfernt dataCycle die gelöschten Sprachen, und ist keine mehr übrig, wird der Inhalt gelöscht (Szenario B).
+
 ### Verknüpfungen anderer Inhalte
 
 Löscht ein System eine ID, entfernt dataCycle bei allen Inhalten die Verknüpfungen vom Typ "Duplikat" und "Importiert von" zu diesem System mit dieser ID. Liefert das System die ID in einer anderen Sprache weiterhin, bleiben diese Verknüpfungen erhalten. Verknüpfungen vom Typ "Exportiert nach" bleiben bestehen. Ein Löschvorgang, der auf bestimmte Templates beschränkt ist, lässt die IDs von Inhalten anderer Templates unberührt.

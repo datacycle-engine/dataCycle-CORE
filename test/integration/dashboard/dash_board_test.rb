@@ -44,6 +44,25 @@ module DataCycleCore
         assert_includes(card['class'].split, 'deactivated')
       end
 
+      test 'admin dashboard counts the modules of every section and collapses the foreign modules' do
+        # the test data holds no export or service module
+        DataCycleCore::ExternalSystem.create!(name: 'Dashboard Export Module', config: { 'export_config' => { 'endpoint' => 'DataCycleCore::Export::Generic::Endpoint' } })
+        DataCycleCore::ExternalSystem.create!(name: 'Dashboard Service Module', credentials: { 'api_key' => 'dashboard' })
+        DataCycleCore::ExternalSystem.create!(name: 'Dashboard Foreign Module')
+        grouped = DataCycleCore::ExternalSystem.grouped_by_type
+
+        get admin_path
+
+        assert_response :success
+        grouped.each do |type, modules|
+          assert_select 'h4', text: /#{type} modules\s+#{modules.size}\b/
+        end
+        assert_select 'details.collapsible-modules:not([open])' do
+          assert_select 'summary h4 .module-count', text: grouped[:foreign].size.to_s
+          assert_select '.card h5', text: 'Dashboard Foreign Module'
+        end
+      end
+
       test 'system_admin enqueues a job to update computed attributes (html fallback)' do
         sign_in(@system_admin)
 

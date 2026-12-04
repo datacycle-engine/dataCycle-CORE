@@ -226,15 +226,15 @@ module DataCycleCore
         def self.load_things(external_source_id, external_keys)
           return {} if external_keys.blank?
 
-          # Order is important, prioritize imported things over external_system_syncs, as to_h overwrites duplicate keys
-          (
-            DataCycleCore::ExternalSystemSync
-              .where(external_system_id: external_source_id, external_key: external_keys)
-              .pluck(:external_key, :syncable_id) +
-            DataCycleCore::Thing
-              .where(external_source_id:, external_key: external_keys)
-              .pluck(:external_key, :id)
-          ).uniq.to_h
+          # #33550: external connections live in external_system_syncs now. to_h keeps the last value
+          # per key, so order the primary origin last (it wins over duplicate syncs sharing the key) and
+          # add updated_at/id as a stable tiebreak, so repeated imports resolve the same key to the same
+          # Thing (is_primary alone is not unique across Things sharing a duplicate key).
+          DataCycleCore::ExternalSystemSync
+            .where(syncable_type: 'DataCycleCore::Thing', external_system_id: external_source_id, external_key: external_keys)
+            .order(:is_primary, :updated_at, :id)
+            .pluck(:external_key, :syncable_id)
+            .to_h
         end
 
         def self.load_schedules(external_source_id, external_keys)

@@ -66,19 +66,6 @@ class CleanupHelper
       DataCycleCore::Thing.where(template_name: embedded_name).where(ActiveRecord::Base.send(:sanitize_sql_for_conditions, where_string))
     end
 
-    # Whether the record was delivered inside the grace period. Only the primary external_key is
-    # considered: external_hashes has a foreign key onto things (external_source_id, external_key),
-    # so a key merged in from a duplicate never has a row of its own - the importer bails out before
-    # writing one once the key resolves to a content with a different primary key.
-    RECENTLY_SEEN_SQL = <<~SQL.squish
-      EXISTS (
-        SELECT 1 FROM external_hashes
-        WHERE external_hashes.external_source_id = things.external_source_id
-          AND external_hashes.external_key = things.external_key
-          AND external_hashes.seen_at > :cutoff
-      )
-    SQL
-
     # Imported contents in `scope` that have no incoming link left and have not been delivered for
     # at least `min_age_days` days (see dc:clean_up:archive_orphans, #37010).
     #
@@ -94,9 +81,9 @@ class CleanupHelper
     # @return [ActiveRecord::Relation]
     def orphaned_imported(scope, min_age_days:)
       scope
-        .where.not(external_source_id: nil)
+        .with_any_primary_external_origin
         .where.missing(:content_content_b)
-        .where.not(ActiveRecord::Base.send(:sanitize_sql_array, [RECENTLY_SEEN_SQL, { cutoff: min_age_days.to_i.days.ago }]))
+        .where.not(delivered_since(min_age_days.to_i.days.ago).arel.exists)
     end
 
     # Contents in `scope` that have an incoming link again - the counterpart of #orphaned_imported,
@@ -193,6 +180,19 @@ class CleanupHelper
     end
 
     private
+
+    # The primary origins of `things` delivered after `cutoff`. Only the primary external_key is
+    # considered: a key merged in from a duplicate never has an external_hashes row of its own - the
+    # importer bails out before writing one once the key resolves to a content with a different
+    # primary key. external_hashes is joined rather than correlated, since it lost its foreign key
+    # onto the things (external_source_id, external_key) columns #33550 dropped.
+    def delivered_since(cutoff)
+      DataCycleCore::ExternalSystemSync.primary
+        .joins('JOIN external_hashes ON external_hashes.external_source_id = external_system_syncs.external_system_id AND external_hashes.external_key = external_system_syncs.external_key')
+        .where('external_system_syncs.syncable_id = things.id')
+        .where('external_hashes.seen_at > ?', cutoff)
+        .select(1)
+    end
 
     # Runs the life-cycle transition in the block for every content of `relation` across a
     # WorkerPool and returns how often it reported a change. Contents whose template has no

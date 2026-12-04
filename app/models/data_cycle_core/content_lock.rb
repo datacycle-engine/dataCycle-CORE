@@ -7,9 +7,39 @@ module DataCycleCore
     include ActionView::Helpers::TagHelper
     include ActionView::Helpers::TranslationHelper
 
+    # what the signature of a lock token is for, so no other signed message passes for one
+    TOKEN_PURPOSE = :content_lock
+
     after_create_commit :create_locks
     after_update_commit :update_locks
     after_destroy_commit :remove_locks
+
+    class << self
+      # The token the editor's page renews and releases +locks+ with, valid for one lock length.
+      # Signed for this purpose alone, it signs nobody in: until #53956 it was a JWT naming its
+      # user, and ApiTokenStrategy took it for a login.
+      #
+      # @param locks [ContentLock, Array<ContentLock>, ActiveRecord::Relation, nil]
+      # @return [String]
+      def token_for(locks)
+        token_verifier.generate(Array.wrap(locks).map(&:id), purpose: TOKEN_PURPOSE, expires_in: DataCycleCore::Feature::ContentLock.lock_length.seconds)
+      end
+
+      # @param token [String, nil] a token of ::token_for
+      # @return [ActiveRecord::Relation] the locks it names, none for a forged or expired token
+      def from_token(token)
+        lock_ids = token_verifier.verified(token.to_s, purpose: TOKEN_PURPOSE)
+        return none if lock_ids.blank?
+
+        where(id: lock_ids)
+      end
+
+      private
+
+      def token_verifier
+        Rails.application.message_verifier(TOKEN_PURPOSE)
+      end
+    end
 
     def locked_for
       (updated_at + DataCycleCore::Feature::ContentLock.lock_length.seconds - Time.zone.now).round
@@ -47,15 +77,15 @@ module DataCycleCore
       end
     end
 
+    # Everyone who may see the content hears this, so the renewed lock token goes back to the editor
+    # alone, in ContentLocksController#update's answer.
     def update_locks
-      lock_token = DataCycleCore::JsonWebToken.encode(payload: { user_id: user.id, lock_ids: Array(id) }, exp: (Time.zone.now + DataCycleCore::Feature::ContentLock.lock_length.to_i)).token
-
       return if activitiable.nil?
 
-      ActionCable.server.broadcast("content_lock_#{activitiable.id}", { locked_until: updated_at&.utc&.+(DataCycleCore::Feature::ContentLock.lock_length.seconds)&.to_i, user_id: user.id, lock_id: id, token: lock_token })
+      ActionCable.server.broadcast("content_lock_#{activitiable.id}", { locked_until: updated_at&.utc&.+(DataCycleCore::Feature::ContentLock.lock_length.seconds)&.to_i, user_id: user.id, lock_id: id })
 
       activitiable.watch_lists.pluck(:id).each do |watch_list_id|
-        ActionCable.server.broadcast("content_lock_#{watch_list_id}", { locked_until: updated_at&.utc&.+(DataCycleCore::Feature::ContentLock.lock_length.seconds)&.to_i, user_id: user.id, lock_id: id, token: lock_token })
+        ActionCable.server.broadcast("content_lock_#{watch_list_id}", { locked_until: updated_at&.utc&.+(DataCycleCore::Feature::ContentLock.lock_length.seconds)&.to_i, user_id: user.id, lock_id: id })
       end
     end
 

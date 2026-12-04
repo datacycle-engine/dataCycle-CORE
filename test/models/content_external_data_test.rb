@@ -12,7 +12,7 @@ module DataCycleCore
       @secondary_system_id = ExternalSystem.last.id
 
       @content = DataCycleCore::TestPreparations.create_content(template_name: 'Artikel', data_hash: { name: 'Test Artikel 1' })
-      @content.update_columns(external_source_id: @primary_external_system.id, external_key: @primary_key)
+      @content.update(external_source_id: @primary_external_system.id, external_key: @primary_key)
 
       @secondary_system_sync = DataCycleCore::ExternalSystemSync.create(syncable: @content, external_system_id: @secondary_system_id, external_key: @secondary_key, status: 'success', sync_type: 'duplicate', data: { external_key: @secondary_key })
 
@@ -31,6 +31,17 @@ module DataCycleCore
       assert(@content.external_system_syncs.exists?(external_system_id: @primary_external_system.id, sync_type: 'duplicate', external_key: @primary_key))
     end
 
+    test 'switch_primary_external_system onto the primary connection itself changes nothing' do
+      content = DataCycleCore::TestPreparations.create_content(template_name: 'Artikel', data_hash: { name: 'Test Artikel Switch Self' })
+      content.update!(external_source_id: @primary_external_system.id, external_key: 'SELF')
+
+      content.switch_primary_external_system(DataCycleCore::ExternalSystemSync.find(content.primary_external_system_sync.id))
+      content.reload
+
+      assert_equal [@primary_external_system.id, 'SELF'], [content.external_source_id, content.external_key]
+      assert_equal 1, content.external_system_syncs.count
+    end
+
     test 'switch_primary_external_system carries the embedded contents along' do
       content = DataCycleCore::TestPreparations.create_content(template_name: 'Strukturierter Artikel', data_hash: {
         name: 'Test Strukturierter Artikel 1',
@@ -42,7 +53,7 @@ module DataCycleCore
 
       content.switch_primary_external_system(sync)
 
-      assert_equal [@secondary_system_id, @secondary_system_id], content.embedded_contents.pluck(:external_source_id)
+      assert_equal [@secondary_system_id, @secondary_system_id], content.embedded_contents.map(&:external_source_id)
       assert_operator block.reload.cache_valid_since, :>, cache_valid_since
     end
 
@@ -52,15 +63,16 @@ module DataCycleCore
         content_block: [{ name: 'Test Inhaltsblock 2', potential_action: [{ name: 'Test Action 2' }] }]
       })
       block = content.content_block.first
-      block.update_columns(external_key: 'TAKEN')
+      block.update_columns(local_key: 'TAKEN')
       holder = DataCycleCore::TestPreparations.create_content(template_name: 'Artikel', data_hash: { name: 'Test Artikel 3' })
-      holder.update_columns(external_source_id: @secondary_system_id, external_key: 'TAKEN')
+      holder.update!(external_source_id: @secondary_system_id, external_key: 'TAKEN')
       sync = DataCycleCore::ExternalSystemSync.create!(syncable: content, external_system_id: @secondary_system_id, external_key: 'PROMOTED', status: 'success', sync_type: 'duplicate')
 
       content.switch_primary_external_system(sync)
 
       assert_equal @secondary_system_id, content.reload.external_source_id
       assert_nil block.reload.external_source_id
+      assert_equal 'TAKEN', block.local_key
       assert_equal @secondary_system_id, block.potential_action.first.external_source_id
     end
 
@@ -69,19 +81,21 @@ module DataCycleCore
         name: 'Test Strukturierter Artikel 3',
         content_block: [{ name: 'Test Inhaltsblock 3', potential_action: [{ name: 'Test Action 3' }] }]
       })
-      content.update_columns(external_source_id: @secondary_system_id, external_key: 'DEMOTED')
-      content.embedded_contents.update_all(external_source_id: @secondary_system_id)
+      content.update!(external_source_id: @secondary_system_id, external_key: 'DEMOTED')
+      content.embedded_contents.each { |embedded| embedded.update!(external_source_id: @secondary_system_id) }
       block = content.content_block.first
-      block.update_columns(external_key: 'BLOCK')
+      block.update!(external_key: 'BLOCK')
 
       content.demote_primary_external_system
 
-      assert_equal [nil, nil], content.embedded_contents.pluck(:external_source_id)
-      assert_equal 'BLOCK', block.reload.external_key
+      assert_equal [nil, nil], content.embedded_contents.map(&:external_source_id)
+      assert_equal 'BLOCK', block.reload.local_key
 
       content.switch_primary_external_system(content.external_system_syncs.find_by!(external_system_id: @secondary_system_id, external_key: 'DEMOTED'))
 
-      assert_equal [@secondary_system_id, @secondary_system_id], content.embedded_contents.pluck(:external_source_id)
+      assert_equal [@secondary_system_id, @secondary_system_id], content.embedded_contents.map(&:external_source_id)
+      assert_equal 'BLOCK', block.reload.external_key
+      assert_nil block.local_key
     end
 
     # A content with two blocks: the first one another content holds as well, the second one is its
@@ -107,8 +121,8 @@ module DataCycleCore
 
     test 'demote_primary_external_system leaves the blocks another content holds with their system, nested blocks included' do
       content, shared, own = create_content_sharing_blocks('Test Strukturierter Artikel 4')
-      content.update_columns(external_source_id: @secondary_system_id, external_key: 'DEMOTED_SHARING')
-      content.embedded_contents.update_all(external_source_id: @secondary_system_id)
+      content.update!(external_source_id: @secondary_system_id, external_key: 'DEMOTED_SHARING')
+      content.embedded_contents.each { |embedded| embedded.update!(external_source_id: @secondary_system_id) }
 
       content.demote_primary_external_system
 
@@ -138,12 +152,12 @@ module DataCycleCore
 
       content.switch_primary_external_system(DataCycleCore::ExternalSystemSync.create!(syncable: content, external_system_id: @secondary_system_id, external_key: 'PROMOTED_LAST', status: 'success', sync_type: 'duplicate'))
 
-      assert_equal [@secondary_system_id] * 4, content.embedded_contents.pluck(:external_source_id)
+      assert_equal [@secondary_system_id] * 4, content.embedded_contents.map(&:external_source_id)
     end
 
     test 'switch_primary_external_system ActiveRecord::RecordNotUnique' do
       content2 = DataCycleCore::TestPreparations.create_content(template_name: 'Artikel', data_hash: { name: 'Test Artikel 2' })
-      content2.update_columns(external_source_id: @secondary_system_id, external_key: @secondary_key)
+      content2.update(external_source_id: @secondary_system_id, external_key: @secondary_key)
 
       assert_raises(ActiveRecord::RecordNotUnique) do
         @content.switch_primary_external_system(@secondary_system_sync)
@@ -159,7 +173,7 @@ module DataCycleCore
 
     test 'switch_primary_external_system clears the mongo document of the previous system' do
       content = create_content('Artikel', { name: 'Mongo Switch Artikel', dc_mongo_collection: 'places', dc_mongo_key: 'doc-1' })
-      content.update_columns(external_source_id: @primary_external_system.id, external_key: 'MONGO-OLD')
+      content.update!(external_source_id: @primary_external_system.id, external_key: 'MONGO-OLD')
       sync = DataCycleCore::ExternalSystemSync.create!(syncable: content, external_system_id: @secondary_system_id, external_key: 'MONGO-NEW', status: 'success', sync_type: 'duplicate')
 
       content.switch_primary_external_system(sync)
@@ -172,7 +186,7 @@ module DataCycleCore
 
       with_local_import_file do |path|
         image = create_content('Bild', { name: 'Demote Bild', content_url: path })
-        image.update_columns(external_source_id: @primary_external_system.id, external_key: 'IMG-1')
+        image.update!(external_source_id: @primary_external_system.id, external_key: 'IMG-1')
 
         image.demote_primary_external_system(user)
         image.reload
@@ -186,14 +200,25 @@ module DataCycleCore
 
     test 'demote_primary_external_system leaves the content with its source when the file cannot be fetched' do
       image = create_content('Bild', { name: 'Demote kaputt', content_url: Rails.root.join('private', 'missing.jpeg').to_s })
-      image.update_columns(external_source_id: @primary_external_system.id, external_key: 'IMG-2')
+      image.update!(external_source_id: @primary_external_system.id, external_key: 'IMG-2')
 
       assert_raises(DataCycleCore::Error::Asset::RemoteFileDownloadError) { image.demote_primary_external_system }
       image.reload
 
       assert_equal @primary_external_system.id, image.external_source_id
-      assert_empty image.external_system_syncs
+      assert_equal [[@primary_external_system.id, 'IMG-2', true]], image.external_system_syncs.pluck(:external_system_id, :external_key, :is_primary)
       assert_nil image.asset
+    end
+
+    test 'demote_primary_external_system merges a duplicate sync that repeats the primary one' do
+      content = DataCycleCore::TestPreparations.create_content(template_name: 'Artikel', data_hash: { name: 'Test Artikel Demote Merge' })
+      content.update!(external_source_id: @primary_external_system.id, external_key: 'DEMOTE-MERGE')
+      DataCycleCore::ExternalSystemSync.create!(syncable: content, external_system_id: @primary_external_system.id, external_key: 'DEMOTE-MERGE', status: 'success', sync_type: 'duplicate')
+
+      content.demote_primary_external_system
+
+      assert_nil content.reload.external_source_id
+      assert_equal [['duplicate', false]], content.external_system_syncs.pluck(:sync_type, :is_primary)
     end
 
     test 'demote_primary_external_system without a primary external system changes nothing' do
@@ -207,7 +232,7 @@ module DataCycleCore
 
     test 'demote_primary_external_system clears the mongo document' do
       content = create_content('Artikel', { name: 'Mongo Demote Artikel', dc_mongo_collection: 'places', dc_mongo_key: 'doc-1' })
-      content.update_columns(external_source_id: @primary_external_system.id, external_key: 'MONGO-DEMOTED')
+      content.update!(external_source_id: @primary_external_system.id, external_key: 'MONGO-DEMOTED')
 
       content.demote_primary_external_system
 
@@ -256,7 +281,7 @@ module DataCycleCore
 
     test 'hand_over_to_another_importer makes the import sync synced last the primary' do
       content = create_content('Artikel', { name: 'Übergabe an Import' })
-      content.update_columns(external_source_id: @local_system.id, external_key: 'HAND-OVER-1')
+      content.update!(external_source_id: @local_system.id, external_key: 'HAND-OVER-1')
       earlier = DataCycleCore::ExternalSystemSync.create!(syncable: content, external_system: @importing_system, external_key: 'HAND-OVER-EARLIER', sync_type: 'import', last_successful_sync_at: 2.days.ago)
       DataCycleCore::ExternalSystemSync.create!(syncable: content, external_system: @other_importing_system, external_key: 'HAND-OVER-LATER', sync_type: 'import', last_successful_sync_at: 1.day.ago)
 
@@ -264,12 +289,12 @@ module DataCycleCore
       content.reload
 
       assert_equal [@other_importing_system.id, 'HAND-OVER-LATER'], [content.external_source_id, content.external_key]
-      assert_equal [earlier.id], content.external_system_syncs.pluck(:id)
+      assert_equal [earlier.id], content.external_system_syncs.where(is_primary: false).pluck(:id)
     end
 
     test 'hand_over_to_another_importer prefers an import sync that synced to one that never did' do
       content = create_content('Artikel', { name: 'Nie synchronisierter Import' })
-      content.update_columns(external_source_id: @local_system.id, external_key: 'HAND-OVER-5')
+      content.update!(external_source_id: @local_system.id, external_key: 'HAND-OVER-5')
       DataCycleCore::ExternalSystemSync.create!(syncable: content, external_system: @other_importing_system, external_key: 'HAND-OVER-SYNCED', sync_type: 'import', last_successful_sync_at: 1.day.ago)
       # the newer row, so only its missing sync date keeps it out
       DataCycleCore::ExternalSystemSync.create!(syncable: content, external_system: @importing_system, external_key: 'HAND-OVER-NEVER-SYNCED', sync_type: 'import')
@@ -280,7 +305,8 @@ module DataCycleCore
 
     test 'hand_over_to_another_importer refreshes the payload and re-exports it to every receiver but the deleting system' do
       content = create_content('Artikel', { name: 'Übergabe mit Webhooks' })
-      content.update_columns(external_source_id: @local_system.id, external_key: 'HAND-OVER-6', cache_valid_since: 1.day.ago)
+      content.update!(external_source_id: @local_system.id, external_key: 'HAND-OVER-6')
+      content.update_columns(cache_valid_since: 1.day.ago)
       DataCycleCore::ExternalSystemSync.create!(syncable: content, external_system: @importing_system, external_key: 'HAND-OVER-6-IMPORT', sync_type: 'import', last_successful_sync_at: 1.day.ago)
       webhooks = []
 
@@ -294,7 +320,7 @@ module DataCycleCore
 
     test 'hand_over_to_another_importer passes over every sync but an active import' do
       content = create_content('Artikel', { name: 'Keine Übergabe' })
-      content.update_columns(external_source_id: @local_system.id, external_key: 'HAND-OVER-2')
+      content.update!(external_source_id: @local_system.id, external_key: 'HAND-OVER-2')
       DataCycleCore::ExternalSystemSync.create!(syncable: content, external_system: @importing_system, external_key: 'HAND-OVER-DUPLICATE', sync_type: 'duplicate')
       DataCycleCore::ExternalSystemSync.create!(syncable: content, external_system: @importing_system, external_key: 'HAND-OVER-EXPORT', sync_type: 'export')
       DataCycleCore::ExternalSystemSync.create!(syncable: content, external_system: @not_importing_system, external_key: 'HAND-OVER-NO-IMPORT', sync_type: 'import')
@@ -303,41 +329,41 @@ module DataCycleCore
 
       assert_not content.hand_over_to_another_importer
       assert_equal [@local_system.id, 'HAND-OVER-2'], [content.reload.external_source_id, content.external_key]
-      assert_equal 4, content.external_system_syncs.count
+      assert_equal 4, content.external_system_syncs.where(is_primary: false).count
     ensure
       @other_importing_system.update_columns(deactivated: false)
     end
 
     test 'hand_over_to_another_importer keeps the primary and the syncs when another content holds the key of the import sync' do
       holder = create_content('Artikel', { name: 'Hält den Schlüssel' })
-      holder.update_columns(external_source_id: @importing_system.id, external_key: 'HAND-OVER-TAKEN')
+      holder.update!(external_source_id: @importing_system.id, external_key: 'HAND-OVER-TAKEN')
       content = create_content('Artikel', { name: 'Übergabe blockiert' })
-      content.update_columns(external_source_id: @local_system.id, external_key: 'HAND-OVER-3')
+      content.update!(external_source_id: @local_system.id, external_key: 'HAND-OVER-3')
       import_sync = DataCycleCore::ExternalSystemSync.create!(syncable: content, external_system: @importing_system, external_key: 'HAND-OVER-TAKEN', sync_type: 'import')
 
       assert content.hand_over_to_another_importer
       assert_equal [@local_system.id, 'HAND-OVER-3'], [content.reload.external_source_id, content.external_key]
-      assert_equal [import_sync.id], content.external_system_syncs.pluck(:id)
+      assert_equal [import_sync.id], content.external_system_syncs.where(is_primary: false).pluck(:id)
     end
 
     test 'hand_over_to_another_importer passes over an import sync whose key another content holds' do
       holder = create_content('Artikel', { name: 'Hält den neueren Schlüssel' })
-      holder.update_columns(external_source_id: @other_importing_system.id, external_key: 'HAND-OVER-7-TAKEN')
+      holder.update!(external_source_id: @other_importing_system.id, external_key: 'HAND-OVER-7-TAKEN')
       content = create_content('Artikel', { name: 'Übergabe an den freien Schlüssel' })
-      content.update_columns(external_source_id: @local_system.id, external_key: 'HAND-OVER-7')
+      content.update!(external_source_id: @local_system.id, external_key: 'HAND-OVER-7')
       taken = DataCycleCore::ExternalSystemSync.create!(syncable: content, external_system: @other_importing_system, external_key: 'HAND-OVER-7-TAKEN', sync_type: 'import', last_successful_sync_at: 1.day.ago)
       DataCycleCore::ExternalSystemSync.create!(syncable: content, external_system: @importing_system, external_key: 'HAND-OVER-7-FREE', sync_type: 'import', last_successful_sync_at: 2.days.ago)
 
       assert content.hand_over_to_another_importer
       assert_equal [@importing_system.id, 'HAND-OVER-7-FREE'], [content.reload.external_source_id, content.external_key]
-      assert_equal [taken.id], content.external_system_syncs.pluck(:id)
+      assert_equal [taken.id], content.external_system_syncs.where(is_primary: false).pluck(:id)
       assert_equal [@other_importing_system.id, 'HAND-OVER-7-TAKEN'], [holder.reload.external_source_id, holder.external_key]
     end
 
-    test 'hand_over_to_another_importer passes over an import sync with the same system and key as the primary' do
+    test 'hand_over_to_another_importer passes over the primary origin, an import sync itself' do
       content = create_content('Artikel', { name: 'Eigene Verknüpfung' })
-      content.update_columns(external_source_id: @importing_system.id, external_key: 'HAND-OVER-4')
-      DataCycleCore::ExternalSystemSync.create!(syncable: content, external_system: @importing_system, external_key: 'HAND-OVER-4', sync_type: 'import', last_successful_sync_at: 1.day.ago)
+      content.update!(external_source_id: @importing_system.id, external_key: 'HAND-OVER-4')
+      content.primary_external_system_sync.update!(last_successful_sync_at: 1.day.ago)
 
       assert_not content.hand_over_to_another_importer
 

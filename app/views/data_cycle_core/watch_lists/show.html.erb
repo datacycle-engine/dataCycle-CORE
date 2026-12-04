@@ -44,10 +44,10 @@
           <% if can?(:copy_api_link, @watch_list) && @watch_list.api %>
             <li>
               <span class="link" aria-hidden="true">
-                <%= link_to send("api_#{DataCycleCore.main_config.dig(:api, :default)}_collection_path", api_subversion: nil, id: @watch_list),
+                <%= link_to send("api_#{DataCycleCore.main_config.dig(:api, :default)}_collection_path", id: @watch_list),
                                             class: 'copy-to-clipboard',
                                             data: {
-                                                value: send("api_#{DataCycleCore.main_config.dig(:api, :default)}_collection_url", api_subversion: nil, id: @watch_list),
+                                                value: send("api_#{DataCycleCore.main_config.dig(:api, :default)}_collection_url", id: @watch_list),
                                                 dc_tooltip: t('actions.copy_to_clipboard_data', data: t('common.api_url', locale: active_ui_locale), locale: active_ui_locale)
                                             } do %>
                   <i class="fa fa-clipboard" aria-hidden="true"></i>
@@ -64,10 +64,10 @@
           <% if DataCycleCore.main_config.dig(:webdav, :enabled) %>
             <li>
               <span class="link" aria-hidden="true">
-                <%= link_to send("api_#{DataCycleCore.main_config.dig(:api, :default)}_collection_path", api_subversion: nil, id: @watch_list),
+                <%= link_to send("api_#{DataCycleCore.main_config.dig(:api, :default)}_collection_path", id: @watch_list),
                                             class: 'copy-to-clipboard',
                                             data: {
-                                                value: send("webdav_#{DataCycleCore.main_config.dig(:webdav, :default)}_contents_index_url", api_subversion: nil, id: @watch_list),
+                                                value: send("webdav_#{DataCycleCore.main_config.dig(:webdav, :default)}_contents_index_url", id: @watch_list),
                                                 dc_tooltip: t('actions.copy_webdav_to_clipboard', locale: active_ui_locale)
                                             } do %>
                   <i class="fa fa-hdd-o" aria-hidden="true"></i>

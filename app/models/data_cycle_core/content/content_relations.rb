@@ -52,7 +52,10 @@ module DataCycleCore
         has_many :content_b_embedded, -> { where(content_type: CONTENT_TYPE_EMBEDDED) }, through: :content_content_a, source: :content_b
         has_many :content_content_a_history, class_name: 'DataCycleCore::ContentContent::History', foreign_key: 'content_a_history_id', dependent: :delete_all, inverse_of: :content_a_history
 
-        belongs_to :external_source, class_name: 'DataCycleCore::ExternalSystem'
+        # #33550: external_source / external_source_id / external_key are provided by
+        # Content::ExternalPrimarySync (backed by the primary external_system_syncs row); there is no
+        # things.external_source_id column and thus no belongs_to :external_source association here.
+        # Thing::History declares it itself, as thing_histories keeps the column.
         belongs_to :created_by_user, foreign_key: :created_by, class_name: 'DataCycleCore::User'
         belongs_to :updated_by_user, foreign_key: :updated_by, class_name: 'DataCycleCore::User'
         belongs_to :deleted_by_user, foreign_key: :deleted_by, class_name: 'DataCycleCore::User'

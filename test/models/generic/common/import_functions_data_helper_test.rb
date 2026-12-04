@@ -258,7 +258,7 @@ module DataCycleCore
     test 'self_primary? restores content owned by the current system back to local' do
       content = create_content('Artikel', { name: 'SP Restore', dc_mongo_collection: 'places', dc_mongo_key: 'doc-1' })
       object = utility_object('ifdh_sp2')
-      content.update_columns(external_source_id: object.external_source.id, external_key: 'mine-1')
+      content.update(external_source_id: object.external_source.id, external_key: 'mine-1')
       data = { 'external_key' => 'sp-2', 'external_system_data' => [{ 'identifier' => 'this-dc-instance', 'primary' => true }] }
       step_config = { 'current_instance_identifiers' => ['this-dc-instance'] }.with_indifferent_access
 
@@ -272,7 +272,7 @@ module DataCycleCore
     test 'update_allowed? returns false when a foreign system may not take over as primary' do
       foreign = DataCycleCore::ExternalSystem.create!(name: 'IFDH Foreign', identifier: 'ifdh-foreign')
       content = create_content('Artikel', { name: 'UA Foreign' })
-      content.update_columns(external_source_id: foreign.id, external_key: 'f-1')
+      content.update(external_source_id: foreign.id, external_key: 'f-1')
       object = utility_object('ifdh_ua1')
       data = { 'external_key' => 'ua-1', 'external_system_data' => [] }
 
@@ -289,7 +289,7 @@ module DataCycleCore
     test 'update_allowed? returns false when the primary key may not change' do
       content = create_content('Artikel', { name: 'UA Key' })
       object = utility_object('ifdh_ua2')
-      content.update_columns(external_source_id: object.external_source.id, external_key: 'orig-key')
+      content.update(external_source_id: object.external_source.id, external_key: 'orig-key')
       data = { 'external_key' => 'new-key', 'external_system_data' => [] }
 
       assert_not SUBJECT.send(

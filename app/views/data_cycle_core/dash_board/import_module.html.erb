@@ -65,7 +65,10 @@
       <div
         class="button-row <%= 'disabled' unless @data[:downloadable] %>"
         data-dc-tooltip="<%= t('dash_board.download_import', locale: active_ui_locale) %><br>
-        <b><%= t('dash_board.full_delta', locale: active_ui_locale) %>:</b> <%= t('dash_board.full_delta_hint', locale: active_ui_locale) %>"
+        <b><%= t('dash_board.delta', locale: active_ui_locale) %>:</b> <%= t('dash_board.delta_hint', locale: active_ui_locale) %><br>
+        <b><%= t('dash_board.full_delta', locale: active_ui_locale) %>:</b> <%= t('dash_board.full_delta_hint', locale: active_ui_locale) %><br>
+        <b><%= t('dash_board.full', locale: active_ui_locale) %>:</b> <%= t('dash_board.full_hint', locale: active_ui_locale) %><br>
+        <b><%= t('dash_board.reset', locale: active_ui_locale) %>:</b> <%= t('dash_board.reset_hint', locale: active_ui_locale) %>"
       >
         <%= tag.span(tag.i(class: 'fa fa-level-up'), class: 'icon') %>
 

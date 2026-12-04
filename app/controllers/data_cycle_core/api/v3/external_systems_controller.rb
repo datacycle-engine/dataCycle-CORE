@@ -6,7 +6,7 @@ module DataCycleCore
     module V3
       class ExternalSystemsController < ApiBaseController
         def show
-          @content = DataCycleCore::Thing.find_by!(external_source_id: permitted_params[:external_source_id], external_key: permitted_params[:external_key])
+          @content = DataCycleCore::Thing.with_primary_external_origin(permitted_params[:external_source_id], permitted_params[:external_key]).first!
           redirect_to thing_path(@content)
         end
 

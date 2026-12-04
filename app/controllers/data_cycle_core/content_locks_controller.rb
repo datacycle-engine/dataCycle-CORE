@@ -2,39 +2,36 @@
 
 module DataCycleCore
   class ContentLocksController < ApplicationController
+    # navigator.sendBeacon releases the locks without a CSRF token: the lock token stands in for one
     skip_before_action :verify_authenticity_token
-    before_action :decode_token # from devise (authenticate)
 
     def update
-      return head :no_content if @decoded[:lock_ids].blank?
+      content_locks = own_content_locks
+      return head :no_content if content_locks.empty?
 
-      @content_locks = DataCycleCore::ContentLock.where(id: @decoded[:lock_ids])
+      content_locks.each(&:touch)
 
-      return head :no_content unless @content_locks.includes(:user).all? { |l| l.user == current_user }
-
-      @content_locks.find_each(&:touch)
-
-      head :no_content
+      render json: {
+        lock_token: DataCycleCore::ContentLock.token_for(content_locks),
+        locks: content_locks.to_h { |lock| [lock.id, lock.locked_until.to_i] }
+      }
     end
 
     def destroy
-      return head :no_content if @decoded[:lock_ids].blank?
-
-      @content_locks = DataCycleCore::ContentLock.where(id: @decoded[:lock_ids])
-
-      return head :no_content unless @content_locks.includes(:user).all? { |l| l.user == current_user }
-
-      @content_locks.find_each(&:destroy)
+      own_content_locks.each(&:destroy)
 
       head :no_content
     end
 
     private
 
-    def decode_token
-      @decoded = DataCycleCore::JsonWebToken.decode(params[:token]) || {}
-    rescue JWT::DecodeError, JSON::ParserError
-      @decoded = {}
+    # The locks the lock_token param names, none unless all of them are current_user's. The param
+    # is not called token, which ApiTokenStrategy would take for a login.
+    def own_content_locks
+      content_locks = DataCycleCore::ContentLock.from_token(params[:lock_token]).to_a
+      return [] unless content_locks.all? { |lock| lock.user_id == current_user.id }
+
+      content_locks
     end
   end
 end

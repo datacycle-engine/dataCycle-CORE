@@ -32,7 +32,10 @@ module DataCycleCore
     # rubocop:disable Rails/HasManyOrHasOneDependent, Rails/InverseOf
     has_many :content_contents, foreign_key: :external_source_id
     has_many :content_content_histories, foreign_key: :external_source_id
-    has_many :imported_things, foreign_key: :external_source_id, class_name: 'DataCycleCore::Thing', inverse_of: :external_source
+    # #33550: a Thing's primary origin is the is_primary external_system_syncs row now (no
+    # things.external_source_id column), so imported_things goes through the primary syncs.
+    # thing_histories keeps its column (history retains the snapshot).
+    has_many :imported_things, -> { merge(DataCycleCore::ExternalSystemSync.primary) }, through: :external_system_syncs, source: :syncable, source_type: 'DataCycleCore::Thing'
     has_many :thing_histories, foreign_key: :external_source_id, class_name: 'DataCycleCore::Thing::History', inverse_of: :external_source
     has_many :schedules, foreign_key: :external_source_id, inverse_of: :external_source
     # rubocop:enable Rails/HasManyOrHasOneDependent, Rails/InverseOf

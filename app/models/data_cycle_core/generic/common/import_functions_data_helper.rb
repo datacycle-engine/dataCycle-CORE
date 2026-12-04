@@ -168,6 +168,13 @@ module DataCycleCore
           # and setting data hash, so that we don't end up with a content that has no
           # data hash set, but is already persisted in the database.
           ActiveRecord::Base.transaction do
+            # #33550: flush a staged primary-origin switch (from change_primary_system in update_allowed?)
+            # here, inside the content-save transaction, so it is atomic with the import - a rollback below
+            # reverts it too - and lands before a possible STI template cast reloads the syncs. The origin
+            # is sync-backed now, so content.changed? does not see it and set_data_hash may otherwise skip
+            # saving when the payload is unchanged.
+            content.save! if !content.new_record? && content.primary_external_origin_switch_pending?
+
             if content.new_record?
               content.metadata ||= {}
               content.created_by = data['created_by']
@@ -305,8 +312,9 @@ module DataCycleCore
           elsif content&.external_key != data['external_key']
             return false unless update_primary_key?(content, data['external_key'])
 
+            previous_external_key = content.external_key # #33550: no column dirty-tracking (external_key_change) anymore
             content.change_primary_system(utility_object.external_source, data['external_key'])
-            utility_object.logger.primary_key_changed(step_label, content, content.external_key_change)
+            utility_object.logger.primary_key_changed(step_label, content, [previous_external_key, data['external_key']])
           end
 
           true
@@ -580,13 +588,11 @@ module DataCycleCore
           new_index = new_external_key.priority
 
           return false if new_index.nil?
-          return !DataCycleCore::Thing.exists?(external_source_id: content.external_source_id, external_key: new_external_key) if current_index.nil? && new_index.present?
+          # a lower priority index wins; a content without a current index always yields to the new key
+          return false if current_index.present? && new_index >= current_index
 
-          if new_index < current_index
-            !DataCycleCore::Thing.exists?(external_source_id: content.external_source_id, external_key: new_external_key)
-          else
-            false
-          end
+          # #33550: only switch if no other Thing already claims (source system, new key) as its primary origin
+          !DataCycleCore::Thing.with_primary_external_origin(content.external_source_id, new_external_key).exists?
         end
 
         # Key of the mongo document a raw data hash was read from. `dc_external_id` is written at

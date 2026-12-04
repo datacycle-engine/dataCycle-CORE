@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-uri = api_v4_concept_scheme_url(api_subversion: @api_subversion, id: content.id, language: serialize_language(@language))
+uri = api_v4_concept_scheme_url(id: content.id, language: serialize_language(@language))
 
 value_data =
   if options[:languages]&.one?
@@ -22,7 +22,7 @@ attributes = {
   'dc:entityUrl' => -> { uri },
   'skos:prefLabel' => -> { value_data },
   'dct:description' => -> { render_description(content, options[:languages]) },
-  'dc:hasConcept' => -> { classifications_api_v4_concept_scheme_url(api_subversion: @api_subversion, id: content.id, language: serialize_language(@language)) },
+  'dc:hasConcept' => -> { classifications_api_v4_concept_scheme_url(id: content.id, language: serialize_language(@language)) },
   'dct:created' => -> { content.created_at },
   'dct:modified' => -> { content.updated_at },
   # only a ConceptScheme::History carries one - see DataCycleCore::Concept::History

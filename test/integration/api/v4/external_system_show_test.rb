@@ -15,7 +15,7 @@ module DataCycleCore
         end
 
         test 'find thing by external_system_id and external_key' do
-          @content.update_columns(external_source_id: @external_system.id, external_key: @external_key)
+          @content.update(external_source_id: @external_system.id, external_key: @external_key)
 
           get api_v4_external_sources_path(external_source_id: @external_system.id, external_key: @external_key)
 
@@ -31,7 +31,7 @@ module DataCycleCore
         end
 
         test 'find thing by external_system identifier and external_key' do
-          @content.update_columns(external_source_id: @external_system.id, external_key: @external_key)
+          @content.update(external_source_id: @external_system.id, external_key: @external_key)
 
           get api_v4_external_sources_path(external_source_id: @external_system.identifier, external_key: @external_key)
 
@@ -53,8 +53,8 @@ module DataCycleCore
         end
 
         test 'find thing by external_system_id and external_key via /api/v4/external_sources/uuid/things/select' do
-          @content.update_columns(external_source_id: @external_system.id, external_key: @external_key)
-          @content2.update_columns(external_source_id: @external_system.id, external_key: @external_key2)
+          @content.update(external_source_id: @external_system.id, external_key: @external_key)
+          @content2.update(external_source_id: @external_system.id, external_key: @external_key2)
           params = {
             external_source_id: @external_system.id,
             external_keys: "#{@external_key},#{@external_key2}"

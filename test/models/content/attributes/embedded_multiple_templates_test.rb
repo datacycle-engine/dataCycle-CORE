@@ -117,7 +117,7 @@ module DataCycleCore
             template_name: 'Embedded-Multiple-Templates-Entity-1',
             data_hash: { name: 'borrower' }
           )
-          [owner, owner.embedded_creative_work.first, borrower].each { |content| content.update_column(:external_source_id, external_system.id) }
+          [owner, owner.embedded_creative_work.first, borrower].each { |content| content.update!(external_source_id: external_system.id) }
           borrower.webhook_source = external_system.name
 
           borrower.set_data_hash(data_hash: { embedded_creative_work: [{ id: shared_id }] }, current_user: tester)

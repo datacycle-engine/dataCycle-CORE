@@ -220,6 +220,8 @@ module DataCycleCore
           unless embedded?
             sm = sm.merge({
               external_system_syncs: external_system_syncs.filter_map do |i|
+                next if i.is_primary? # #33550: the primary origin is reported via external_key/external_source_id above
+
                 {
                   'external_key' => i.external_key || id,
                   'status' => i.status,
@@ -237,7 +239,7 @@ module DataCycleCore
 
         def to_sync_api_deleted
           {
-            'id' => id,
+            'id' => thing_id,
             'deleted_at' => deleted_at
           }
         end
@@ -270,7 +272,6 @@ module DataCycleCore
               .where(id: content_ids + preloaded_content_contents.pluck(:content_b_id))
               .preload(
                 :translations,
-                :external_source,
                 :schedules,
                 :geometries,
                 :related_concept_contents,

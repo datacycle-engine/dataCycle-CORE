@@ -522,11 +522,11 @@ module DataCycleCore
       external_key_hrs = SecureRandom.uuid
 
       image_f = create_content('Bild', { name: 'Test Bild 1' })
-      image_f.update_columns(external_source_id: external_source_f.id, external_key: external_key_f)
+      image_f.update(external_source_id: external_source_f.id, external_key: external_key_f)
       image_f.external_system_syncs.find_or_create_by!(external_system_id: external_source_v.id, external_key: external_key_v, sync_type: 'duplicate')
 
       image_oa = create_content('Bild', { name: 'Test Bild 2' })
-      image_oa.update_columns(external_source_id: external_source_oa.id, external_key: external_key_oa)
+      image_oa.update(external_source_id: external_source_oa.id, external_key: external_key_oa)
       image_oa.external_system_syncs.find_or_create_by!(external_system_id: external_source_v.id, external_key: external_key_v, sync_type: 'duplicate')
       image_oa.external_system_syncs.find_or_create_by!(external_system_id: external_source_m.id, external_key: external_key_m, sync_type: 'link')
       image_oa.external_system_syncs.find_or_create_by!(external_system_id: external_source_hrs.id, external_key: external_key_hrs, sync_type: 'export')
@@ -538,12 +538,30 @@ module DataCycleCore
 
       assert_nil DataCycleCore::Thing.find_by(id: image_oa.id)
 
+      # #33550: the merge runs in a background job on freshly-loaded records; reload so this in-memory
+      # image_f (whose collection was loaded by the primary-sync accessor) sees the copied syncs.
+      image_f.external_system_syncs.reload
+
       assert_equal external_source_f.id, image_f.external_source.id
-      assert_equal 5, image_f.external_system_syncs.size
-      assert_equal 1, image_f.external_system_syncs.where(sync_type: 'import').size
+      # image_f keeps its own primary origin (external_source_f) as its import sync; the merged
+      # duplicate's origin (external_source_oa) is copied in as a second, non-primary import connection.
+      assert_equal 6, image_f.external_system_syncs.size
+      assert_equal 2, image_f.external_system_syncs.where(sync_type: 'import').size
       assert_equal 4, image_f.external_system_syncs.where(sync_type: 'duplicate').size
       assert_equal 0, image_f.external_system_syncs.where(sync_type: 'link').size
       assert_equal 0, image_f.external_system_syncs.where(sync_type: 'export').size
+    end
+
+    test 'merge keeps a keyless primary source of the duplicate under the duplicate id' do
+      remote_system = DataCycleCore::ExternalSystem.find_by(identifier: 'remote-system')
+      image_original = create_content('Bild', { name: 'Merge Keyless Bild 1' })
+      image_duplicate = create_content('Bild', { name: 'Merge Keyless Bild 2' })
+      image_duplicate.update!(external_source_id: remote_system.id)
+
+      image_original.merge_with_duplicate(image_duplicate)
+      perform_enqueued_jobs
+
+      assert_equal [['import', remote_system.id, image_duplicate.id]], image_original.external_system_syncs.pluck(:sync_type, :external_system_id, :external_key)
     end
 
     test 'merge removes the duplicate syncs that repeat an import sync or the primary source of the original' do
@@ -552,10 +570,10 @@ module DataCycleCore
       other_system = DataCycleCore::ExternalSystem.find_by(identifier: 'remote-system-2')
 
       image_original = create_content('Bild', { name: 'Merge Redundant Bild 1' })
-      image_original.update_columns(external_source_id: local_system.id, external_key: 'original')
+      image_original.update!(external_source_id: local_system.id, external_key: 'original')
       image_duplicate = create_content('Bild', { name: 'Merge Redundant Bild 2' })
-      image_duplicate.update_columns(external_source_id: remote_system.id, external_key: 'duplicate')
-      # copied as duplicate syncs, the first repeats the import sync the merge adds for the duplicate's primary source, the second the original's primary source
+      image_duplicate.update!(external_source_id: remote_system.id, external_key: 'duplicate')
+      # copied as duplicate syncs, the first repeats the import sync the merge copies from the duplicate's primary source, the second the original's primary source
       image_duplicate.external_system_syncs.create!(external_system_id: remote_system.id, external_key: 'duplicate', sync_type: 'duplicate')
       image_duplicate.external_system_syncs.create!(external_system_id: local_system.id, external_key: 'original', sync_type: 'export')
       image_duplicate.external_system_syncs.create!(external_system_id: other_system.id, external_key: 'kept', sync_type: 'duplicate')
@@ -563,7 +581,7 @@ module DataCycleCore
       image_original.merge_with_duplicate(image_duplicate)
       perform_enqueued_jobs
 
-      assert_equal [['duplicate', other_system.id, 'kept'], ['import', remote_system.id, 'duplicate']], image_original.external_system_syncs.order(:sync_type).pluck(:sync_type, :external_system_id, :external_key)
+      assert_equal [['duplicate', other_system.id, 'kept'], ['import', remote_system.id, 'duplicate'], ['import', local_system.id, 'original']], image_original.external_system_syncs.order(:sync_type, :external_key).pluck(:sync_type, :external_system_id, :external_key)
     end
 
     test 'find duplicates for Örtlichkeit after creation' do

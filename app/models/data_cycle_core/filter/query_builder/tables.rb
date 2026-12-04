@@ -3,8 +3,8 @@
 module DataCycleCore
   module Filter
     class QueryBuilder
-      # The Arel tables the filter methods build their SQL from, e.g. thing[:external_key] for
-      # "things"."external_key".
+      # The Arel tables the filter methods build their SQL from, e.g. thing[:template_name] for
+      # "things"."template_name".
       module Tables
         private
 
@@ -74,10 +74,6 @@ module DataCycleCore
 
         def thing_template
           DataCycleCore::ThingTemplate.arel_table
-        end
-
-        def pg_dict_mapping
-          DataCycleCore::PgDictMapping.arel_table
         end
 
         def user_table

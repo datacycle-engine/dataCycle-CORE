@@ -126,8 +126,9 @@ module DataCycleCore
             }
           end
 
-          pipelines <<  {
-            '$match' => { 'id' => { '$ne' => nil }, 'name' => { '$ne' => nil } }
+          # an empty value is no concept: before the id prefix below, which would turn '' into a real id
+          pipelines << {
+            '$match' => { 'id' => { '$nin' => [nil, ''] }, 'name' => { '$nin' => [nil, ''] } }
           }
 
           data_id_prefix = config_with_fallback('id_prefix', options)

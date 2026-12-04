@@ -71,6 +71,15 @@ module DataCycleCore
       assert_equal([@from_local.id, @article.id].sort, search(:external_source, [@remote_system.id, 'local-system']))
     end
 
+    # An OR of EXISTS and NOT EXISTS probes twice per content: 2.6 s against 0.9 s on VTG.
+    test "external_source with 'nil' runs as an anti-join" do
+      sql = DataCycleCore::Filter::Search.new.external_source(['nil', 'local-system']).query.to_sql
+      plan = DataCycleCore::Thing.connection.select_values("EXPLAIN #{sql}").join("\n")
+
+      assert_includes(plan, 'Anti Join', plan)
+      assert_not_includes(plan, 'SubPlan', plan)
+    end
+
     test 'not_external_source finds a system by its identifier' do
       assert_equal([@no_source.id, @article.id].sort, search(:not_external_source, ['local-system']))
     end

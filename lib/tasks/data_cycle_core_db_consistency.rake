@@ -53,7 +53,9 @@ namespace :data_cycle_core do
         'content_data_id IS NULL'
       )
       DbHelper.status_relation(
-        DataCycleCore::Thing.where('things.external_source_id IS NOT NULL AND things.external_source_id NOT IN (SELECT id FROM external_systems)').count,
+        # #33550: a Thing's external origin is its is_primary external_system_syncs row now
+        DataCycleCore::ExternalSystemSync.primary
+          .where('external_system_syncs.external_system_id NOT IN (SELECT id FROM external_systems)').count,
         'DataCycleCore::Thing',
         'external_source_id valid'
       )

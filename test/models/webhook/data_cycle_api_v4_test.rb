@@ -352,7 +352,7 @@ module DataCycleCore
       )
 
       assert response[:success]
-      content = DataCycleCore::Thing.find_by(external_key:)
+      content = DataCycleCore::Thing.with_primary_external_origin(@external_system.id, external_key).first
 
       assert_not content.blank?
     end
@@ -1517,7 +1517,7 @@ module DataCycleCore
     test 'demote stores the external file as an asset of the image via data_cycle_api_v4 webhook' do
       with_local_import_file do |path|
         image = DataCycleCore::TestPreparations.create_content(template_name: 'Bild', data_hash: { name: 'Demote Bild', content_url: path })
-        image.update_columns(external_source_id: @external_system.id, external_key: 'demote-image-1')
+        image.update!(external_source_id: @external_system.id, external_key: 'demote-image-1')
 
         result = api_strategy.demote({ 'ids' => ['demote-image-1'] }, @external_system, @current_user)
 
@@ -1531,7 +1531,7 @@ module DataCycleCore
 
     test 'demote reports an image whose file cannot be fetched per id and leaves it with its source via data_cycle_api_v4 webhook' do
       image = DataCycleCore::TestPreparations.create_content(template_name: 'Bild', data_hash: { name: 'Demote Bild kaputt', content_url: Rails.root.join('private', 'missing.jpeg').to_s })
-      image.update_columns(external_source_id: @external_system.id, external_key: 'demote-image-2')
+      image.update!(external_source_id: @external_system.id, external_key: 'demote-image-2')
 
       result = api_strategy.demote({ 'ids' => ['demote-image-2'] }, @external_system, @current_user)
 

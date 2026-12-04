@@ -100,6 +100,23 @@ module DataCycleCore
       assert_equal 'success', other_jobs_sync.reload.status
     end
 
+    # Outdooractive imports contents and receives them back as an export: the export call passes
+    # the receiver's id without use_key.
+    test 'a push to the system a content is imported from leaves its primary origin alone' do
+      system = DataCycleCore::ExternalSystem.find_by(identifier: 'remote-system')
+      content = DataCycleCore::TestPreparations.create_content(template_name: 'Artikel', data_hash: { 'name' => 'Pushed to its source' })
+      content.update!(external_source_id: system.id, external_key: 'EXP-1')
+
+      webhook_sync = content.external_system_sync_by_system(external_system: system)
+      content.add_external_system_data(system, { 'id' => 'REMOTE-ID-2' }, 'success', 'export', 'REMOTE-ID-2', false)
+      content.reload
+
+      assert_not_predicate webhook_sync, :is_primary?
+      assert_equal [system.id, 'EXP-1'], [content.external_source_id, content.external_key]
+      assert_equal content.id, DataCycleCore::Thing.by_external_key(system.id, 'EXP-1').first&.id
+      assert_equal ['REMOTE-ID-2'], content.external_system_syncs.export.where(external_system_id: system.id).pluck(:external_key)
+    end
+
     test 'display_exception_data falls back to raw sync data for failures recorded before exception_data existed' do
       sync = @data_set.external_system_syncs.export.find_by(external_system_id: @external_system.id)
 
@@ -138,7 +155,7 @@ module DataCycleCore
     test 'redundant_duplicates also returns duplicate syncs repeating the primary source of their content' do
       other_system = DataCycleCore::ExternalSystem.where.not(id: @external_system.id).first
       other_content = DataCycleCore::TestPreparations.create_content(template_name: 'Artikel', data_hash: { 'name' => 'My_other_test' })
-      @data_set.update_columns(external_source_id: @external_system.id, external_key: 'primary')
+      @data_set.update!(external_source_id: @external_system.id, external_key: 'primary')
 
       redundant = @data_set.external_system_syncs.create!(external_system: @external_system, external_key: 'primary', sync_type: 'duplicate')
       @data_set.external_system_syncs.create!(external_system: @external_system, external_key: 'other', sync_type: 'duplicate')
@@ -195,7 +212,7 @@ module DataCycleCore
     test 'dc:sync:switch_primary_source clears the mongo document of the previous primary source' do
       remote_system = DataCycleCore::ExternalSystem.find_by(identifier: 'remote-system')
       content = DataCycleCore::TestPreparations.create_content(template_name: 'Artikel', data_hash: { 'name' => 'switch_primary_source', 'dc_mongo_collection' => 'places', 'dc_mongo_key' => 'doc-1' })
-      content.update_columns(external_source_id: remote_system.id, external_key: 'old-primary')
+      content.update!(external_source_id: remote_system.id, external_key: 'old-primary')
       content.external_system_syncs.create!(external_system: @external_system, external_key: 'new-primary', sync_type: 'import')
 
       capture_subprocess_io { DataCycleCore::RakeTaskService.invoke('dc:sync:switch_primary_source', [remote_system.id, @external_system.id]) }

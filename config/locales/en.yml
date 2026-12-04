@@ -373,7 +373,10 @@ en:
     import: Import
     download: Download
     download_import: Download & Import
+    delta_hint: downloads and imports only what changed since the last successful run
     full_delta_hint: downloads everything, imports only the records that actually changed
+    full_hint: downloads and imports everything, skips records with unchanged data
+    reset_hint: downloads and imports everything, rewrites unchanged records too
     delete: delete
     errors_were_encountered: errors were encountered
     schedule: "scheduled Imports:"
@@ -747,6 +750,8 @@ en:
     primary_external_key_tooltip: This is the primary external identifier
     toolip: Use this external system as the primary external system
     primary_system_switched: The primary external system was successfully switched
+    primary_system_switch_conflict: The primary external system could not be switched because
+      a matching connection already exists.
     duplicate_record_html: There is already a <a href="%{url}"
       target="_blank">content</a> in the target external system
     warning_html: Use this external system as the primary external system?

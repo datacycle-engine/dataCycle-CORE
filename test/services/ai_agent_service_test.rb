@@ -4,7 +4,7 @@ require 'test_helper'
 
 module DataCycleCore
   # [#50050] The agents are created on demand, one per degree of AI involvement and name,
-  # identified by the external_key set on creation.
+  # identified by their local_key (#33550 - see AiAgentService).
   class AiAgentServiceTest < DataCycleCore::TestCases::ActiveSupportTestCase
     Subject = DataCycleCore::AiAgentService
     Reference = DataCycleCore::Generic::Common::DataReferenceTransformations::AiAgentReference
@@ -13,7 +13,7 @@ module DataCycleCore
     MODIFIED = 'odta:AIModified'
     DEFAULT_NAME_DE = 'KI-Agent'
     DEFAULT_NAME_EN = 'AI agent'
-    # the name part of the external_key of a nameless agent - a literal, not the displayed name
+    # the name part of the agent key of a nameless agent - a literal, not the displayed name
     KEY_NAME = Subject::DEFAULT_NAME
 
     def concept_for(degree)
@@ -22,6 +22,14 @@ module DataCycleCore
 
     def agents
       DataCycleCore::Thing.where(template_name: Subject::TEMPLATE_NAME)
+    end
+
+    def agent_key(content)
+      content.local_key
+    end
+
+    def agent_by_key(key)
+      agents.find { |agent| agent_key(agent) == key }
     end
 
     # the template comes from the schema gems: a required property the service does not write makes
@@ -56,22 +64,16 @@ module DataCycleCore
       counter
     end
 
-    test 'creates the agent of a degree of involvement with its external_key' do
+    test 'creates the agent of a degree of involvement with its agent key' do
       agent = Subject.find_or_create(Reference.new(GENERATED, nil))
 
-      assert_equal("#{KEY_NAME}-#{GENERATED}", agent.external_key)
+      assert_equal("#{KEY_NAME}-#{GENERATED}", agent_key(agent))
       assert_nil(agent.external_source_id)
       assert_equal(DEFAULT_NAME_DE, agent.name)
       assert_equal([concept_for(GENERATED).id], agent.get_data_hash[Subject::DEGREE_PROPERTY])
     end
 
-    test 'the template does not compute the external_key' do
-      thing_template = DataCycleCore::ThingTemplate.find_by(template_name: Subject::TEMPLATE_NAME)
-
-      assert_nil(thing_template.schema.dig('properties', 'external_key', 'compute'))
-    end
-
-    test 'keeps the external_key when the agent is saved again' do
+    test 'keeps the agent key when the agent is saved again' do
       agent = Subject.find_or_create(Reference.new(GENERATED, nil))
 
       agent.set_data_hash(
@@ -80,14 +82,14 @@ module DataCycleCore
         prevent_history: true
       )
 
-      assert_equal("#{KEY_NAME}-#{GENERATED}", agent.reload.external_key)
+      assert_equal("#{KEY_NAME}-#{GENERATED}", agent_key(agent.reload))
     end
 
     test 'names the agent as the supplier delivers it' do
       default_agent = Subject.find_or_create(Reference.new(GENERATED, nil))
       named_agent = Subject.find_or_create(Reference.new(GENERATED, 'Opus 5'))
 
-      assert_equal("Opus 5-#{GENERATED}", named_agent.external_key)
+      assert_equal("Opus 5-#{GENERATED}", agent_key(named_agent))
       assert_equal('Opus 5', named_agent.name)
       assert_not_equal(default_agent.id, named_agent.id)
     end
@@ -121,7 +123,7 @@ module DataCycleCore
     test 'resolves a degree of involvement delivered as the uri of its concept' do
       agent = Subject.find_or_create(Reference.new(concept_for(INVOLVED).uri, nil))
 
-      assert_equal("#{KEY_NAME}-#{INVOLVED}", agent.external_key)
+      assert_equal("#{KEY_NAME}-#{INVOLVED}", agent_key(agent))
       assert_equal([concept_for(INVOLVED).id], agent.get_data_hash[Subject::DEGREE_PROPERTY])
     end
 
@@ -134,7 +136,7 @@ module DataCycleCore
 
       agent = Subject.find_or_create(Reference.new(MODIFIED, nil))
 
-      assert_equal("#{KEY_NAME}-#{MODIFIED}", agent.external_key)
+      assert_equal("#{KEY_NAME}-#{MODIFIED}", agent_key(agent))
     end
 
     test 'creates no agent for an unknown degree of involvement' do
@@ -187,7 +189,7 @@ module DataCycleCore
       de_agent = I18n.with_locale(:de) { Subject.find_or_create(Reference.new(GENERATED, nil)) }
       en_agent = I18n.with_locale(:en) { Subject.find_or_create(Reference.new(GENERATED, nil)) }
 
-      assert_equal("#{KEY_NAME}-#{GENERATED}", de_agent.external_key)
+      assert_equal("#{KEY_NAME}-#{GENERATED}", agent_key(de_agent))
       assert_equal(de_agent.id, en_agent.id)
       assert_equal(1, agents.count)
     end
@@ -198,7 +200,7 @@ module DataCycleCore
 
       assert_nil(Subject.find_or_create(Reference.new(GENERATED, nil)))
       assert_equal(0, agents.count)
-      assert_nil(agents.find_by(external_key: "#{KEY_NAME}-#{GENERATED}"))
+      assert_nil(agent_by_key("#{KEY_NAME}-#{GENERATED}"))
     end
 
     # ... and the retry must not find a half-created agent either
@@ -235,7 +237,7 @@ module DataCycleCore
         renamed = Subject.find_or_create(Reference.new(GENERATED, nil))
 
         assert_equal(agent.id, renamed.id)
-        assert_equal("#{KEY_NAME}-#{GENERATED}", renamed.external_key)
+        assert_equal("#{KEY_NAME}-#{GENERATED}", agent_key(renamed))
         assert_equal(1, agents.count)
       ensure
         # deep-merges, so restoring the label is enough - it would leak into later tests otherwise
@@ -274,8 +276,8 @@ module DataCycleCore
 
       assert_equal(2, mapping_table.size)
       assert_equal(2, agents.count)
-      assert_equal(agents.find_by(external_key: "#{KEY_NAME}-#{GENERATED}").id, mapping_table[Reference.new(GENERATED, nil)])
-      assert_equal(agents.find_by(external_key: "Opus 5-#{GENERATED}").id, mapping_table[Reference.new(GENERATED, 'Opus 5')])
+      assert_equal(agent_by_key("#{KEY_NAME}-#{GENERATED}").id, mapping_table[Reference.new(GENERATED, nil)])
+      assert_equal(agent_by_key("Opus 5-#{GENERATED}").id, mapping_table[Reference.new(GENERATED, 'Opus 5')])
       assert_not_includes(mapping_table.keys, Reference.new('odta:NotADegree', nil))
     end
 

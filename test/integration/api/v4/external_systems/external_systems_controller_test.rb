@@ -19,6 +19,20 @@ module DataCycleCore
             sign_in(@current_user)
           end
 
+          # the module_base of a feratel system whose live search answers with one key
+          module LiveSearch
+            class Endpoint
+              KEY = 'COV-LIVE-KEY'
+
+              def initialize(**)
+              end
+
+              def search_availabilities
+                [{ 'id' => KEY, 'base_price' => 42 }]
+              end
+            end
+          end
+
           # yields a JSON-LD push whose create only records the locale it writes in
           def stub_json_ld_push
             external_system = DataCycleCore::ExternalSystem.find_or_create_by!(identifier: 'cov-json-ld-push') do |es|
@@ -249,6 +263,19 @@ module DataCycleCore
 
             assert_response :bad_request
             assert_equal 'Only available for Feratel data.', response.parsed_body['error']
+          end
+
+          test 'search_availability finds the content holding a live result key, whichever system imported it' do
+            feratel = DataCycleCore::ExternalSystem.find_or_create_by!(identifier: 'feratel') { |es| es.name = 'Cov Feratel' }
+            feratel.update!(module_base: LiveSearch.name, credentials: [{ 'user' => 'cov' }])
+            importer = DataCycleCore::ExternalSystem.create!(name: 'Cov Feratel Import', identifier: 'cov-feratel-import')
+            content = create_content('Artikel', { name: "Cov Live #{SecureRandom.hex(4)}" })
+            content.update!(external_source_id: importer.id, external_key: LiveSearch::Endpoint::KEY)
+
+            get api_v4_external_source_search_availability_path(external_source_id: feratel.id)
+
+            assert_response :success
+            assert_equal [content.id], response.parsed_body['@graph'].pluck('@id')
           end
 
           test 'search_additional_service is only available for feratel data' do

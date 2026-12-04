@@ -15,14 +15,14 @@ namespace :dc do
         exit(-1)
       end
 
-      external_contents = DataCycleCore::Thing.includes(:content_content_b).where(external_source_id: external_source.id).with_content_type('entity')
+      external_contents = DataCycleCore::Thing.with_primary_external_origin(external_source.id).includes(:content_content_b).with_content_type('entity')
       initial_external_contents_count = external_contents.size
       puts "Found #{initial_external_contents_count} items"
 
       has_no_relation = DataCycleCore::Thing
+        .with_primary_external_origin(external_source.id)
         .includes(:content_content_b)
         .where(
-          external_source_id: external_source.id,
           content_contents: {
             id: nil
           }
@@ -131,7 +131,7 @@ namespace :dc do
 
       things =
         if external_system.present?
-          DataCycleCore::Thing.where(external_source_id: external_system.id)
+          DataCycleCore::Thing.with_primary_external_origin(external_system.id)
         else
           collection.things
         end
@@ -263,7 +263,7 @@ namespace :dc do
       ShellHelper.error 'invalid number of arguments' unless collection_name.present? && external_system_id.present? && template_name.present?
 
       external_system = DataCycleCore::ExternalSystem.find(external_system_id)
-      things = DataCycleCore::Thing.where(template_name:, external_source_id: external_system.id)
+      things = DataCycleCore::Thing.with_primary_external_origin(external_system.id).where(template_name:)
 
       puts "things (#{template_name}) found: #{things.size}\n"
 

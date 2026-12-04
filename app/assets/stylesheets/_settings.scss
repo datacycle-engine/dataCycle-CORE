@@ -283,7 +283,11 @@ $button-palette: $foundation-palette;
 $button-opacity-disabled: 0.25;
 $button-background-hover-lightness: -20%;
 $button-hollow-hover-lightness: -50%;
-$button-transition: background-color 0.25s ease-out, color 0.25s ease-out;
+$button-transition-length: 0.25s;
+$button-transition-timing: ease-out;
+$button-transition:
+  background-color $button-transition-length $button-transition-timing,
+  color $button-transition-length $button-transition-timing;
 $button-font-weight: 600;
 
 // 12. Button Group

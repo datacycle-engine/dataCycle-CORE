@@ -98,9 +98,6 @@ module DataCycleCore
 
         # deletes the duplicate and moves its history and external keys over to the original
         def destroy_duplicate
-          external_key = duplicate.external_key || duplicate.id
-          external_source_id = duplicate.external_source_id
-
           ActiveRecord::Base.transaction do
             duplicate.original_id = original.id
             copy_external_system_syncs
@@ -110,8 +107,7 @@ module DataCycleCore
             duplicate.destroy(current_user:)
 
             link_delete_history
-            copy_external_keys(external_source_id, external_key)
-            # after both copies the original can hold a reference twice, once as a duplicate sync
+            # after the copy the original can hold a reference twice, once as a duplicate sync
             original.external_system_syncs.redundant_duplicates.delete_all
           end
         end
@@ -124,34 +120,30 @@ module DataCycleCore
           DataCycleCore::ThingHistoryLink.create!(thing_id: original.id, thing_history_id: delete_history.id)
         end
 
-        # keeps the duplicate's external keys importable on the original
-        def copy_external_keys(external_source_id, external_key)
-          return if external_source_id.blank? || external_key.blank?
-          return if original.external_source_id == external_source_id && original.external_key == external_key
-
-          external_key.split(';').compact_blank.each do |key|
-            original.external_system_syncs.find_or_create_by!(
-              external_system_id: external_source_id,
-              external_key: key,
-              sync_type: DataCycleCore::ExternalSystemSync::SYNC_TYPES[:import]
-            )
-          end
-        end
-
+        # #33550: the duplicate's primary origin is an is_primary external_system_syncs row now, so this
+        # copy carries it over together with the duplicate's other syncs - no separate re-add of the
+        # former things.external_source_id / external_key columns is needed. is_primary is set
+        # explicitly (FALSE) rather than copied: a merged-in connection is never the survivor's primary
+        # origin, and copying TRUE would collide with its own primary on index_ess_on_syncable_primary.
+        # A keyless primary origin takes the duplicate's id as its key, as the column-era copy gave it.
         def copy_external_system_syncs
           column_names = DataCycleCore::ExternalSystemSync
             .column_names
-            .except(['id', 'sync_type', 'syncable_id'])
+            .except(['id', 'external_key', 'sync_type', 'syncable_id', 'is_primary'])
             .sort
 
           select_columns = column_names + [
+            'external_key',
             'sync_type',
-            'syncable_id'
+            'syncable_id',
+            'is_primary'
           ]
 
           insert_columns = column_names + [
+            'CASE WHEN is_primary THEN COALESCE(external_key, syncable_id::VARCHAR) ELSE external_key END AS external_key',
             "CASE WHEN sync_type = '#{DataCycleCore::ExternalSystemSync::SYNC_TYPES[:import]}' THEN sync_type ELSE '#{DataCycleCore::ExternalSystemSync::SYNC_TYPES[:duplicate]}' END AS sync_type",
-            "'#{original.id}'::UUID AS syncable_id"
+            "'#{original.id}'::UUID AS syncable_id",
+            'FALSE AS is_primary'
           ]
 
           insert_sql = <<~SQL.squish

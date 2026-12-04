@@ -17,7 +17,7 @@ end
 def render_classification(attribute, partial, content, options)
   return graph_node_reference(content) if flat_graph?
 
-  Rails.cache.fetch(api_v4_cache_key(content, options[:languages], options[:include], options[:fields], @api_subversion, nil), expires_in: 1.year + Random.rand(7.days)) do
+  Rails.cache.fetch(api_v4_cache_key(content, options[:languages], options[:include], options[:fields]), expires_in: 1.year + Random.rand(7.days)) do
     I18n.with_locale(content.first_available_locale(options[:languages])) do
       render(partial, content:, options: options, key: attribute)
     end
@@ -48,7 +48,7 @@ def render_pref_label(content, languages)
   return_data.presence
 end
 
-uri = classifications_api_v4_concept_scheme_url(content.concept_scheme_id, classification_id: content.id, api_subversion: @subversion, language: serialize_language(options[:languages]))
+uri = classifications_api_v4_concept_scheme_url(content.concept_scheme_id, classification_id: content.id, language: serialize_language(options[:languages]))
 
 scheme = content.concept_scheme
 concept_ancestors = content.ancestors.to_a

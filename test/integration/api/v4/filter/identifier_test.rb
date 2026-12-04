@@ -16,6 +16,8 @@ module DataCycleCore
 
             @imported_elsewhere = create_article('imported elsewhere', remote_two, '4711')
 
+            @imported_without_key = create_article('imported without key', DataCycleCore::ExternalSystem.find_by(identifier: 'remote-system-3'))
+
             @merged = create_article('merged')
             @merged.add_external_system_data(remote, nil, 'success', 'duplicate', 'dup-1')
             @merged.add_external_system_data(remote_two, nil, 'success', 'export', nil)
@@ -34,6 +36,12 @@ module DataCycleCore
             assert_identifier_filter([@merged], value: { in: { equals: 'dup-1' } })
             # the export sync of @merged to remote-system-2 carries no key
             assert_identifier_filter([@imported, @imported_elsewhere], propertyID: { in: { equals: 'remote-system-2' } })
+          end
+
+          # the API renders the primary source without a key as well, with a null value
+          test 'a primary source without a key is matched by its system' do
+            assert_identifier_filter([@imported_without_key], propertyID: { in: { equals: 'remote-system-3' } })
+            assert_identifier_filter([@imported_without_key], propertyID: { in: { equals: 'remote-system-3' } }, primary: true)
           end
 
           test 'equals and like take comma-separated alternatives' do

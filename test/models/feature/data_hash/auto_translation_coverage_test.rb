@@ -34,6 +34,23 @@ module DataCycleCore
           )
         end
 
+        # the dummy "Ergänzende Information" template has no Externe-Informationstypen
+        # classification property, so attach one to the embedded info at runtime
+        # (scoped to the test) the way production content carries it.
+        def create_poi_with_additional_information(name, info_name, info_description)
+          poi = DataCycleCore::TestPreparations.create_content(
+            template_name: 'POI',
+            data_hash: {
+              'name' => name,
+              'additional_information' => [{ 'name' => info_name, 'description' => info_description }]
+            }
+          )
+          concept = DataCycleCore::Concept
+            .for_tree('Externe Informationstypen').with_name(['description']).first
+          DataCycleCore::ConceptContent.create!(content_data: poi.additional_information.first, concept:, relation: 'description_type')
+          poi.reload
+        end
+
         def endpoint_double
           Class.new {
             def translate(_hash) = { 'translated_text' => 'Übersetzt' }
@@ -82,27 +99,21 @@ module DataCycleCore
         end
 
         test 'create_update_translations creates Übersetzung contents from additional information' do
-          poi = DataCycleCore::TestPreparations.create_content(
-            template_name: 'POI',
-            data_hash: {
-              'name' => 'AT trans POI',
-              'additional_information' => [{ 'name' => 'Zusatzinfo', 'description' => 'Zusatztext' }]
-            }
-          )
-          # the dummy "Ergänzende Information" template has no Externe-Informationstypen
-          # classification property, so attach one to the embedded info at runtime
-          # (scoped to this test) the way production content carries it.
-          info = poi.additional_information.first
-          concept = DataCycleCore::Concept
-            .for_tree('Externe Informationstypen').with_name(['description']).first
-          DataCycleCore::ConceptContent.create!(content_data: info, concept:, relation: 'description_type')
-          poi.reload
+          poi = create_poi_with_additional_information('AT trans POI', 'Zusatzinfo', 'Zusatztext')
 
           result = poi.create_update_translations
 
           assert_kind_of(Hash, result)
           assert_not(result.key?('error'), "unexpected error result: #{result.inspect}")
           assert_includes(result.values.flatten, :de, "expected a :de translation, got #{result.inspect}")
+        end
+
+        test 'create_update_translations finds the Übersetzung content of a content without an external system again' do
+          poi = create_poi_with_additional_information('AT local POI', 'Zusatzinfo lokal', 'Zusatztext lokal')
+
+          2.times { poi.create_update_translations }
+
+          assert_equal(1, poi.reload.subject_of.where(template_name: 'Übersetzung').count)
         end
 
         test 'destroy_all_translated_content removes linked Übersetzung contents' do

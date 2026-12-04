@@ -55,11 +55,10 @@ class ContentHelper
     end
 
     def find_or_create_content(external_source: nil, external_key: nil, template_name: nil, data: nil)
-      content = DataCycleCore::Thing.where(
-        template_name:,
-        external_source_id: external_source&.id,
-        external_key:
-      ).first
+      # #33550: match the thing via its primary sync instead of the dropped things columns.
+      content = DataCycleCore::Thing
+        .with_primary_external_origin(external_source&.id, external_key)
+        .find_by(template_name:)
 
       unless content
         content = DataCycleCore::Thing.new(template_name:)

@@ -7,9 +7,10 @@ module DataCycleCore
     module Common
       # Filter::Common::AdvancedNumeric compares the attributes of INDEXED_ATTRIBUTES as one indexed
       # expression instead of testing every value of the array. These pin that both forms answer
-      # alike and that the filter keeps reaching the index and the statistics of migration
-      # AddInternalContentScoreIndexToSearches: a filter that drifts from either still returns the
-      # right rows, only through a Seq Scan and a guessed row count, so nothing else would notice.
+      # alike and that the filter keeps reaching the index and the statistics of migrations
+      # AddInternalContentScoreIndexToSearches and AddScoreIndexesToSearches: a filter that drifts
+      # from either still returns the right rows, only through a Seq Scan and a guessed row count,
+      # so nothing else would notice.
       class AdvancedNumericTest < DataCycleCore::TestCases::ActiveSupportTestCase
         INDEXED = 'internal_content_score'
         # Not in INDEXED_ATTRIBUTES, so the filter tests its values one by one.

@@ -52,6 +52,13 @@ module DataCycleCore
       "<span class='import-schedule-tooltip'>#{value.join('<br>')}</span>"
     end
 
+    # The number of module cards beside a section title of the admin board.
+    # @param modules [Array<Hash>] one section of ExternalSystem.grouped_by_type
+    # @return [ActiveSupport::SafeBuffer]
+    def module_count_badge(modules)
+      tag.span(number_with_delimiter(modules.size, locale: active_ui_locale), class: 'module-count')
+    end
+
     def job_title_tooltip(text, jobs)
       return tag.b(text) if jobs.blank?
 

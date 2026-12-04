@@ -51,6 +51,18 @@ module DataCycleCore
         assert_kind_of(ActiveRecord::Relation, thing.by_external_system(@local_system.id))
       end
 
+      test 'by_external_key prefers the content whose primary origin the key is' do
+        _holder, imported = contents_sharing_a_key('searchable-by-external-key')
+
+        assert_equal(imported.id, thing.by_external_key(@local_system.id, 'searchable-by-external-key').first.id)
+      end
+
+      test 'by_external_system lists the contents imported from the system first' do
+        holder, imported = contents_sharing_a_key('searchable-by-external-system')
+
+        assert_equal([imported.id, holder.id], thing.where(id: [holder.id, imported.id]).by_external_system(@local_system.id).pluck(:id))
+      end
+
       test 'by_current_identified_syncs_subquery resolves current ids' do
         @local_system.stub(:default_options, { 'current_instance_identifiers' => ['id1'] }) do
           syncs = [{ 'identifier' => 'id1', 'external_key' => SecureRandom.uuid }]
@@ -75,6 +87,48 @@ module DataCycleCore
 
           assert_kind_of(String, result.first&.first)
         end
+      end
+
+      # The content holding the key as its id has the higher id, so an order by id alone puts the
+      # content holding it as its origin first.
+      test 'first_by_external_key_or_id takes the id before the origin, and no lookup walks every content' do
+        by_origin, by_id = Array.new(2) { |i| DataCycleCore::TestPreparations.create_content(template_name: 'Artikel', data_hash: { name: "Key or id #{i}" }) }.sort_by(&:id)
+        by_origin.update!(external_source_id: @local_system.id, external_key: by_id.id)
+        origin_only = SecureRandom.uuid
+        by_id.update!(external_source_id: @local_system.id, external_key: origin_only)
+
+        assert_equal(by_id.id, thing.first_by_external_key_or_id(by_id.id, @local_system.id)&.id)
+        assert_equal(by_id.id, thing.first_by_external_key_or_id(origin_only, @local_system.id)&.id)
+        assert_equal(by_id.id, thing.first_by_external_key_or_id(by_id.id, nil)&.id)
+        assert_nil(thing.first_by_external_key_or_id(SecureRandom.uuid, @local_system.id))
+
+        plans = explained_plans { thing.first_by_external_key_or_id(SecureRandom.uuid, @local_system.id) }
+
+        assert_predicate(plans, :present?)
+        assert_empty(plans.grep(/SubPlan/), plans.join("\n"))
+      end
+
+      private
+
+      # @return [Array<String>] the EXPLAIN output of every statement the block sends
+      def explained_plans
+        statements = []
+        subscriber = ActiveSupport::Notifications.subscribe('sql.active_record') do |*, payload|
+          statements << [payload[:sql], payload[:binds]] if payload[:sql].start_with?('SELECT')
+        end
+        yield
+        ActiveSupport::Notifications.unsubscribe(subscriber)
+        statements.map { |sql, binds| thing.connection.explain(sql, binds) }
+      end
+
+      # Two contents holding +key+ of @local_system, the one with the lower id in a duplicate sync and
+      # the other as its primary origin, so that an order by id alone puts the holder first.
+      def contents_sharing_a_key(key)
+        holder, imported = Array.new(2) { |i| DataCycleCore::TestPreparations.create_content(template_name: 'Artikel', data_hash: { name: "Searchable #{key} #{i}" }) }.sort_by(&:id)
+        holder.external_system_syncs.create!(external_system: @local_system, external_key: key, sync_type: 'duplicate')
+        imported.update!(external_source_id: @local_system.id, external_key: key)
+
+        [holder, imported]
       end
     end
   end

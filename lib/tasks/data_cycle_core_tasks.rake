@@ -231,20 +231,18 @@ namespace :data_cycle_core do
     desc 'Merge duplicates of external contents'
     task merge_duplicates: :environment do
       ['things'].map { |table| "DataCycleCore::#{table.classify}".constantize }.each do |model_class|
-        duplicated_contents = model_class
-          .select(:external_source_id, :external_key)
-          .where.not(external_source_id: nil)
+        # #33550: a Thing's external origin is its is_primary external_system_syncs row now, so the
+        # duplicated origins are the (external_system_id, external_key) pairs shared by >1 primary sync.
+        duplicated_origins = DataCycleCore::ExternalSystemSync.primary
           .where.not(external_key: nil)
-          .group(:external_source_id, :external_key)
+          .group(:external_system_id, :external_key)
           .having('COUNT(*) > 1')
+          .pluck(:external_system_id, :external_key)
 
-        duplicated_contents_count = duplicated_contents.to_a.size
+        puts "\nMerging #{duplicated_origins.size} duplicated external contents of type #{model_class} ... "
 
-        puts "\nMerging #{duplicated_contents_count} duplicated external contents of type #{model_class} ... "
-
-        duplicated_contents.each do |duplicated_content|
-          contents = model_class.where(external_source_id: duplicated_content.external_source_id,
-                                       external_key: duplicated_content.external_key)
+        duplicated_origins.each do |external_system_id, external_key|
+          contents = model_class.with_primary_external_origin(external_system_id, external_key)
 
           original_id = contents
             .map(&:id)

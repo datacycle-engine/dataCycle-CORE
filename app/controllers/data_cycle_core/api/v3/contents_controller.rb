@@ -39,7 +39,7 @@ module DataCycleCore
         end
 
         def deleted
-          deleted_contents = DataCycleCore::Thing::History.where.not(deleted_at: nil).where.not(content_type: 'embedded')
+          deleted_contents = DataCycleCore::Thing::History.deleted_contents
 
           if permitted_params.dig(:filter, :deleted_since)
             deleted_contents = deleted_contents.where(
@@ -128,7 +128,6 @@ module DataCycleCore
           @include_parameters = (permitted_params[:include]&.split(',') || []).select { |v| ALLOWED_INCLUDE_PARAMETERS.include?(v) }.sort
           @mode_parameters = (permitted_params[:mode]&.split(',') || []).select { |v| ALLOWED_MODE_PARAMETERS.include?(v) }.sort
           @language = permitted_params[:language] || I18n.default_locale.to_s
-          @api_subversion = permitted_params[:api_subversion] if DataCycleCore.main_config.dig(:api, :v3, :subversions)&.include?(permitted_params[:api_subversion])
           @api_version = 3
         end
 

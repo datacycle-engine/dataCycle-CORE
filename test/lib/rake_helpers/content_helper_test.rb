@@ -8,9 +8,17 @@ module DataCycleCore
   # with the view-helper test DataCycleCore::ContentHelperTest in test/helpers/.
   # This exercises the rake helper ::ContentHelper (require'd above).
   class RakeContentHelperTest < DataCycleCore::TestCases::ActiveSupportTestCase
+    # #33550: find_or_create_content matches on the primary external origin (external system + key),
+    # which lives in external_system_syncs now, so it needs a real external_source - matching every
+    # production caller (dc_migrate.rake passes content.external_source). An external_key without a
+    # source is no longer a persistable identity (a sync requires an external system).
+    before(:all) do
+      @external_source = DataCycleCore::ExternalSystem.find_by(identifier: 'local-system')
+    end
+
     test 'find_or_create_content creates a new content when none exists' do
       content = ::ContentHelper.find_or_create_content(
-        external_source: nil,
+        external_source: @external_source,
         external_key: 'content-helper-test-1',
         template_name: 'POI',
         data: { name: 'Content Helper POI' }
@@ -24,14 +32,14 @@ module DataCycleCore
 
     test 'find_or_create_content returns the existing content on a second call' do
       first = ::ContentHelper.find_or_create_content(
-        external_source: nil,
+        external_source: @external_source,
         external_key: 'content-helper-test-2',
         template_name: 'POI',
         data: { name: 'Existing POI' }
       )
 
       second = ::ContentHelper.find_or_create_content(
-        external_source: nil,
+        external_source: @external_source,
         external_key: 'content-helper-test-2',
         template_name: 'POI',
         data: { name: 'Should be ignored' }
